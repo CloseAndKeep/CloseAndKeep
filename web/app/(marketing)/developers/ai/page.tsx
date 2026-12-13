@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CopyInstructionsButton } from "@/components/ai-helper/copy-instructions-button";
 import { CopyTextButton } from "@/components/ai-helper/copy-text-button";
+import { AiDemoVideo } from "@/components/marketing/ai-demo-video";
 
 export const metadata: Metadata = {
   title: "Use with AI",
@@ -66,6 +67,7 @@ export default function DevelopersAiPage() {
         </a>{" "}
         if your team will not install anything.
       </p>
+      <AiDemoVideo id="ai-demo-developers" />
 
       <section className="mt-12 space-y-4">
         <h2 className="font-display text-2xl text-espresso">Connect your AI</h2>
