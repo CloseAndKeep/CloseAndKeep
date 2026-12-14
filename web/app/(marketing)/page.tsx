@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, Check } from "lucide-react";
 import { getSiteUrl, siteDescription, siteName } from "@/lib/site";
+import { AiDemoVideo } from "@/components/marketing/ai-demo-video";
 
 export const metadata: Metadata = {
   title: {
@@ -134,6 +135,7 @@ export default function HomePage() {
             Connect your AI once, ask it to send a thank-you pack after the demo, confirm the draft,
             and pay on Stripe. No API key to paste.
           </p>
+          <AiDemoVideo />
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <Link
               href="/developers/ai"
