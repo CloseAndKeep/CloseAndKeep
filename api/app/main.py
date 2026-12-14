@@ -24,6 +24,7 @@ from .api_keys import (
 )
 from .auth_email import send_email_verification
 from .config import is_known_gift, settings
+from .analytics import record_address_open, record_address_outcome, summarize_analytics
 from .dashboard import list_needs_attention, summarize_dashboard
 from .csv_import import (
     example_csv,
@@ -257,6 +258,51 @@ class DashboardNeedsAttentionResponse(BaseModel):
     just_shipped: list[DashboardAttentionItem]
 
 
+class AnalyticsDailyOpen(BaseModel):
+    date: str
+    opens: int
+    gifts: int
+
+
+class AnalyticsRecentEvent(BaseModel):
+    order_id: int
+    recipient_name: str | None = None
+    event_type: str
+    channel: str
+    created_at: datetime
+
+
+class AnalyticsSummaryResponse(BaseModel):
+    scope: str
+    can_view_all: bool
+    days: int | None = None
+    gifts_sent: int
+    address_requests: int
+    address_emails_sent: int
+    followups_sent: int
+    link_opens: int
+    gifts_opened: int
+    repeat_opens: int
+    opens_via_link: int
+    opens_via_redeem: int
+    address_links_offered: int
+    open_rate: int | None = None
+    addresses_submitted: int
+    submitted_via_link: int
+    submitted_via_redeem: int
+    submit_rate_of_opened: int | None = None
+    declined: int
+    opened_still_waiting: int
+    never_opened_waiting: int
+    expired_holds: int
+    median_hours_to_first_open: float | None = None
+    median_hours_open_to_submit: float | None = None
+    packs: dict[str, int]
+    statuses: dict[str, int]
+    daily_opens: list[AnalyticsDailyOpen]
+    recent: list[AnalyticsRecentEvent]
+
+
 def _strip_optional_text(value: str | None) -> str | None:
     if value is None:
         return None
@@ -340,6 +386,12 @@ class GiftOrderResponse(BaseModel):
     payment_status: str
     tracking_number: str | None = None
     requested_at: datetime
+    address_requested: bool = False
+    address_link_open_count: int = 0
+    address_link_first_opened_at: datetime | None = None
+    address_link_last_opened_at: datetime | None = None
+    address_submitted_at: datetime | None = None
+    address_declined_at: datetime | None = None
 
 
 class GiftOrderCreateResponse(GiftOrderResponse):
@@ -945,7 +997,9 @@ def _discard_empty_guest(user: UserModel | None, db: Session) -> None:
     db.commit()
 
 
-def _gift_order_response(order: GiftOrderModel) -> GiftOrderResponse:
+def _gift_order_response(
+    order: GiftOrderModel, *, include_analytics: bool = False
+) -> GiftOrderResponse:
     return GiftOrderResponse(
         id=order.id,
         prospect_id=order.prospect_id,
@@ -966,11 +1020,25 @@ def _gift_order_response(order: GiftOrderModel) -> GiftOrderResponse:
         payment_status=order.payment_status,
         tracking_number=order.tracking_number,
         requested_at=order.requested_at,
+        address_requested=bool(order.address_requested) if include_analytics else False,
+        address_link_open_count=(order.address_link_open_count or 0) if include_analytics else 0,
+        address_link_first_opened_at=(
+            order.address_link_first_opened_at if include_analytics else None
+        ),
+        address_link_last_opened_at=(
+            order.address_link_last_opened_at if include_analytics else None
+        ),
+        address_submitted_at=order.address_submitted_at if include_analytics else None,
+        address_declined_at=order.address_declined_at if include_analytics else None,
     )
 
 
 def _admin_gift_order_response(
-    order: GiftOrderModel, owner: UserModel, prospect: ProspectModel
+    order: GiftOrderModel,
+    owner: UserModel,
+    prospect: ProspectModel,
+    *,
+    include_analytics: bool = False,
 ) -> AdminGiftOrderResponse:
     return AdminGiftOrderResponse(
         id=order.id,
@@ -993,6 +1061,16 @@ def _admin_gift_order_response(
         tracking_number=order.tracking_number,
         admin_notes=order.admin_notes,
         requested_at=order.requested_at,
+        address_requested=bool(order.address_requested) if include_analytics else False,
+        address_link_open_count=(order.address_link_open_count or 0) if include_analytics else 0,
+        address_link_first_opened_at=(
+            order.address_link_first_opened_at if include_analytics else None
+        ),
+        address_link_last_opened_at=(
+            order.address_link_last_opened_at if include_analytics else None
+        ),
+        address_submitted_at=order.address_submitted_at if include_analytics else None,
+        address_declined_at=order.address_declined_at if include_analytics else None,
         owner_user_id=order.owner_user_id,
         owner_email=owner.email if owner else "",
         owner_name=owner.name if owner else None,
@@ -1971,6 +2049,7 @@ def create_gift_order(
             address_request_expires_at=expires_at,
             # Email is sent after Stripe authorization succeeds — or immediately for monthly.
             address_request_sent_at=None,
+            address_requested=True,
         )
         db.add(order)
         db.commit()
@@ -1983,7 +2062,9 @@ def create_gift_order(
                 db.delete(order)
                 db.commit()
                 raise
-            response = _gift_order_response(order)
+            response = _gift_order_response(
+                order, include_analytics=True
+            )
             return GiftOrderCreateResponse(**response.model_dump(), checkout_url=None)
 
         try:
@@ -1999,7 +2080,9 @@ def create_gift_order(
             raise
 
         db.refresh(order)
-        response = _gift_order_response(order)
+        response = _gift_order_response(
+                order, include_analytics=True
+            )
         return GiftOrderCreateResponse(**response.model_dump(), checkout_url=checkout_url)
 
     address_values = shipping_address_values(
@@ -2027,7 +2110,9 @@ def create_gift_order(
             db.delete(order)
             db.commit()
             raise
-        response = _gift_order_response(order)
+        response = _gift_order_response(
+                order, include_analytics=True
+            )
         return GiftOrderCreateResponse(**response.model_dump(), checkout_url=None)
 
     try:
@@ -2045,7 +2130,9 @@ def create_gift_order(
         raise
 
     db.refresh(order)
-    response = _gift_order_response(order)
+    response = _gift_order_response(
+                order, include_analytics=True
+            )
     return GiftOrderCreateResponse(**response.model_dump(), checkout_url=checkout_url)
 
 
@@ -2187,6 +2274,7 @@ async def import_gift_orders_csv(
                     redeem_code=_mint_redeem_code(db),
                     address_request_expires_at=expires_at,
                     address_request_sent_at=None,
+                    address_requested=True,
                 )
             else:
                 order = GiftOrderModel(
@@ -2272,7 +2360,9 @@ async def import_gift_orders_csv(
 
         for order in staged_orders:
             db.refresh(order)
-            response = _gift_order_response(order)
+            response = _gift_order_response(
+                order, include_analytics=True
+            )
             created.append(
                 GiftOrderCreateResponse(
                     **response.model_dump(),
@@ -2296,6 +2386,8 @@ def _submit_shipping_for_order(
     order: GiftOrderModel,
     payload: AddressSubmitRequest,
     db: Session,
+    *,
+    channel: str = "link",
 ) -> AddressRequestPublicResponse:
     if order.status != "no_address" or order.shipping_address:
         return AddressRequestPublicResponse(
@@ -2348,6 +2440,7 @@ def _submit_shipping_for_order(
 
     if payment_status == "owed":
         order = queue_owed_order_for_fulfillment(order, db)
+        record_address_outcome(order, "submit", channel, db)
         _clear_address_request_token(order)
         db.add(order)
         db.commit()
@@ -2371,6 +2464,7 @@ def _submit_shipping_for_order(
 
     # One-time link: clear token/code after successful capture so PII is not re-fetchable.
     # Buyer receipt is sent from mark_order_paid (via capture_authorized_order).
+    record_address_outcome(order, "submit", channel, db)
     _clear_address_request_token(order)
     db.add(order)
     db.commit()
@@ -2384,7 +2478,9 @@ def _submit_shipping_for_order(
     )
 
 
-def _decline_gift_order(order: GiftOrderModel, db: Session) -> AddressRequestPublicResponse:
+def _decline_gift_order(
+    order: GiftOrderModel, db: Session, *, channel: str = "link"
+) -> AddressRequestPublicResponse:
     if order.status != "no_address" or order.shipping_address:
         return AddressRequestPublicResponse(
             recipient_name=order.recipient_name,
@@ -2397,6 +2493,7 @@ def _decline_gift_order(order: GiftOrderModel, db: Session) -> AddressRequestPub
 
     order.payment_status = "canceled"
     order.status = "canceled"
+    record_address_outcome(order, "decline", channel, db)
     _clear_address_request_token(order)
     db.add(order)
     db.commit()
@@ -2419,10 +2516,66 @@ def _decline_gift_order(order: GiftOrderModel, db: Session) -> AddressRequestPub
     )
 
 
+def _enforce_address_open_rate_limit(request: Request, order_id: int) -> None:
+    limiter.check(
+        f"address-open:order:{order_id}",
+        limit=30,
+        window_seconds=600,
+    )
+    limiter.check(
+        f"address-open:ip:{client_ip(request)}",
+        limit=120,
+        window_seconds=600,
+    )
+
+
+@app.get("/dashboard/analytics", response_model=AnalyticsSummaryResponse)
+def get_dashboard_analytics(
+    days: int | None = Query(default=None),
+    scope: str | None = Query(default=None),
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AnalyticsSummaryResponse:
+    """Return analytics for the signed-in account's own gifts only."""
+    if days is not None and days not in {7, 30}:
+        raise HTTPException(status_code=400, detail="days must be 7, 30, or omitted.")
+    if scope == "all":
+        raise HTTPException(
+            status_code=403,
+            detail="Analytics are limited to your own gifts.",
+        )
+    if scope not in {None, "mine"}:
+        raise HTTPException(status_code=400, detail="scope must be mine or omitted.")
+    summary = summarize_analytics(
+        db,
+        owner_user_id=current_user.id,
+        days=days,
+        include_names=True,
+    )
+    return AnalyticsSummaryResponse(
+        scope="mine",
+        can_view_all=False,
+        **summary,
+    )
+
+
 @app.get("/public/address-requests/{token}", response_model=AddressRequestPublicResponse)
 def get_address_request(token: str, db: Session = Depends(get_db)) -> AddressRequestPublicResponse:
     order = _get_order_by_address_token(token, db)
     return _public_address_response(order)
+
+
+@app.post("/public/address-requests/{token}/opened", status_code=204)
+def record_address_request_open(
+    token: str,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> Response:
+    """Record that the recipient opened the address form. Stores no device data."""
+    order = _get_order_by_address_token(token, db)
+    _enforce_address_open_rate_limit(request, order.id)
+    record_address_open(order, "link", db)
+    return Response(status_code=204)
 
 
 @app.post("/public/address-requests/{token}", response_model=AddressRequestPublicResponse)
@@ -2432,19 +2585,32 @@ def submit_address_request(
     db: Session = Depends(get_db),
 ) -> AddressRequestPublicResponse:
     order = _get_order_by_address_token(token, db)
-    return _submit_shipping_for_order(order, payload, db)
+    return _submit_shipping_for_order(order, payload, db, channel="link")
 
 
 @app.post("/public/address-requests/{token}/decline", response_model=AddressRequestPublicResponse)
 def decline_address_request(token: str, db: Session = Depends(get_db)) -> AddressRequestPublicResponse:
     order = _get_order_by_address_token(token, db)
-    return _decline_gift_order(order, db)
+    return _decline_gift_order(order, db, channel="link")
 
 
 @app.get("/public/redeem/{code}", response_model=AddressRequestPublicResponse)
 def get_redeem_request(code: str, db: Session = Depends(get_db)) -> AddressRequestPublicResponse:
     order = _get_order_by_redeem_code(code, db)
     return _public_address_response(order)
+
+
+@app.post("/public/redeem/{code}/opened", status_code=204)
+def record_redeem_open(
+    code: str,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> Response:
+    """Record that the recipient opened the gift via redeem code. Stores no device data."""
+    order = _get_order_by_redeem_code(code, db)
+    _enforce_address_open_rate_limit(request, order.id)
+    record_address_open(order, "redeem", db)
+    return Response(status_code=204)
 
 
 @app.post("/public/redeem/{code}", response_model=AddressRequestPublicResponse)
@@ -2454,13 +2620,13 @@ def submit_redeem_request(
     db: Session = Depends(get_db),
 ) -> AddressRequestPublicResponse:
     order = _get_order_by_redeem_code(code, db)
-    return _submit_shipping_for_order(order, payload, db)
+    return _submit_shipping_for_order(order, payload, db, channel="redeem")
 
 
 @app.post("/public/redeem/{code}/decline", response_model=AddressRequestPublicResponse)
 def decline_redeem_request(code: str, db: Session = Depends(get_db)) -> AddressRequestPublicResponse:
     order = _get_order_by_redeem_code(code, db)
-    return _decline_gift_order(order, db)
+    return _decline_gift_order(order, db, channel="redeem")
 
 
 @app.post("/gift-orders/{order_id}/checkout", response_model=StripeCheckoutResponse)
@@ -2494,7 +2660,10 @@ def list_gift_orders(
         .where(GiftOrderModel.owner_user_id == current_user.id)
         .order_by(GiftOrderModel.requested_at.desc())
     ).all()
-    return [_gift_order_response(record) for record in records]
+    return [
+        _gift_order_response(record, include_analytics=True)
+        for record in records
+    ]
 
 
 @app.get("/gift-orders/expired-holds", response_model=list[GiftOrderResponse])
@@ -2503,7 +2672,10 @@ def list_expired_hold_orders(
     db: Session = Depends(get_db),
 ) -> list[GiftOrderResponse]:
     records = list_expired_address_holds(current_user.id, db)
-    return [_gift_order_response(record) for record in records]
+    return [
+        _gift_order_response(record, include_analytics=True)
+        for record in records
+    ]
 
 
 @app.post("/gift-orders/{order_id}/resend-address", response_model=GiftOrderCreateResponse)
@@ -2521,7 +2693,9 @@ def resend_gift_order_address(
         origin=request.headers.get("origin"),
     )
     return GiftOrderCreateResponse(
-        **_gift_order_response(order).model_dump(),
+        **_gift_order_response(
+            order, include_analytics=True
+        ).model_dump(),
         checkout_url=checkout_url,
     )
 
@@ -2536,7 +2710,7 @@ def get_gift_order(
     if not order or order.owner_user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Gift order not found.")
     order = sync_order_payment_from_stripe(order, db)
-    return _gift_order_response(order)
+    return _gift_order_response(order, include_analytics=True)
 
 
 @app.get("/admin/gift-orders", response_model=list[AdminGiftOrderResponse])
@@ -2554,7 +2728,14 @@ def admin_list_gift_orders(
     for order in records:
         owner = db.get(UserModel, order.owner_user_id)
         prospect = db.get(ProspectModel, order.prospect_id)
-        responses.append(_admin_gift_order_response(order, owner, prospect))
+        responses.append(
+            _admin_gift_order_response(
+                order,
+                owner,
+                prospect,
+                include_analytics=order.owner_user_id == _admin.id,
+            )
+        )
     return responses
 
 
@@ -2569,7 +2750,12 @@ def admin_get_gift_order(
         raise HTTPException(status_code=404, detail="Gift order not found.")
     owner = db.get(UserModel, order.owner_user_id)
     prospect = db.get(ProspectModel, order.prospect_id)
-    return _admin_gift_order_response(order, owner, prospect)
+    return _admin_gift_order_response(
+        order,
+        owner,
+        prospect,
+        include_analytics=order.owner_user_id == _admin.id,
+    )
 
 
 def _admin_shipping_provided(payload: AdminOrderUpdateRequest) -> bool:
@@ -2697,7 +2883,12 @@ def admin_update_gift_order(
             tracking_number=order.tracking_number,
             order_url=_order_detail_url(order.id),
         )
-    return _admin_gift_order_response(order, owner, prospect)
+    return _admin_gift_order_response(
+        order,
+        owner,
+        prospect,
+        include_analytics=order.owner_user_id == _admin.id,
+    )
 
 
 def _integration_response(

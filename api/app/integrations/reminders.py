@@ -418,6 +418,7 @@ def _create_auto_order(
             redeem_code=_mint_redeem_code(db),
             address_request_expires_at=expires_at,
             address_request_sent_at=None,
+            address_requested=True,
         )
     db.add(order)
     db.commit()

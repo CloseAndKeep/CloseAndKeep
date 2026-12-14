@@ -236,11 +236,56 @@ class GiftOrderModel(Base):
     address_request_sent_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # True when the recipient was asked for a shipping address (link and/or redeem code).
+    address_requested: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # First-party open counts. No IP, user agent, or location is stored.
+    address_link_open_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    address_opens_via_link: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    address_opens_via_redeem: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    address_link_first_opened_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    address_link_last_opened_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    address_submitted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # link | redeem
+    address_submitted_via: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    address_declined_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     address_request_followup_sent_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
     requested_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC), index=True
+    )
+
+
+class AddressLinkEventModel(Base):
+    """First-party address-page events. Stores no IP, device, or location."""
+
+    __tablename__ = "address_link_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    order_id: Mapped[int] = mapped_column(
+        ForeignKey("gift_orders.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    owner_user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # open | submit | decline
+    event_type: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    # link | redeem
+    channel: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(UTC),
+        server_default=func.now(),
+        index=True,
     )
 
 
