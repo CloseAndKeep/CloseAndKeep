@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
+  BarChart3,
   Users,
   Package,
   CalendarClock,
@@ -25,6 +26,7 @@ const primaryNav = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/prospects", label: "Prospects", icon: Users },
   { href: "/orders", label: "Orders", icon: Package },
+  { href: "/analytics", label: "Analytics", icon: BarChart3 },
 ] as const;
 
 const secondaryNav = [

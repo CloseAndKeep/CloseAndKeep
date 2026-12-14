@@ -47,6 +47,13 @@ export default function ShipAddressPage() {
       setRequest(data);
       setRecipientName(data.recipient_name);
       setDone(data.already_submitted);
+      void apiFetch(`/public/address-requests/${token}/opened`, {
+        method: "POST",
+        credentials: "omit",
+        errorMessage: "Unable to record this visit.",
+      }).catch(() => {
+        // Counting an open must never block the address form.
+      });
     } catch (loadError) {
       const message =
         loadError instanceof Error ? loadError.message : "Unable to load this link.";

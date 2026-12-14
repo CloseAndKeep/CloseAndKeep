@@ -127,6 +127,7 @@ def resend_address_request(
     order.address_request_expires_at = expires_at
     order.address_request_sent_at = None
     order.address_request_followup_sent_at = None
+    order.address_requested = True
     order.status = "no_address"
     order.payment_status = "pending"
     # Dead hold / session must not be reused — Stripe cannot revive a canceled PI.

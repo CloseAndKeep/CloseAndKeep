@@ -58,12 +58,20 @@ export default function DashboardPage() {
         title="Dashboard"
         description="Your prospect pipeline and next gift sends."
         action={
-          <Link
-            href="/orders/new"
-            className="inline-flex items-center rounded-full bg-wood px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-wood-dark"
-          >
-            Send cookies
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/analytics"
+              className="inline-flex items-center rounded-full border border-wood/40 bg-white px-4 py-2 text-sm font-medium text-wood-dark hover:bg-wood/5"
+            >
+              Analytics
+            </Link>
+            <Link
+              href="/orders/new"
+              className="inline-flex items-center rounded-full bg-wood px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-wood-dark"
+            >
+              Send cookies
+            </Link>
+          </div>
         }
       />
 

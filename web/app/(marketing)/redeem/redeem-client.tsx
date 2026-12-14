@@ -58,6 +58,13 @@ export function RedeemClient() {
       setRequest(data);
       setRecipientName(data.recipient_name);
       setDone(data.already_submitted);
+      void apiFetch(`/public/redeem/${encodeURIComponent(normalized)}/opened`, {
+        method: "POST",
+        credentials: "omit",
+        errorMessage: "Unable to record this visit.",
+      }).catch(() => {
+        // Counting an open must never block the address form.
+      });
     } catch (loadError) {
       setRequest(null);
       setActiveCode("");
