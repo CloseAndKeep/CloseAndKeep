@@ -291,7 +291,7 @@ export default function OrderDetailPage() {
         </section>
       </div>
 
-      {order.address_requested || order.status === "no_address" ? (
+      {order.address_requested ? (
         <section className="mt-6 rounded-2xl border border-stone-200/90 bg-white/90 p-6 shadow-sm">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">
             Address link

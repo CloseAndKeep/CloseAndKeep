@@ -22,6 +22,7 @@ export default function DashboardPage() {
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
     async function loadSummary() {
@@ -41,6 +42,15 @@ export default function DashboardPage() {
       }
     }
     void loadSummary();
+    async function loadRole() {
+      try {
+        const me = await apiFetch<{ role?: string }>("/auth/me");
+        setIsAdmin(me.role === "admin");
+      } catch {
+        setIsAdmin(false);
+      }
+    }
+    void loadRole();
   }, []);
 
   const rate = useMemo(() => {
@@ -59,12 +69,14 @@ export default function DashboardPage() {
         description="Your prospect pipeline and next gift sends."
         action={
           <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/analytics"
-              className="inline-flex items-center rounded-full border border-wood/40 bg-white px-4 py-2 text-sm font-medium text-wood-dark hover:bg-wood/5"
-            >
-              Analytics
-            </Link>
+            {isAdmin ? (
+              <Link
+                href="/analytics"
+                className="inline-flex items-center rounded-full border border-wood/40 bg-white px-4 py-2 text-sm font-medium text-wood-dark hover:bg-wood/5"
+              >
+                Analytics
+              </Link>
+            ) : null}
             <Link
               href="/orders/new"
               className="inline-flex items-center rounded-full bg-wood px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-wood-dark"

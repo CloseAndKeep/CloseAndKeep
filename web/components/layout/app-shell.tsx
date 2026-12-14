@@ -26,7 +26,6 @@ const primaryNav = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/prospects", label: "Prospects", icon: Users },
   { href: "/orders", label: "Orders", icon: Package },
-  { href: "/analytics", label: "Analytics", icon: BarChart3 },
 ] as const;
 
 const secondaryNav = [
@@ -39,6 +38,7 @@ const secondaryNav = [
 ] as const;
 
 const adminNavItem = { href: "/admin", label: "Admin", icon: ShieldCheck };
+const analyticsNavItem = { href: "/analytics", label: "Analytics", icon: BarChart3 };
 
 type MeResponse = {
   role?: string;
@@ -117,7 +117,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Keep Admin in the primary bar (sidebar + mobile top strip), not buried in More.
   const primaryWithAdmin: NavItem[] = [
     ...primaryNav,
-    ...(isAdmin ? [adminNavItem] : []),
+    ...(isAdmin ? [analyticsNavItem, adminNavItem] : []),
   ];
 
   const sidebarNav: NavItem[] = [...primaryWithAdmin, ...moreNav];

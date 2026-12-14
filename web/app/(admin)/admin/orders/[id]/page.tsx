@@ -39,6 +39,12 @@ type AdminGiftOrder = {
   owner_company?: string | null;
   prospect_name: string;
   prospect_email: string;
+  address_requested?: boolean;
+  address_link_open_count?: number;
+  address_link_first_opened_at?: string | null;
+  address_link_last_opened_at?: string | null;
+  address_submitted_at?: string | null;
+  address_declined_at?: string | null;
 };
 
 const STATUS_OPTIONS = [
@@ -181,6 +187,41 @@ export default function AdminOrderDetailPage() {
         <p className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           {error}
         </p>
+      ) : null}
+
+      {order.address_requested ? (
+        <section className="mb-6 rounded-2xl border border-stone-200/90 bg-white/90 p-6 shadow-sm">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">
+            Address link
+          </h2>
+          <p className="mt-2 text-sm text-stone-700">
+            Opened {order.address_link_open_count ?? 0} time
+            {(order.address_link_open_count ?? 0) === 1 ? "" : "s"}.
+          </p>
+          {order.address_link_first_opened_at ? (
+            <p className="mt-1 text-sm text-stone-600">
+              First opened {new Date(order.address_link_first_opened_at).toLocaleString()}
+            </p>
+          ) : (
+            <p className="mt-1 text-sm text-stone-500">The address page has not been opened yet.</p>
+          )}
+          {order.address_link_last_opened_at &&
+          order.address_link_last_opened_at !== order.address_link_first_opened_at ? (
+            <p className="mt-1 text-sm text-stone-600">
+              Last opened {new Date(order.address_link_last_opened_at).toLocaleString()}
+            </p>
+          ) : null}
+          {order.address_submitted_at ? (
+            <p className="mt-1 text-sm text-stone-600">
+              Address submitted {new Date(order.address_submitted_at).toLocaleString()}
+            </p>
+          ) : null}
+          {order.address_declined_at ? (
+            <p className="mt-1 text-sm text-stone-600">
+              Gift declined {new Date(order.address_declined_at).toLocaleString()}
+            </p>
+          ) : null}
+        </section>
       ) : null}
 
       <section className="mb-6 rounded-2xl border border-stone-200/90 bg-white/90 p-6 shadow-sm">

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { AdminGuard } from "@/components/auth/admin-guard";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 import { apiFetch } from "@/lib/api";
@@ -83,7 +84,7 @@ function channelLabel(channel: string): string {
 
 export default function AnalyticsPage() {
   const [days, setDays] = useState<number | null>(null);
-  const [scope, setScope] = useState<"mine" | "all">("mine");
+  const [scope, setScope] = useState<"mine" | "all">("all");
   const [summary, setSummary] = useState<AnalyticsSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -121,10 +122,10 @@ export default function AnalyticsPage() {
   );
 
   return (
-    <>
+    <AdminGuard>
       <PageHeader
         title="Analytics"
-        description="How often recipients open the address link, and what happens after that."
+        description="Admin view of how often recipients open the address link, and what happens after that."
         action={
           <Link
             href="/orders/new"
@@ -153,7 +154,7 @@ export default function AnalyticsPage() {
             </button>
           );
         })}
-        {summary?.can_view_all ? (
+        {summary ? (
           <div className="ml-auto flex gap-2">
             <button
               type="button"
@@ -371,14 +372,16 @@ export default function AnalyticsPage() {
                       <time className="text-xs text-stone-500" dateTime={event.created_at}>
                         {new Date(event.created_at).toLocaleString()}
                       </time>
-                      {scope === "mine" ? (
-                        <Link
-                          href={`/orders/${event.order_id}`}
-                          className="text-sm font-medium text-wood-dark hover:underline"
-                        >
-                          View
-                        </Link>
-                      ) : null}
+                      <Link
+                        href={
+                          scope === "mine"
+                            ? `/orders/${event.order_id}`
+                            : `/admin/orders/${event.order_id}`
+                        }
+                        className="text-sm font-medium text-wood-dark hover:underline"
+                      >
+                        View
+                      </Link>
                     </div>
                   </li>
                 ))}
@@ -387,6 +390,6 @@ export default function AnalyticsPage() {
           </section>
         </>
       ) : null}
-    </>
+    </AdminGuard>
   );
 }

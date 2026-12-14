@@ -1,4 +1,4 @@
-"""Privacy-safe address-link open counts and seller analytics."""
+"""Privacy-safe address-link open counts. Analytics are admin-only."""
 
 from __future__ import annotations
 
@@ -53,6 +53,14 @@ def _token_for(order_id: int) -> str:
         return order.address_request_token
 
 
+def _order_counts(order_id: int) -> GiftOrderModel:
+    with SessionLocal() as db:
+        order = db.get(GiftOrderModel, order_id)
+        assert order is not None
+        db.expunge(order)
+        return order
+
+
 def test_address_request_is_marked_requested(
     auth_client, prospect_id, stripe_stub, monkeypatch
 ):
@@ -60,12 +68,20 @@ def test_address_request_is_marked_requested(
 
     monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
     order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    assert order["address_requested"] is True
+    stored = _order_counts(order["id"])
+    assert stored.address_requested is True
+    assert stored.address_link_open_count == 0
+    # Sellers do not receive address-link analytics on the order.
+    assert order["address_requested"] is False
     assert order["address_link_open_count"] == 0
+    seller_view = auth_client.get(f"/gift-orders/{order['id']}").json()
+    assert seller_view["address_requested"] is False
+    assert seller_view["address_link_open_count"] == 0
+    assert seller_view["address_link_first_opened_at"] is None
 
 
 def test_open_counts_link_visit_and_debounces_refresh(
-    auth_client, prospect_id, stripe_stub, monkeypatch
+    auth_client, prospect_id, stripe_stub, monkeypatch, admin_client
 ):
     import app.stripe_payments as sp
 
@@ -79,10 +95,14 @@ def test_open_counts_link_visit_and_debounces_refresh(
     second = auth_client.post(f"/public/address-requests/{token}/opened")
     assert second.status_code == 204, second.text
 
-    refreshed = auth_client.get(f"/gift-orders/{order['id']}").json()
-    assert refreshed["address_link_open_count"] == 1
-    assert refreshed["address_link_first_opened_at"]
-    assert refreshed["address_link_last_opened_at"]
+    stored = _order_counts(order["id"])
+    assert stored.address_link_open_count == 1
+    assert stored.address_link_first_opened_at
+    assert stored.address_link_last_opened_at
+
+    seller_view = auth_client.get(f"/gift-orders/{order['id']}").json()
+    assert seller_view["address_link_open_count"] == 0
+    assert seller_view["address_link_first_opened_at"] is None
 
     with SessionLocal() as db:
         events = db.scalars(
@@ -91,7 +111,6 @@ def test_open_counts_link_visit_and_debounces_refresh(
         assert len(events) == 1
         assert events[0].event_type == "open"
         assert events[0].channel == "link"
-        # Stored event has no request metadata columns.
         assert not hasattr(events[0], "ip_address")
 
         later = events[0]
@@ -101,11 +120,13 @@ def test_open_counts_link_visit_and_debounces_refresh(
 
     third = auth_client.post(f"/public/address-requests/{token}/opened")
     assert third.status_code == 204, third.text
-    refreshed = auth_client.get(f"/gift-orders/{order['id']}").json()
-    assert refreshed["address_link_open_count"] == 2
+    assert _order_counts(order["id"]).address_link_open_count == 2
 
-    summary = auth_client.get("/dashboard/analytics").json()
-    assert summary["scope"] == "mine"
+    denied = auth_client.get("/dashboard/analytics")
+    assert denied.status_code == 403
+
+    summary = admin_client.get("/dashboard/analytics").json()
+    assert summary["scope"] == "all"
     assert summary["link_opens"] == 2
     assert summary["gifts_opened"] == 1
     assert summary["repeat_opens"] == 1
@@ -117,9 +138,14 @@ def test_open_counts_link_visit_and_debounces_refresh(
     assert summary["recent"][0]["event_type"] == "open"
     assert "ip" not in summary["recent"][0]
 
+    admin_order = admin_client.get(f"/admin/gift-orders/{order['id']}").json()
+    assert admin_order["address_requested"] is True
+    assert admin_order["address_link_open_count"] == 2
+    assert admin_order["address_link_first_opened_at"]
+
 
 def test_redeem_open_submit_and_decline_are_counted(
-    auth_client, prospect_id, stripe_stub, monkeypatch
+    auth_client, prospect_id, stripe_stub, monkeypatch, admin_client
 ):
     import app.stripe_payments as sp
 
@@ -141,10 +167,13 @@ def test_redeem_open_submit_and_decline_are_counted(
     )
     assert submit.status_code == 200, submit.text
 
-    refreshed = auth_client.get(f"/gift-orders/{order['id']}").json()
-    assert refreshed["address_link_open_count"] == 1
-    assert refreshed["address_submitted_at"]
-    assert refreshed["status"] == "queued"
+    stored = _order_counts(order["id"])
+    assert stored.address_link_open_count == 1
+    assert stored.address_submitted_at
+    assert stored.status == "queued"
+    seller_view = auth_client.get(f"/gift-orders/{order['id']}").json()
+    assert seller_view["address_submitted_at"] is None
+    assert seller_view["status"] == "queued"
 
     other = create_prospect(auth_client, name="Riley Stone", email="riley@example.com")
     declined_order = auth_client.post(
@@ -155,7 +184,7 @@ def test_redeem_open_submit_and_decline_are_counted(
     decline = auth_client.post(f"/public/address-requests/{token}/decline")
     assert decline.status_code == 200, decline.text
 
-    summary = auth_client.get("/dashboard/analytics").json()
+    summary = admin_client.get("/dashboard/analytics?scope=all").json()
     assert summary["opens_via_redeem"] == 1
     assert summary["addresses_submitted"] >= 1
     assert summary["submitted_via_redeem"] == 1
@@ -163,8 +192,8 @@ def test_redeem_open_submit_and_decline_are_counted(
     assert summary["submit_rate_of_opened"] == 100
 
 
-def test_analytics_are_owner_scoped_and_reject_bad_filters(
-    auth_client, prospect_id, stripe_stub, monkeypatch, make_client
+def test_analytics_reject_sellers_and_bad_filters(
+    auth_client, prospect_id, stripe_stub, monkeypatch, make_client, admin_client
 ):
     import app.stripe_payments as sp
 
@@ -176,24 +205,20 @@ def test_analytics_are_owner_scoped_and_reject_bad_filters(
 
     other = make_client()
     signup(other, "other-seller@example.com", "hunter2-correct-horse", name="Other Seller")
-    other_summary = other.get("/dashboard/analytics").json()
-    assert other_summary["link_opens"] == 0
-    assert other_summary["gifts_sent"] == 0
-    assert other_summary["can_view_all"] is False
+    assert other.get("/dashboard/analytics").status_code == 403
+    assert other.get("/dashboard/analytics?scope=all").status_code == 403
+    assert auth_client.get("/dashboard/analytics?scope=mine").status_code == 403
 
-    forbidden = other.get("/dashboard/analytics?scope=all")
-    assert forbidden.status_code == 403
-
-    bad_days = auth_client.get("/dashboard/analytics?days=14")
+    bad_days = admin_client.get("/dashboard/analytics?days=14")
     assert bad_days.status_code == 400
 
-    week = auth_client.get("/dashboard/analytics?days=7")
+    week = admin_client.get("/dashboard/analytics?days=7&scope=all")
     assert week.status_code == 200
     assert week.json()["days"] == 7
     assert week.json()["link_opens"] == 1
 
 
-def test_admin_can_view_product_wide_counts_without_recipient_names(
+def test_admin_can_view_product_wide_counts_and_own_gifts(
     auth_client, prospect_id, stripe_stub, monkeypatch, admin_client
 ):
     import app.stripe_payments as sp
@@ -204,8 +229,9 @@ def test_admin_can_view_product_wide_counts_without_recipient_names(
     token = _token_for(order["id"])
     assert auth_client.post(f"/public/address-requests/{token}/opened").status_code == 204
 
-    own = admin_client.get("/dashboard/analytics").json()
+    own = admin_client.get("/dashboard/analytics?scope=mine").json()
     assert own["can_view_all"] is True
+    assert own["scope"] == "mine"
     assert own["link_opens"] == 0
 
     everyone = admin_client.get("/dashboard/analytics?scope=all")
@@ -214,7 +240,7 @@ def test_admin_can_view_product_wide_counts_without_recipient_names(
     assert body["scope"] == "all"
     assert body["link_opens"] >= 1
     assert body["recent"]
-    assert body["recent"][0]["recipient_name"] is None
+    assert body["recent"][0]["recipient_name"] == "Dana Buyer"
 
 
 def test_invalid_address_token_does_not_record_open(auth_client):
