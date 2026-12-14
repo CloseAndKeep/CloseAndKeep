@@ -11,11 +11,11 @@ CloseAndKeep helps sales teams send cookie gifts after a pitch, track prospects,
 1. Go to **Get started** → create an account (name, company, email, password — at least 12 characters with a letter and a number).
 2. Verify your email from the link we send.
 3. You’ll land on the **Dashboard**.
-4. From the left nav you can use **Prospects**, **Orders**, **Integrations**, **AI connections**, **Payments**, **API keys**, and **Profile**. Admins also see **Analytics** and **Admin**.
+4. From the left nav you can use **Prospects**, **Orders**, **Analytics**, **Integrations**, **AI connections**, **Payments**, **API keys**, and **Profile**. Admins also see **Admin**.
 
 The Dashboard shows open, won, and lost counts plus your overall win rate. It also compares **close rates** for prospects who received cookies versus those who did not. Close rate is won ÷ (won + lost) for each group; open deals are not included. If a group has no closed outcomes yet, you will see a dash and “Not enough outcomes.”
 
-**Analytics** is for admin accounts only. The Dashboard button and the **Analytics** nav item show how often recipients open the address link or redeem page, how many of those gifts get an address, declines, expired holds, and recent address activity. Admins can view all gifts or only their own, and can filter by all time, the last 30 days, or the last 7 days. These counts do not include IP addresses, device details, or location. An admin order page also shows how many times that gift’s address page was opened.
+**Analytics** (the button on the Dashboard, or **Analytics** in the nav) shows how often recipients open the address link or redeem page on **your own gifts**, how many of those gifts get an address, declines, expired holds, and recent address activity. You cannot see another account’s analytics. You can filter by all time, the last 30 days, or the last 7 days. These counts do not include IP addresses, device details, or location. Your order page also shows how many times that gift’s address page was opened.
 
 **Needs you today** lists unpaid checkouts to finish, gifts still waiting on a shipping address, and orders that just shipped so you can follow up.
 

@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { AdminGuard } from "@/components/auth/admin-guard";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 import { apiFetch } from "@/lib/api";
@@ -84,7 +83,6 @@ function channelLabel(channel: string): string {
 
 export default function AnalyticsPage() {
   const [days, setDays] = useState<number | null>(null);
-  const [scope, setScope] = useState<"mine" | "all">("all");
   const [summary, setSummary] = useState<AnalyticsSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -96,7 +94,6 @@ export default function AnalyticsPage() {
       setError(null);
       const params = new URLSearchParams();
       if (days !== null) params.set("days", String(days));
-      params.set("scope", scope);
       try {
         const data = await apiFetch<AnalyticsSummary>(`/dashboard/analytics?${params.toString()}`, {
           errorMessage: "Unable to load analytics.",
@@ -113,7 +110,7 @@ export default function AnalyticsPage() {
     return () => {
       active = false;
     };
-  }, [days, scope]);
+  }, [days]);
 
   const maxDaily = Math.max(1, ...(summary?.daily_opens.map((row) => row.opens) ?? [1]));
   const packEntries = Object.entries(summary?.packs ?? {}).sort(([a], [b]) => a.localeCompare(b));
@@ -122,10 +119,10 @@ export default function AnalyticsPage() {
   );
 
   return (
-    <AdminGuard>
+    <>
       <PageHeader
         title="Analytics"
-        description="Admin view of how often recipients open the address link, and what happens after that."
+        description="How often recipients open the address link on your gifts, and what happens after that."
         action={
           <Link
             href="/orders/new"
@@ -154,38 +151,12 @@ export default function AnalyticsPage() {
             </button>
           );
         })}
-        {summary ? (
-          <div className="ml-auto flex gap-2">
-            <button
-              type="button"
-              onClick={() => setScope("mine")}
-              className={`rounded-full px-3 py-1.5 text-sm font-medium ${
-                scope === "mine"
-                  ? "bg-wood text-white"
-                  : "border border-stone-200 bg-white text-stone-700 hover:bg-stone-50"
-              }`}
-            >
-              My gifts
-            </button>
-            <button
-              type="button"
-              onClick={() => setScope("all")}
-              className={`rounded-full px-3 py-1.5 text-sm font-medium ${
-                scope === "all"
-                  ? "bg-wood text-white"
-                  : "border border-stone-200 bg-white text-stone-700 hover:bg-stone-50"
-              }`}
-            >
-              All gifts
-            </button>
-          </div>
-        ) : null}
       </div>
 
       <p className="mb-6 text-sm text-stone-600">
-        Counts are first-party. We record when an address page is opened, submitted, or declined,
-        plus whether it came from the email link or the redeem code. We do not store IP addresses,
-        device details, or location for these counts.
+        These counts cover your own gifts only. We record when an address page is opened, submitted,
+        or declined, plus whether it came from the email link or the redeem code. We do not store IP
+        addresses, device details, or location for these counts.
       </p>
 
       {error ? (
@@ -373,11 +344,7 @@ export default function AnalyticsPage() {
                         {new Date(event.created_at).toLocaleString()}
                       </time>
                       <Link
-                        href={
-                          scope === "mine"
-                            ? `/orders/${event.order_id}`
-                            : `/admin/orders/${event.order_id}`
-                        }
+                        href={`/orders/${event.order_id}`}
                         className="text-sm font-medium text-wood-dark hover:underline"
                       >
                         View
@@ -390,6 +357,6 @@ export default function AnalyticsPage() {
           </section>
         </>
       ) : null}
-    </AdminGuard>
+    </>
   );
 }

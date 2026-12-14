@@ -78,8 +78,8 @@ export default function PrivacyPage() {
           <p className="mt-2">
             When a recipient opens the address form, submits an address, or declines a gift, we
             record that event, the time, and whether it came from the email link or a redeem code.
-            We do not store IP addresses, device details, or location for these counts. Only admin
-            accounts can see these counts.
+            We do not store IP addresses, device details, or location for these counts. Each account
+            can see these counts for its own gifts only.
           </p>
 
           <h3 className="mt-4 font-medium text-espresso">1.3 Cookies and Similar Technologies</h3>
