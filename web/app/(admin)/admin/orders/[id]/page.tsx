@@ -204,6 +204,9 @@ export default function AdminOrderDetailPage() {
             Recipient
           </h2>
           <p className="mt-2 font-medium text-espresso">{order.recipient_name}</p>
+          {order.shipping_company?.trim() ? (
+            <p className="mt-1 text-sm text-stone-500">{order.shipping_company}</p>
+          ) : null}
           {order.recipient_email ? (
             <p className="mt-1 text-sm text-stone-500">{order.recipient_email}</p>
           ) : null}

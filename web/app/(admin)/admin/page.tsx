@@ -10,6 +10,7 @@ type AdminGiftOrder = {
   id: number;
   gift_id: string;
   recipient_name: string;
+  shipping_company: string | null;
   status: string;
   payment_status: string;
   tracking_number: string | null;
@@ -113,6 +114,7 @@ export default function AdminQueuePage() {
             <tr>
               <th className="px-4 py-3">Order</th>
               <th className="px-4 py-3 hidden sm:table-cell">Recipient</th>
+              <th className="px-4 py-3 hidden md:table-cell">Company</th>
               <th className="px-4 py-3 hidden md:table-cell">Cookies</th>
               <th className="px-4 py-3 hidden md:table-cell">Ordered by</th>
               <th className="px-4 py-3">Status</th>
@@ -121,14 +123,14 @@ export default function AdminQueuePage() {
           <tbody className="divide-y divide-stone-100">
             {loading ? (
               <tr>
-                <td colSpan={5} className="px-4 py-3 text-stone-500">
+                <td colSpan={6} className="px-4 py-3 text-stone-500">
                   Loading orders...
                 </td>
               </tr>
             ) : null}
             {!loading && orders.length === 0 ? (
               <tr>
-                <td colSpan={5} className="px-4 py-3 text-stone-500">
+                <td colSpan={6} className="px-4 py-3 text-stone-500">
                   No orders in this view.
                 </td>
               </tr>
@@ -145,9 +147,25 @@ export default function AdminQueuePage() {
                   <div className="text-xs text-stone-500">
                     {new Date(order.requested_at).toLocaleDateString()}
                   </div>
+                  <div className="text-xs text-stone-500 sm:hidden">
+                    {order.recipient_name}
+                  </div>
+                  {order.shipping_company?.trim() ? (
+                    <div className="text-xs text-stone-500 sm:hidden">
+                      {order.shipping_company}
+                    </div>
+                  ) : null}
                 </td>
                 <td className="px-4 py-3 text-stone-700 hidden sm:table-cell">
-                  {order.recipient_name}
+                  <div>{order.recipient_name}</div>
+                  {order.shipping_company?.trim() ? (
+                    <div className="text-xs text-stone-500 md:hidden">
+                      {order.shipping_company}
+                    </div>
+                  ) : null}
+                </td>
+                <td className="px-4 py-3 text-stone-600 hidden md:table-cell">
+                  {order.shipping_company?.trim() || "—"}
                 </td>
                 <td className="px-4 py-3 text-stone-600 hidden md:table-cell">
                   {labelForGiftId(order.gift_id)}

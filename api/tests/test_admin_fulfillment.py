@@ -33,7 +33,35 @@ def test_admin_sees_queued_order_with_fulfillment_fields(admin_client, make_clie
     assert row["owner_email"] == "owner@example.com"
     assert "owner_name" in row
     assert "owner_company" in row
+    assert "shipping_company" in row
     assert row["prospect_email"] == "p@example.com"
+
+
+def test_admin_queue_includes_recipient_shipping_company(admin_client, make_client, stripe_stub):
+    owner = signup(make_client(), "owner@example.com")
+    prospect = create_prospect(owner, email="p@example.com")
+    created = owner.post(
+        "/gift-orders",
+        json={
+            "prospect_id": prospect["id"],
+            "gift_id": "cookies-4",
+            "recipient_name": "Dana Buyer",
+            "shipping_company": "Northwind Labs",
+            "shipping_street": "123 Main St",
+            "shipping_city": "Springfield",
+            "shipping_state": "IL",
+            "shipping_postal_code": "62704",
+            "note": "Thanks for the great meeting!",
+        },
+    )
+    assert created.status_code == 201, created.text
+    order = created.json()
+    mark_order_paid_db(order["id"])
+
+    rows = admin_client.get("/admin/gift-orders", params={"status": "queued"}).json()
+    match = next(row for row in rows if row["id"] == order["id"])
+    assert match["shipping_company"] == "Northwind Labs"
+    assert match["owner_company"] == "Acme Corp"
 
 
 def test_admin_status_filter_excludes_other_statuses(admin_client, make_client, stripe_stub):
