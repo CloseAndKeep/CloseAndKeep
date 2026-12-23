@@ -22,8 +22,8 @@ The Dashboard shows open, won, and lost counts plus your overall win rate. It al
 **Typical first gift (manual):**
 
 1. **Prospects** → add someone you’re working. Search by name or email, and filter the list by Open, Won, or Lost.
-2. **Orders** → **Send cookies** (or start from the prospect — name, email, and pack are filled in).
-3. Choose pack size (**4** or **12** cookies), add a note up to **150 characters** (Crumbl’s gift-note limit; you can save cookie-note templates and reuse them on new orders), enter shipping (company is optional — use it for office / building delivery) or skip address so we email them for it. If they never reply, that link lasts about **7 days** (same window as the card hold); we email you if it expires and the order is canceled.
+2. **Orders** → **Send cookies** (or start from the prospect — name and email are filled in). It's one form: enter the recipient's email first. If they're already a prospect, we fill in their name; if not, we add them to **Prospects** when you pay.
+3. On the same form, choose pack size (**4** or **12** cookies), add a note up to **150 characters** (Crumbl’s gift-note limit; you can save cookie-note templates and reuse them on new orders), enter shipping (company is optional — use it for office / building delivery) or skip address so we email them for it. If they never reply, that link lasts about **7 days** (same window as the card hold); we email you if it expires and the order is canceled.
 4. Pay at Stripe Checkout. Have a code? Enter it on the Stripe checkout page. After you pay — or if you leave checkout — you stay signed in and land on **Orders** (`/orders`). If Pay monthly is on, you skip Stripe and go straight to Orders.
 
 **After you send a gift:**

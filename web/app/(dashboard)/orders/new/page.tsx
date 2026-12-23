@@ -1,5 +1,5 @@
 import { PageHeader } from "@/components/ui/page-header";
-import { GiftOrderWizard } from "@/components/orders/gift-order-wizard";
+import { GiftOrderForm } from "@/components/orders/gift-order-form";
 import Link from "next/link";
 import { Suspense } from "react";
 
@@ -8,7 +8,7 @@ export default function NewOrderPage() {
     <>
       <PageHeader
         title="New cookie order"
-        description="Pick prospect and cookie count, then delivery details. Prefer a spreadsheet? Import a CSV instead."
+        description="Who it's for, how many cookies, and where they go. Prefer a spreadsheet? Import a CSV instead."
         action={
           <Link
             href="/orders/import"
@@ -19,7 +19,7 @@ export default function NewOrderPage() {
         }
       />
       <Suspense fallback={<p className="text-sm text-stone-500">Loading order form…</p>}>
-        <GiftOrderWizard />
+        <GiftOrderForm />
       </Suspense>
     </>
   );
