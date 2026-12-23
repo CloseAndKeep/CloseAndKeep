@@ -192,11 +192,9 @@ export function GiftOrderForm() {
               autoComplete="email"
               required
             />
-            <p className="mt-1 text-xs text-stone-500">
-              {knownProspect
-                ? "Already in your prospects."
-                : "If they're already a prospect, we fill in their name."}
-            </p>
+            {knownProspect ? (
+              <p className="mt-1 text-xs text-stone-500">Already in your prospects.</p>
+            ) : null}
           </div>
           <div>
             <label className="block text-sm font-medium text-espresso" htmlFor="order-recipient-name">
