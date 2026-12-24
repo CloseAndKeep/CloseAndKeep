@@ -211,3 +211,30 @@ def test_viewing_an_unpaid_order_still_syncs(
     assert view(address_order["id"]) == expected
     assert _saved(address_order["id"]) == expected
     assert sent == emails
+
+
+@pytest.mark.parametrize("hold", ["canceled", "requires_payment_method"])
+def test_finished_checkout_without_a_live_hold_is_not_authorized(
+    address_order, stripe_stub, sent, view, hold
+):
+    stripe_stub.retrieved_session = {
+        **HELD_SESSION,
+        "payment_intent": {"id": "pi_test_123", "status": hold},
+    }
+
+    assert view(address_order["id"]) == ("pending", "no_address")
+    assert _saved(address_order["id"]) == ("pending", "no_address")
+    assert sent == []
+
+
+def test_finished_checkout_with_nothing_to_pay_is_authorized(
+    address_order, stripe_stub, sent, view
+):
+    stripe_stub.retrieved_session = {
+        **HELD_SESSION,
+        "payment_status": "no_payment_required",
+        "payment_intent": None,
+    }
+
+    assert view(address_order["id"]) == ("authorized", "no_address")
+    assert sent == ["recipient", "ops"]

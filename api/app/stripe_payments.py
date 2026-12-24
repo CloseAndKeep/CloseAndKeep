@@ -851,7 +851,10 @@ def sync_order_payment_from_stripe(order: GiftOrderModel, db: Session) -> GiftOr
                 pi_status = _field(intent, "status")
             except stripe.error.StripeError:
                 pi_status = None
-        if pi_status in {"requires_capture", "succeeded"} or _field(session, "status") == "complete":
+        # "complete" only means checkout was finished; it stays that way after the hold is
+        # released. Trust it only when there is no payment to check (nothing was owed).
+        no_payment = pi is None and _field(session, "status") == "complete"
+        if pi_status in {"requires_capture", "succeeded"} or no_payment:
             return mark_order_authorized(
                 order,
                 db,
