@@ -166,7 +166,7 @@ Provider:
 Stripe components used in MVP:
 - Stripe Checkout Sessions (`mode: payment` with `setup_future_usage: off_session`, or `mode: setup`)
 - PaymentIntents (off-session charges of the card on file)
-- Stripe Webhooks (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `payment_method.automatically_updated`)
+- Stripe Webhooks (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_method.automatically_updated`)
 
 Not used in MVP: Stripe Billing subscriptions, Customer Portal, invoice subscription lifecycle.
 
@@ -291,7 +291,8 @@ Responsibilities:
 Important Stripe webhook events (MVP):
 - `checkout.session.completed`
 - `checkout.session.async_payment_succeeded`
-- `payment_method.automatically_updated` (a card brand change needs Checkout again)
+- `payment_intent.succeeded`, `payment_intent.payment_failed` (settle saved-card charges)
+- `payment_method.automatically_updated` (a card brand change: forget the card, email the seller)
 
 Out of scope for MVP: subscription create/update/delete and invoice subscription events.
 
