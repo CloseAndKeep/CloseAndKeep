@@ -336,8 +336,9 @@ Bob Jones,bob@example.com,12,,,,,,,`}</pre>
             {needsAddress.length > 0 ? (
               <div className="mt-4">
                 <p className="text-sm text-stone-600">
-                  {needsAddress.length} order{needsAddress.length === 1 ? "" : "s"} need an address
-                  from the recipient authorize each separately, then we email them for shipping.
+                  {needsAddress.length === 1
+                    ? "1 order needs an address. Once you authorize the payment, we will collect the address and send the gift."
+                    : `${needsAddress.length} orders need an address. Once you authorize the payments, we will collect the addresses and send the gifts.`}
                 </p>
                 <ul className="mt-3 divide-y divide-emerald-100/80 overflow-hidden rounded-xl border border-emerald-200/70 bg-white">
                   {needsAddress.map((order) => (
