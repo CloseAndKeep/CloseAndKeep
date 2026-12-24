@@ -23,119 +23,183 @@ from .models import GiftOrderModel, McpOrderDraftModel, ProspectModel, UserModel
 logger = logging.getLogger(__name__)
 
 
+def _tool(
+    name: str,
+    title: str,
+    description: str,
+    *,
+    properties: dict[str, Any] | None = None,
+    required: list[str] | None = None,
+    read_only: bool = False,
+    destructive: bool = False,
+    idempotent: bool = False,
+    open_world: bool = False,
+) -> dict[str, Any]:
+    """Build one tools/list entry. Every hint is explicit because the MCP defaults assume the worst."""
+    schema: dict[str, Any] = {
+        "type": "object",
+        "properties": properties or {},
+        "additionalProperties": False,
+    }
+    if required:
+        schema["required"] = required
+    return {
+        "name": name,
+        "title": title,
+        "description": description,
+        "inputSchema": schema,
+        "annotations": {
+            # Clients on protocol 2025-03-26 read the title from here.
+            "title": title,
+            "readOnlyHint": read_only,
+            "destructiveHint": destructive,
+            "idempotentHint": idempotent,
+            "openWorldHint": open_world,
+        },
+    }
+
+
+# Descriptions say what a tool does and when it applies. How the tools fit together
+# belongs in SERVER_INSTRUCTIONS: Claude's directory rejects descriptions that tell
+# the model how to behave.
 TOOL_DEFINITIONS: list[dict[str, Any]] = [
-    {
-        "name": "list_gifts",
-        "description": "List CloseAndKeep cookie pack ids and live prices.",
-        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
-    },
-    {
-        "name": "list_prospects",
-        "description": (
-            "List the seller's prospects. Prefer matching by email before create_prospect."
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "q": {"type": "string", "description": "Optional name/email search"},
+    _tool(
+        "list_gifts",
+        "List cookie packs",
+        "Lists the cookie packs that can be sent, with each pack's gift_id, cookie count "
+        "and current price. Use it for questions about packs or prices.",
+        read_only=True,
+        idempotent=True,
+    ),
+    _tool(
+        "list_prospects",
+        "List prospects",
+        "Lists the seller's saved prospects with their id, name, email and deal status. "
+        "Use it to find the prospect_id for a gift.",
+        properties={
+            "q": {
+                "type": "string",
+                "description": "Text to find in the prospect's name or email. Omit to list all.",
             },
-            "additionalProperties": False,
         },
-    },
-    {
-        "name": "create_prospect",
-        "description": (
-            "Create a prospect. Only call after list_prospects finds no email match."
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "name": {"type": "string"},
-                "email": {"type": "string"},
-                "deal_status": {
-                    "type": "string",
-                    "enum": ["open", "won", "lost"],
-                    "default": "open",
-                },
+        read_only=True,
+        idempotent=True,
+    ),
+    _tool(
+        "create_prospect",
+        "Add prospect",
+        "Saves a new prospect for the seller. If the seller already has a prospect with this "
+        "email, returns that one unchanged with reused set to true.",
+        properties={
+            "name": {"type": "string", "description": "Prospect's full name"},
+            "email": {"type": "string", "description": "Prospect's email address"},
+            "deal_status": {
+                "type": "string",
+                "enum": ["open", "won", "lost"],
+                "default": "open",
             },
-            "required": ["name", "email"],
-            "additionalProperties": False,
         },
-    },
-    {
-        "name": "draft_gift_order",
-        "description": (
-            "Validate gift-order details and return a draft_id + summary. "
-            "Does NOT create an order or charge. Restate the summary to the seller "
-            "and wait for an explicit yes before confirm_gift_order."
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "prospect_id": {"type": "integer"},
-                "gift_id": {
-                    "type": "string",
-                    "description": "cookies-4 or cookies-12",
-                },
-                "recipient_name": {"type": "string"},
-                "note": {
-                    "type": "string",
-                    "description": f"Gift note, max {GIFT_NOTE_MAX_LENGTH} characters",
-                },
-                "request_recipient_address": {
-                    "type": "boolean",
-                    "description": "If true, email the recipient for shipping address",
-                },
-                "recipient_email": {"type": "string"},
-                "shipping_company": {"type": "string"},
-                "shipping_street": {"type": "string"},
-                "shipping_street2": {"type": "string"},
-                "shipping_city": {"type": "string"},
-                "shipping_state": {"type": "string"},
-                "shipping_postal_code": {"type": "string"},
+        required=["name", "email"],
+        idempotent=True,
+    ),
+    _tool(
+        "draft_gift_order",
+        "Draft gift order",
+        "Checks the details of a gift and returns a summary and a draft_id that lasts "
+        f"{int(DRAFT_TTL.total_seconds() // 60)} minutes. Does not place an order, charge a "
+        "card or email anyone. Needs either a full shipping address or "
+        "request_recipient_address set to true.",
+        properties={
+            "prospect_id": {
+                "type": "integer",
+                "description": "Prospect id from list_prospects or create_prospect",
             },
-            "required": ["prospect_id", "gift_id", "recipient_name", "note"],
-            "additionalProperties": False,
-        },
-    },
-    {
-        "name": "confirm_gift_order",
-        "description": (
-            "Create the gift order for a previously issued draft_id after the seller "
-            "explicitly confirms. Returns checkout_url (Stripe) or null if monthly billing."
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "draft_id": {"type": "string"},
+            "gift_id": {"type": "string", "description": "cookies-4 or cookies-12"},
+            "recipient_name": {"type": "string", "description": "Name of the person getting the gift"},
+            "note": {
+                "type": "string",
+                "description": f"Gift note, max {GIFT_NOTE_MAX_LENGTH} characters",
             },
-            "required": ["draft_id"],
-            "additionalProperties": False,
-        },
-    },
-    {
-        "name": "get_gift_order",
-        "description": "Get status for one gift order owned by the seller.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {"order_id": {"type": "integer"}},
-            "required": ["order_id"],
-            "additionalProperties": False,
-        },
-    },
-    {
-        "name": "list_gift_orders",
-        "description": "List recent gift orders; optionally filter by recipient email/name.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "q": {"type": "string"},
-                "limit": {"type": "integer", "minimum": 1, "maximum": 50},
+            "request_recipient_address": {
+                "type": "boolean",
+                "description": "If true, the recipient is emailed for their shipping address "
+                "after the order is placed",
             },
-            "additionalProperties": False,
+            "recipient_email": {
+                "type": "string",
+                "description": "Email for the address request. Defaults to the prospect's email.",
+            },
+            "shipping_company": {"type": "string"},
+            "shipping_street": {"type": "string"},
+            "shipping_street2": {"type": "string"},
+            "shipping_city": {"type": "string"},
+            "shipping_state": {"type": "string"},
+            "shipping_postal_code": {"type": "string"},
         },
-    },
+        required=["prospect_id", "gift_id", "recipient_name", "note"],
+    ),
+    _tool(
+        "confirm_gift_order",
+        "Place gift order",
+        "Places the gift order for a draft_id from draft_gift_order. Each draft works once. "
+        "Returns checkout_url, the Stripe page where the seller pays. If the seller uses "
+        "monthly billing, checkout_url is null and the gift is queued right away.",
+        properties={
+            "draft_id": {"type": "string", "description": "draft_id from draft_gift_order"},
+        },
+        required=["draft_id"],
+        # Nothing is deleted, but this places an order that these tools can't undo.
+        destructive=True,
+        open_world=True,
+    ),
+    _tool(
+        "get_gift_order",
+        "Get gift order",
+        "Returns one of the seller's gift orders with its current order and payment status. "
+        "Checks Stripe first, so a payment that just went through is included.",
+        properties={
+            "order_id": {
+                "type": "integer",
+                "description": "Order id from list_gift_orders or confirm_gift_order",
+            },
+        },
+        required=["order_id"],
+        # Not read-only: finding a new payment saves it and sends the usual emails.
+        idempotent=True,
+        open_world=True,
+    ),
+    _tool(
+        "list_gift_orders",
+        "List gift orders",
+        "Lists the seller's gift orders, newest first, with their last saved status. "
+        "Use it to find an order_id or see what has already been sent.",
+        properties={
+            "q": {
+                "type": "string",
+                "description": "Text to find in the recipient's name or email. Omit to list all.",
+            },
+            "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50,
+                "default": 20,
+                "description": "Most orders to return",
+            },
+        },
+        read_only=True,
+        idempotent=True,
+    ),
 ]
+
+SERVER_INSTRUCTIONS = (
+    "CloseAndKeep sends cookie gifts to a sales rep's prospects. To send one: "
+    "1) find the person with list_prospects, or add them with create_prospect; "
+    "2) call draft_gift_order; 3) show the seller the draft summary and get their explicit yes; "
+    "4) call confirm_gift_order. That yes matters most with monthly billing, where confirming "
+    "queues the gift with no payment page. Otherwise the seller pays on the returned "
+    "checkout_url, so card numbers are never needed in chat. Orders can't be changed or "
+    "canceled with these tools."
+)
 
 
 def _require_scope(auth: McpAuthContext, scope: str) -> None:

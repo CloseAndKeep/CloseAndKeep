@@ -122,8 +122,29 @@ export default function DevelopersAiPage() {
 
         <p className="text-sm text-stone-600">
           After Connect, say something like “Send 4 cookies to Dana at dana@acme.com — thanks for
-          the demo.” The AI drafts the gift, you confirm, then you get a Stripe pay link.
+          the demo.” The AI drafts the gift, you confirm, then you get a Stripe pay link. If you use
+          monthly billing, there is no pay link: the gift is queued as soon as you confirm.
         </p>
+        <div className="text-sm text-stone-700">
+          <p>Once connected, your AI can:</p>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            <li>Show the cookie packs and current prices</li>
+            <li>Find your prospects, or add a new one</li>
+            <li>Draft a gift for you to check, then place the order when you say yes</li>
+            <li>Look up your orders and check whether one is paid</li>
+          </ul>
+          <p className="mt-2">
+            It can&rsquo;t change or cancel an order. To stop access, use{" "}
+            <Link href="/ai-connections" className="font-medium text-wood-dark hover:underline">
+              AI connections
+            </Link>
+            . Need help? See{" "}
+            <Link href="/support" className="font-medium text-wood-dark hover:underline">
+              Support
+            </Link>
+            .
+          </p>
+        </div>
       </section>
 
       <section id="ai-helper" className="mt-16 space-y-3 text-sm leading-relaxed text-stone-700">
