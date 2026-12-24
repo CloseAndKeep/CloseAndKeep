@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ExpiredHolds } from "@/components/dashboard/expired-holds";
+import { ExpiredAddressRequests } from "@/components/dashboard/expired-address-requests";
 import { CheckoutCanceledNotice } from "@/components/orders/checkout-notices";
 import { PageHeader } from "@/components/ui/page-header";
 import { apiFetch } from "@/lib/api";
@@ -100,7 +100,7 @@ export default function OrdersPage() {
 
       {paymentNotice === "success" ? (
         <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          Payment authorized.
+          Payment received.
         </p>
       ) : null}
       {paymentNotice === "cancel" ? <CheckoutCanceledNotice /> : null}
@@ -111,7 +111,7 @@ export default function OrdersPage() {
       ) : null}
 
       <div className="mb-6">
-        <ExpiredHolds />
+        <ExpiredAddressRequests />
       </div>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">

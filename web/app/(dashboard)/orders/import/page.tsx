@@ -14,7 +14,6 @@ type CreatedOrder = {
   recipient_email: string | null;
   shipping_address: string | null;
   status: string;
-  checkout_url: string | null;
 };
 
 type ImportError = {
@@ -165,7 +164,7 @@ export default function ImportOrdersPage() {
     <>
       <PageHeader
         title="Import cookie orders"
-        description="Upload a CSV to create multiple cookie orders at once. Leave street/city/state/ZIP blank to email the recipient for shipping after you authorize payment."
+        description="Upload a CSV to create multiple cookie orders at once. Leave street/city/state/ZIP blank to email the recipient for shipping."
         action={
           <Link
             href="/orders"
@@ -243,8 +242,7 @@ Bob Jones,bob@example.com,12,,,,,,,`}</pre>
         >
           <h2 className="text-base font-semibold text-espresso">Upload</h2>
           <p className="mt-1 text-sm text-stone-600">
-            Rows with an address are charged together in one Stripe checkout. Rows without an
-            address each get their own authorize-then-capture payment. {CSV_SAVE_HINT}
+            Rows with an address are charged together in one Stripe checkout. {CSV_SAVE_HINT}
           </p>
           <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
             <input
@@ -337,8 +335,8 @@ Bob Jones,bob@example.com,12,,,,,,,`}</pre>
               <div className="mt-4">
                 <p className="text-sm text-stone-600">
                   {needsAddress.length === 1
-                    ? "1 order needs an address. Once you authorize the payment, we will collect the address and send the gift."
-                    : `${needsAddress.length} orders need an address. Once you authorize the payments, we will collect the addresses and send the gifts.`}
+                    ? "1 order needs an address."
+                    : `${needsAddress.length} orders need an address.`}
                 </p>
                 <ul className="mt-3 divide-y divide-emerald-100/80 overflow-hidden rounded-xl border border-emerald-200/70 bg-white">
                   {needsAddress.map((order) => (
@@ -363,14 +361,6 @@ Bob Jones,bob@example.com,12,,,,,,,`}</pre>
                         >
                           View
                         </Link>
-                        {order.checkout_url ? (
-                          <a
-                            href={order.checkout_url}
-                            className="rounded-full bg-wood px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-wood-dark"
-                          >
-                            Authorize payment
-                          </a>
-                        ) : null}
                       </div>
                     </li>
                   ))}

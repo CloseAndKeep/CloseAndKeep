@@ -43,7 +43,7 @@ type AnalyticsSummary = {
   declined: number;
   opened_still_waiting: number;
   never_opened_waiting: number;
-  expired_holds: number;
+  expired_address_requests: number;
   median_hours_to_first_open: number | null;
   median_hours_open_to_submit: number | null;
   packs: Record<string, number>;
@@ -234,8 +234,8 @@ export default function AnalyticsPage() {
               hint="Recipients who declined the gift"
             />
             <StatCard
-              label="Expired holds"
-              value={summary.expired_holds}
+              label="Expired links"
+              value={summary.expired_address_requests}
               hint="Address links that expired before an address arrived"
             />
           </div>

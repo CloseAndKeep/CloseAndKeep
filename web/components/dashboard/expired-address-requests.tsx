@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { labelForGiftId } from "@/lib/gift-catalog";
 
-type ExpiredHold = {
+type ExpiredAddressRequest = {
   id: number;
   gift_id: string;
   recipient_name: string;
@@ -15,30 +15,27 @@ type ExpiredHold = {
   requested_at: string;
 };
 
-type ResendResponse = ExpiredHold & {
-  checkout_url: string | null;
-};
-
-export function ExpiredHolds() {
-  const [holds, setHolds] = useState<ExpiredHold[]>([]);
+export function ExpiredAddressRequests() {
+  const [orders, setOrders] = useState<ExpiredAddressRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [resendingId, setResendingId] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const loadHolds = useCallback(async () => {
+  const loadOrders = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const data = await apiFetch<ExpiredHold[]>("/gift-orders/expired-holds", {
-        errorMessage: "Unable to load expired address holds.",
-      });
-      setHolds(data);
+      const data = await apiFetch<ExpiredAddressRequest[]>(
+        "/gift-orders/expired-address-requests",
+        { errorMessage: "Unable to load expired address links." },
+      );
+      setOrders(data);
     } catch (loadError) {
       const message =
         loadError instanceof Error
           ? loadError.message
-          : "Unable to load expired address holds.";
+          : "Unable to load expired address links.";
       setError(message);
     } finally {
       setLoading(false);
@@ -46,27 +43,23 @@ export function ExpiredHolds() {
   }, []);
 
   useEffect(() => {
-    void loadHolds();
-  }, [loadHolds]);
+    void loadOrders();
+  }, [loadOrders]);
 
   async function resend(orderId: number) {
     setResendingId(orderId);
     setNotice(null);
     setError(null);
     try {
-      const result = await apiFetch<ResendResponse>(
+      const result = await apiFetch<ExpiredAddressRequest>(
         `/gift-orders/${orderId}/resend-address`,
         {
           method: "POST",
           errorMessage: "Unable to resend the address request.",
         },
       );
-      if (result.checkout_url) {
-        window.location.href = result.checkout_url;
-        return;
-      }
       setNotice(`New shipping link sent to ${result.recipient_name}.`);
-      await loadHolds();
+      await loadOrders();
     } catch (resendError) {
       const message =
         resendError instanceof Error
@@ -78,20 +71,19 @@ export function ExpiredHolds() {
     }
   }
 
-  if (loading && holds.length === 0 && !error) {
+  if (loading && orders.length === 0 && !error) {
     return null;
   }
-  if (!loading && holds.length === 0 && !error && !notice) {
+  if (!loading && orders.length === 0 && !error && !notice) {
     return null;
   }
 
   return (
     <section className="mt-8 rounded-2xl border border-amber-200/80 bg-amber-50/70 p-6 shadow-sm">
-      <h2 className="font-display text-xl text-espresso">Expired address holds</h2>
+      <h2 className="font-display text-xl text-espresso">Expired address links</h2>
       <p className="mt-2 text-sm text-stone-600">
-        These gifts never got a shipping address before the hold expired. Resend
-        places a new hold and sends a new link — you do not need to rebuild the
-        order.
+        These gifts never got a shipping address before the link expired. Resend
+        sends a new link — you do not need to rebuild the order.
       </p>
 
       {error ? (
@@ -105,33 +97,33 @@ export function ExpiredHolds() {
         </div>
       ) : null}
 
-      {holds.length > 0 ? (
+      {orders.length > 0 ? (
         <ul className="mt-4 divide-y divide-amber-200/80">
-          {holds.map((hold) => (
+          {orders.map((order) => (
             <li
-              key={hold.id}
+              key={order.id}
               className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
             >
               <div>
                 <Link
-                  href={`/orders/${hold.id}`}
+                  href={`/orders/${order.id}`}
                   className="font-medium text-espresso hover:underline"
                 >
-                  {hold.recipient_name}
+                  {order.recipient_name}
                 </Link>
                 <p className="text-xs text-stone-500">
-                  {labelForGiftId(hold.gift_id)}
-                  {hold.recipient_email ? ` · ${hold.recipient_email}` : ""}
-                  {` · ${new Date(hold.requested_at).toLocaleDateString()}`}
+                  {labelForGiftId(order.gift_id)}
+                  {order.recipient_email ? ` · ${order.recipient_email}` : ""}
+                  {` · ${new Date(order.requested_at).toLocaleDateString()}`}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => void resend(hold.id)}
-                disabled={resendingId === hold.id}
+                onClick={() => void resend(order.id)}
+                disabled={resendingId === order.id}
                 className="inline-flex items-center rounded-full bg-wood px-4 py-1.5 text-sm font-medium text-white shadow-sm hover:bg-wood-dark disabled:opacity-60"
               >
-                {resendingId === hold.id ? "Resending…" : "Resend"}
+                {resendingId === order.id ? "Resending…" : "Resend"}
               </button>
             </li>
           ))}
