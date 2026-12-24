@@ -491,7 +491,7 @@ def test_list_gift_orders_sync_not_required_for_listing(
     assert detail["payment_status"] == "paid"
 
 
-def test_webhook_unpaid_non_defer_does_not_mark_paid(
+def test_webhook_unpaid_does_not_mark_paid(
     auth_client, prospect_id, stripe_stub, monkeypatch
 ):
     """checkout.session.completed without payment_status=paid must not fulfill."""

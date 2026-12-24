@@ -12,33 +12,6 @@ def seller(make_client):
     return signup(make_client(), "owner@example.com")
 
 
-@pytest.fixture
-def recipient_emails(monkeypatch):
-    sent: list[dict] = []
-    monkeypatch.setattr(
-        "app.stripe_payments.send_recipient_address_request", lambda **kw: sent.append(kw)
-    )
-    return sent
-
-
-def _hold_order(seller) -> dict:
-    """An unpaid order that asks the recipient for an address (hold, then charge)."""
-    prospect = create_prospect(seller)
-    resp = seller.post(
-        "/gift-orders",
-        json={
-            "prospect_id": prospect["id"],
-            "gift_id": "cookies-4",
-            "recipient_name": "Dana Buyer",
-            "note": "Thanks!",
-            "request_recipient_address": True,
-            "recipient_email": "dana@example.com",
-        },
-    )
-    assert resp.status_code == 201, resp.text
-    return resp.json()
-
-
 def _import_batch(seller) -> list[dict]:
     """Three unpaid orders on one shared Checkout Session."""
     csv_text = (
@@ -87,12 +60,8 @@ def _finish_checkout(stripe_stub, **overrides) -> None:
 # --- The bug -----------------------------------------------------------------
 
 
-@pytest.mark.parametrize("make_order", ["address", "hold"])
-def test_admin_cancel_closes_checkout(admin_client, seller, stripe_stub, make_order):
-    if make_order == "hold":
-        order = _hold_order(seller)
-    else:
-        order = create_order(seller, create_prospect(seller)["id"])
+def test_admin_cancel_closes_checkout(admin_client, seller, stripe_stub):
+    order = create_order(seller, create_prospect(seller)["id"])
 
     resp = _cancel(admin_client, order["id"])
 
@@ -100,56 +69,14 @@ def test_admin_cancel_closes_checkout(admin_client, seller, stripe_stub, make_or
     assert resp.json()["status"] == "canceled"
     assert stripe_stub.retrieved_session["status"] == "expired"
     assert stripe_stub.session_expire_calls == ["cs_test_created"]
-    assert stripe_stub.payment_intent_cancel_calls == []
-
-
-def test_decline_of_unpaid_order_closes_checkout(seller, stripe_stub):
-    order = _hold_order(seller)
-
-    resp = seller.post(f"/public/redeem/{order['redeem_code']}/decline")
-
-    assert resp.status_code == 200, resp.text
-    assert _state(order["id"]) == ("canceled", "canceled")
-    assert stripe_stub.retrieved_session["status"] == "expired"
 
 
 # --- Checkout finished before we could close it --------------------------------
 
 
-def test_hold_made_just_before_cancel_is_released(
-    admin_client, seller, stripe_stub, recipient_emails
-):
-    order = _hold_order(seller)
-    _finish_checkout(stripe_stub, payment_status="unpaid", payment_intent="pi_test_123")
-
-    resp = _cancel(admin_client, order["id"])
-
-    assert resp.status_code == 200, resp.text
-    assert [c["id"] for c in stripe_stub.payment_intent_cancel_calls] == ["pi_test_123"]
-    assert _state(order["id"]) == ("canceled", "canceled")
-    assert _row(order["id"]).address_request_token is None
-    assert recipient_emails == []
-
-
-def test_order_is_not_canceled_when_late_hold_cannot_be_released(
-    admin_client, seller, stripe_stub, monkeypatch
-):
-    order = _hold_order(seller)
-    _finish_checkout(stripe_stub, payment_status="unpaid", payment_intent="pi_test_123")
-
-    def _boom(*_a, **_k):
-        raise stripe.error.APIConnectionError("stripe down")
-
-    monkeypatch.setattr(stripe.PaymentIntent, "cancel", staticmethod(_boom))
-
-    assert _cancel(admin_client, order["id"]).status_code == 502
-    assert _state(order["id"]) == ("no_address", "pending")
-
-
 def test_payment_still_processing_blocks_cancel(admin_client, seller, stripe_stub):
     order = create_order(seller, create_prospect(seller)["id"])
-    _finish_checkout(stripe_stub, payment_status="unpaid", payment_intent="pi_test_123")
-    stripe_stub.retrieved_payment_intent["status"] = "processing"
+    _finish_checkout(stripe_stub, payment_status="unpaid")
 
     assert _cancel(admin_client, order["id"]).status_code == 502
     assert _state(order["id"]) == ("pending_payment", "pending")
@@ -159,23 +86,21 @@ def test_charge_made_just_before_cancel_is_recorded_not_refunded(
     admin_client, seller, stripe_stub
 ):
     order = create_order(seller, create_prospect(seller)["id"])
-    _finish_checkout(stripe_stub, payment_status="paid", payment_intent="pi_test_123")
+    _finish_checkout(stripe_stub, payment_status="paid")
 
     resp = _cancel(admin_client, order["id"])
 
     assert resp.status_code == 409
     assert "already paid" in resp.json()["detail"]
     assert _state(order["id"]) == ("queued", "paid")
-    assert stripe_stub.payment_intent_cancel_calls == []
 
 
 def test_free_checkout_can_be_canceled(admin_client, seller, stripe_stub):
-    order = _hold_order(seller)
-    _finish_checkout(stripe_stub, payment_status="no_payment_required", payment_intent=None)
+    order = create_order(seller, create_prospect(seller)["id"])
+    _finish_checkout(stripe_stub, payment_status="no_payment_required")
 
     assert _cancel(admin_client, order["id"]).status_code == 200
     assert _state(order["id"])[0] == "canceled"
-    assert stripe_stub.payment_intent_cancel_calls == []
 
 
 # --- Stripe errors -------------------------------------------------------------
@@ -303,7 +228,7 @@ def test_batch_paid_just_before_cancel_marks_every_order_paid(
 ):
     orders = _import_batch(seller)
     _finish_checkout(
-        stripe_stub, payment_status="paid", payment_intent="pi_test_123", amount_total=300
+        stripe_stub, payment_status="paid", amount_total=300
     )
 
     assert _cancel(admin_client, orders[0]["id"]).status_code == 409

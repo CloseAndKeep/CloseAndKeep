@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { ExpiredHolds } from "@/components/dashboard/expired-holds";
+import { ExpiredAddressRequests } from "@/components/dashboard/expired-address-requests";
 import { GiftedCloseRate } from "@/components/dashboard/gifted-close-rate";
 import { NeedsYouToday } from "@/components/dashboard/needs-you-today";
 import { PageHeader } from "@/components/ui/page-header";
@@ -132,7 +132,7 @@ export default function DashboardPage() {
 
       <NeedsYouToday />
 
-      <ExpiredHolds />
+      <ExpiredAddressRequests />
 
       <GiftedCloseRate
         gifted_won={summary.gifted_won}

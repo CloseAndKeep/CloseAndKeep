@@ -67,8 +67,8 @@ See `.env.example` for the full list. Important knobs:
 
 - `POST /gift-orders` — create (+ optional Checkout URL)
 - `GET /gift-orders`, `GET /gift-orders/{id}`
-- `GET /gift-orders/expired-holds` — canceled address holds that can be resent
-- `POST /gift-orders/{id}/resend-address` — new hold + Checkout
+- `GET /gift-orders/expired-address-requests` — orders canceled when their address link expired
+- `POST /gift-orders/{id}/resend-address` — email a new address link
 - `POST /gift-orders/{id}/checkout` — retry unpaid checkout
 - `GET /gift-orders/import/template`, `GET /gift-orders/import/example`
 - `POST /gift-orders/import` — CSV batch (size/row capped)
@@ -109,10 +109,9 @@ See `.env.example` for the full list. Important knobs:
 ## Payments behavior (as built)
 
 - One-time Checkout (`mode: payment`) per order (or batch for CSV import).
-- Before marking paid / capturing, reject Checkout amounts that **exceed** catalog Stripe prices (below catalog allowed for promos)
-- Deferred address: authorize hold → recipient link → capture → `queued`.
-- Admin cancel of an authorized order **fails closed** if Stripe cancel fails (local state unchanged, HTTP 502).
-- `payment_intent.canceled` marks the order canceled and clears address tokens.
+- Before marking paid, reject Checkout amounts that **exceed** catalog Stripe prices (below catalog allowed for promos)
+- Deferred address: the order waits on `no_address` until the recipient submits, then moves to `pending_payment`. A link that expires (~7 days) cancels the order.
+- Cancel of an unpaid order **fails closed** if Stripe cannot expire its open Checkout Session (local state unchanged, HTTP 502).
 - Checkout already sets `allow_promotion_codes: True`. The app does **not** store a coupon code or env var; the seller types it in Stripe Checkout’s promo box.
 
 ### Test promotion code `TEST1C` (Dashboard, test mode only)
@@ -137,5 +136,5 @@ Webhooks already accept totals below catalog. See `DECISIONS.md` (promo / test c
 - Gift ids accepted by the API are defined in `app/config.py` (`GIFT_CATALOG`).
 - Alembic migrations live in `alembic/versions/` (through `0031_drop_monthly_billing`).
 - Rate limits: in-process by default; set `REDIS_URL` when running multiple workers/instances.
-- Ops new-order Resend failures for paid/authorized orders are retried hourly by the Render cron `closeandkeep-notify-dead-letters` (`python -m app.jobs.notify_dead_letters`). You can also `POST /internal/jobs/notify-dead-letters` with `CRON_SECRET`.
+- Ops new-order Resend failures for paid orders are retried hourly by the Render cron `closeandkeep-notify-dead-letters` (`python -m app.jobs.notify_dead_letters`). You can also `POST /internal/jobs/notify-dead-letters` with `CRON_SECRET`.
 - `REGIFT_WINDOW_DAYS` (default 90) skips a second auto-order to the same person inside that window.

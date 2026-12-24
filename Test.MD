@@ -145,22 +145,22 @@ Confirm signup/login, one-time Checkout, **prospect → gift** flows (including 
 ### 3.1 Checkout
 
 - [x] (I) Checkout session created with correct price id for gift pack
-- [x] (I) Successful checkout webhook / fulfill marks order paid (or authorized when deferring address)
+- [x] (I) Successful checkout webhook / fulfill marks order paid
 - [x] (I) Amount above catalog price is rejected (order stays unpaid / not advanced)
-- [x] (I) Below-catalog / promo amounts (including 1¢) are accepted (order advances to paid/queued or authorized)
+- [x] (I) Below-catalog / promo amounts (including 1¢) are accepted (order advances to paid/queued)
 - [ ] (E) User completes test checkout in browser
 
 ### 3.2 Webhooks
 
 - [x] (I) Signature invalid → 400 and no DB change
-- [x] (I) `payment_intent.canceled` cancels authorized order and clears address token
 - [x] (I) Replay / duplicate `checkout.session.completed` is idempotent (`test_webhook_replay_does_not_double_process`)
 
-### 3.3 Authorize / capture and admin cancel
+### 3.3 Deferred address and admin cancel
 
-- [x] (I) Deferred-address path authorizes then captures after address submit
-- [x] (I) Admin cancel fails closed when Stripe PaymentIntent.cancel fails
-- [ ] (E) Recipient completes `/ship/[token]` and order becomes queued
+- [x] (I) Deferred-address submit moves the order to `pending_payment`
+- [x] (I) Expired address link cancels the order
+- [x] (I) Admin cancel fails closed when Stripe cannot expire the open Checkout
+- [ ] (E) Recipient completes `/ship/[token]` and order becomes `pending_payment`
 
 ### 3.4 Billing portal / subscriptions
 
@@ -386,7 +386,7 @@ Confirm signup/login, one-time Checkout, **prospect → gift** flows (including 
 Double-check after billing or auth changes:
 
 - [x] Unpaid / amount-mismatched Checkout never advances to fulfilled payment state
-- [x] Authorized hold cancel fails closed if Stripe cancel fails
+- [x] Unpaid order cancel fails closed if Stripe cannot expire the open Checkout
 - [ ] Gift never ships with wrong address or missing note on gift for fulfillment
 - [x] No cross-tenant data in API responses
 - [x] Webhook replay or duplicate does not double-charge state

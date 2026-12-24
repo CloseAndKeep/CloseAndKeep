@@ -122,9 +122,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             },
             "request_recipient_address": {
                 "type": "boolean",
-                "description": "If true, the recipient is emailed for their shipping address "
-                "once the seller finishes Stripe Checkout, which holds the card and charges it "
-                "when the address arrives.",
+                "description": "If true, the recipient is emailed for their shipping address.",
             },
             "recipient_email": {
                 "type": "string",
@@ -333,12 +331,7 @@ def _draft_summary(payload: dict[str, Any], prospect: ProspectModel) -> str:
             f"{payload.get('shipping_street')}, {payload.get('shipping_city')}, "
             f"{payload.get('shipping_state')} {payload.get('shipping_postal_code')}."
         )
-    if payload.get("request_recipient_address"):
-        lines.append(
-            "After confirm you will get a Stripe Checkout link. Checkout holds your card and "
-            "then the address email goes out. Your card is charged when they give an address."
-        )
-    else:
+    if not payload.get("request_recipient_address"):
         lines.append("After confirm you will get a Stripe Checkout link to pay.")
     lines.append("Reply yes to confirm, or change the details.")
     return "\n".join(lines)
@@ -390,12 +383,7 @@ class _ToolRequest(Request):
 
 def _placed_message(*, address_requested: bool) -> str:
     if address_requested:
-        return (
-            "The recipient has not been emailed yet. They are emailed for a shipping address "
-            "once the seller finishes Stripe Checkout. Checkout places a hold on the card, not "
-            "a charge. The card is charged when the recipient gives an address. If they "
-            "decline, the hold is released."
-        )
+        return "The recipient has not been emailed yet."
     return (
         "The gift is not paid for yet. Paying on the Stripe Checkout link charges the card "
         "right away, and the gift is then queued."

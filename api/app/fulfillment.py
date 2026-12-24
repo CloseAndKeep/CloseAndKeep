@@ -120,9 +120,8 @@ class ManualEmailFulfillment:
         owner: UserModel,
         db: Session,
     ) -> None:
-        # Always notify — including no-address / authorize holds — so ops sees
-        # every paid or authorized order. Missing addresses are marked clearly
-        # in the email body.
+        # Always notify so ops sees every paid order. Missing addresses are
+        # marked clearly in the email body.
         _send_one_ops_notify(order, prospect=prospect, owner=owner, db=db)
 
     def submit_queued_orders_batch(

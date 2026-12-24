@@ -264,9 +264,7 @@ export default function AdminOrderDetailPage() {
               className={`rounded-full px-2 py-0.5 text-xs font-medium capitalize ${
                 order.payment_status === "paid"
                   ? "bg-emerald-100 text-emerald-800"
-                  : order.payment_status === "authorized"
-                    ? "bg-sky-100 text-sky-800"
-                    : "bg-amber-100 text-amber-900"
+                  : "bg-amber-100 text-amber-900"
               }`}
             >
               {order.payment_status}
@@ -326,8 +324,7 @@ export default function AdminOrderDetailPage() {
         <div className="mt-6">
           <h3 className="text-sm font-medium text-espresso">Shipping address</h3>
           <p className="mt-1 text-xs text-stone-500">
-            Add or correct the ship-to. For authorized address-request orders, saving a
-            complete address captures payment and moves the order to queued.
+            Add or correct the ship-to.
           </p>
           {legacyOnlyAddress ? (
             <p className="mt-2 whitespace-pre-line rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">

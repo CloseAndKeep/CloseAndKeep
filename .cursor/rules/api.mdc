@@ -12,8 +12,8 @@ alwaysApply: false
 
 - Gift ids: `app/config.py` `GIFT_CATALOG`. Routes: `app/main.py`. Payments: `app/stripe_payments.py`.
 - Sessions are DB-backed (`sessions` table), HttpOnly cookie. Admin role from `ADMIN_EMAILS` allowlist only (no domain catch-all).
-- Billing: one-time Checkout (`mode: payment`). Deferred address: authorize/hold → `/public/address-requests/{token}` → capture → `queued`.
-- Reject Checkout `amount_total` **above** catalog sum (below catalog allowed). Admin cancel of `requires_capture` fails closed (502, local state unchanged).
+- Billing: one-time Checkout (`mode: payment`). Deferred address: `no_address` → `/public/address-requests/{token}` → `pending_payment`; an expired link cancels the order.
+- Reject Checkout `amount_total` **above** catalog sum (below catalog allowed). Cancel of an unpaid order fails closed if its open Checkout Session can't be expired (502, local state unchanged).
 - Pointers: `api/README.md`, `api/.env.example`, `DECISIONS.md`.
 
 ## Preferences
@@ -33,13 +33,14 @@ alwaysApply: false
 
 ### Successes
 - Gift notes capped at 150 chars (`GIFT_NOTE_MAX_LENGTH`) to match Crumbl’s checkout sticker; CSV preferred header `Note: 150 char`; website/CSV reject, CRM auto-order truncates.
-- Amount check vs catalog before paid/capture stopped local state diverging from Stripe.
+- Amount check vs catalog before marking paid stopped local state diverging from Stripe.
 - Fail-closed admin cancel avoided marking canceled when Stripe still held funds.
 - Duplicate signup returns generic 400 (no email enumeration).
 
 ### Failures
 - Monthly billing shipped gifts before the month-end charge, so a declined card could not be collected; take payment before an order reaches fulfillment.
-- Ops new-order mail must still send when shipping_address is blank (mark “no address yet”); skipping left authorized CSV/address-request orders invisible to fulfillment.
+- Card holds (manual capture) can be captured once and lapse after about 7 days, so they cannot carry an order that waits on the recipient; removed in favor of a saved card.
+- Ops new-order mail must still send when shipping_address is blank (mark “no address yet”); skipping left CSV/address-request orders invisible to fulfillment.
 - Workbook errors that only mention Google Sheets leave Excel users stuck; for .xlsx say Save As → CSV UTF-8, and say renaming the file to .csv does not convert a workbook.
 - A note in the header such as Number of Cookies(4 or 12) does not match the Cookies alias; keep the file header exactly Cookies and explain 4 or 12 in a title row and on the import page.
 - Google Sheets CSV is not always comma-on-line-1 (semicolon/tab locale, title row, UTF-16); detect the header row and delimiter before rejecting the file.

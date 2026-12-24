@@ -1,8 +1,8 @@
-"""In-app queue and one-click resend for expired deferred-address holds.
+"""Expired recipient address links: expiry, in-app queue and one-click resend.
 
-No schema change: expired / canceled-for-missing-address orders are
-``canceled`` + ``canceled``, token cleared, shipping still empty, and a
-recipient email was collected for the original ``/ship`` link.
+No schema change: an expired link leaves the order ``canceled`` + ``canceled``,
+token cleared, shipping still empty, with the recipient email that the original
+``/ship`` link went to.
 """
 
 from __future__ import annotations
@@ -16,11 +16,23 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .models import GiftOrderModel, UserModel
-from .stripe_payments import create_checkout_session_for_order
+from .stripe_payments import send_address_request_for_order
 
 
-def is_expired_address_hold(order: GiftOrderModel) -> bool:
-    """True when the ``/ship`` hold died or was canceled before an address arrived."""
+def expire_address_request(order: GiftOrderModel, db: Session) -> None:
+    """Clear the public links and cancel the order if it was still waiting on an address."""
+    order.address_request_token = None
+    order.address_request_expires_at = None
+    order.redeem_code = None
+    if order.status == "no_address":
+        order.status = "canceled"
+        order.payment_status = "canceled"
+    db.add(order)
+    db.commit()
+
+
+def is_expired_address_request(order: GiftOrderModel) -> bool:
+    """True when the ``/ship`` link expired or was canceled before an address arrived."""
     return (
         order.status == "canceled"
         and order.payment_status == "canceled"
@@ -30,8 +42,8 @@ def is_expired_address_hold(order: GiftOrderModel) -> bool:
     )
 
 
-def list_expired_address_holds(user_id: int, db: Session) -> list[GiftOrderModel]:
-    """Owner-scoped expired address holds, newest request first."""
+def list_expired_address_requests(user_id: int, db: Session) -> list[GiftOrderModel]:
+    """Owner-scoped expired address links, newest request first."""
     return list(
         db.scalars(
             select(GiftOrderModel)
@@ -68,19 +80,8 @@ def _mint_redeem_code(db: Session) -> str:
     raise HTTPException(status_code=500, detail="Unable to allocate a redeem code.")
 
 
-def resend_address_request(
-    order_id: int,
-    user: UserModel,
-    db: Session,
-    *,
-    origin: str | None = None,
-) -> tuple[GiftOrderModel, str]:
-    """Start a new address-request on an expired-hold order.
-
-    Opens a new authorize Checkout (does not revive the canceled PaymentIntent).
-
-    Returns ``(order, checkout_url)``.
-    """
+def resend_address_request(order_id: int, user: UserModel, db: Session) -> GiftOrderModel:
+    """Email the recipient a new address link for an order whose link expired."""
     order = db.get(GiftOrderModel, order_id)
     if not order or order.owner_user_id != user.id:
         raise HTTPException(status_code=404, detail="Gift order not found.")
@@ -89,16 +90,10 @@ def resend_address_request(
             status_code=403,
             detail="Guest accounts cannot request a shipping address from the recipient.",
         )
-    if not is_expired_address_hold(order):
+    if not is_expired_address_request(order):
         raise HTTPException(
             status_code=400,
-            detail="This order does not have an expired address hold to resend.",
-        )
-    recipient_email = (order.recipient_email or "").strip()
-    if not recipient_email:
-        raise HTTPException(
-            status_code=400,
-            detail="A recipient email is required to resend the address request.",
+            detail="This order does not have an expired address link to resend.",
         )
 
     token, expires_at = _mint_address_request_token()
@@ -110,13 +105,8 @@ def resend_address_request(
     order.address_requested = True
     order.status = "no_address"
     order.payment_status = "pending"
-    # Dead hold / session must not be reused — Stripe cannot revive a canceled PI.
-    order.stripe_payment_intent_id = None
-    order.stripe_checkout_session_id = None
     db.add(order)
     db.commit()
     db.refresh(order)
 
-    checkout_url = create_checkout_session_for_order(order, user, db, origin=origin)
-    db.refresh(order)
-    return order, checkout_url
+    return send_address_request_for_order(order, db)

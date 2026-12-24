@@ -16,6 +16,11 @@ import stripe
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
+from .address_requests import (
+    expire_address_request,
+    list_expired_address_requests,
+    resend_address_request,
+)
 from .api_keys import (
     authenticate_api_key,
     create_api_key,
@@ -59,7 +64,6 @@ from .models import (
     UserModel,
 )
 from .fulfillment import notify_seller_status_change
-from .hold_resend import list_expired_address_holds, resend_address_request
 from .jobs.address_request_followups import send_due_address_request_followups
 from .jobs.notify_dead_letters import retry_notify_dead_letters
 from .notify_dead_letter import list_ops_notify_dead_letters
@@ -85,16 +89,10 @@ from .shipping_address import (
 from .stripe_payments import (
     AUTO_ORDER_GIFT_IDS,
     _gift_label,
-    cancel_payment_authorization,
-    capture_authorized_order,
     close_checkout_before_cancel,
-    create_checkout_session_for_order,
     create_checkout_session_for_orders,
     ensure_stripe_webhook_configured,
-    expire_address_request_hold,
-    expire_authorization_for_payment_intent,
     fulfill_order_from_checkout_session,
-    notify_seller_address_hold_expired,
     list_gift_prices,
     sync_order_payment_from_stripe,
 )
@@ -287,7 +285,7 @@ class AnalyticsSummaryResponse(BaseModel):
     declined: int
     opened_still_waiting: int
     never_opened_waiting: int
-    expired_holds: int
+    expired_address_requests: int
     median_hours_to_first_open: float | None = None
     median_hours_open_to_submit: float | None = None
     packs: dict[str, int]
@@ -317,8 +315,8 @@ class GiftOrderCreateRequest(BaseModel):
     # Legacy blob. Prefer structured street/city/state/postal fields.
     shipping_address: str | None = Field(default=None, max_length=1000)
     note: str = Field(min_length=1, max_length=GIFT_NOTE_MAX_LENGTH)
-    # When true, authorize payment at checkout, then collect shipping via email
-    # link and/or redeem code. Guests cannot use this.
+    # When true, collect shipping from the recipient via email link and/or
+    # redeem code. Guests cannot use this.
     request_recipient_address: bool = False
     recipient_email: EmailStr | None = None
 
@@ -880,17 +878,11 @@ def _clear_address_request_token(order: GiftOrderModel) -> None:
 def _address_request_is_expired(order: GiftOrderModel) -> bool:
     expires = order.address_request_expires_at
     if expires is None:
-        # Legacy rows without an expiry still work until a hold expires via webhook.
+        # Legacy rows without an expiry never expire.
         return False
     if expires.tzinfo is None:
         expires = expires.replace(tzinfo=UTC)
     return expires <= datetime.now(UTC)
-
-
-def _expire_address_request_order(order: GiftOrderModel, db: Session) -> None:
-    canceled = expire_address_request_hold(order, db)
-    if canceled:
-        notify_seller_address_hold_expired(order, db)
 
 
 def _get_order_by_address_token(token: str, db: Session) -> GiftOrderModel:
@@ -900,7 +892,7 @@ def _get_order_by_address_token(token: str, db: Session) -> GiftOrderModel:
     if not order:
         raise HTTPException(status_code=404, detail="This address link is invalid or has expired.")
     if _address_request_is_expired(order):
-        _expire_address_request_order(order, db)
+        expire_address_request(order, db)
         raise HTTPException(status_code=404, detail="This address link is invalid or has expired.")
     return order
 
@@ -915,7 +907,7 @@ def _get_order_by_redeem_code(code: str, db: Session) -> GiftOrderModel:
     if not order:
         raise HTTPException(status_code=404, detail="This redeem code is invalid or has expired.")
     if _address_request_is_expired(order):
-        _expire_address_request_order(order, db)
+        expire_address_request(order, db)
         raise HTTPException(status_code=404, detail="This redeem code is invalid or has expired.")
     return order
 
@@ -1207,7 +1199,7 @@ def run_notify_dead_letters(
     request: Request,
     db: Session = Depends(get_db),
 ) -> dict[str, int]:
-    """Retry failed ops new-order Resend emails for paid/authorized orders."""
+    """Retry failed ops new-order Resend emails for paid orders."""
     _require_cron_secret(request)
     return retry_notify_dead_letters(db)
 
@@ -1650,9 +1642,6 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)) -> dic
 
     if event["type"] == "checkout.session.completed":
         fulfill_order_from_checkout_session(event["data"]["object"], db)
-    elif event["type"] == "payment_intent.canceled":
-        # Stripe drops uncaptured authorizations (~7 days); keep local state in sync.
-        expire_authorization_for_payment_intent(event["data"]["object"], db)
 
     return {"received": True}
 
@@ -1914,31 +1903,16 @@ def create_gift_order(
             address_request_token=token,
             redeem_code=redeem_code,
             address_request_expires_at=expires_at,
-            # Email is sent after Stripe authorization succeeds.
             address_request_sent_at=None,
             address_requested=True,
         )
         db.add(order)
         db.commit()
         db.refresh(order)
-
-        try:
-            checkout_url = create_checkout_session_for_order(
-                order,
-                current_user,
-                db,
-                origin=request.headers.get("origin"),
-            )
-        except HTTPException:
-            db.delete(order)
-            db.commit()
-            raise
-
-        db.refresh(order)
         response = _gift_order_response(
                 order, include_analytics=True
             )
-        return GiftOrderCreateResponse(**response.model_dump(), checkout_url=checkout_url)
+        return GiftOrderCreateResponse(**response.model_dump())
 
     address_values = shipping_address_values(
         parts=parts_from_shipping_payload(payload),
@@ -1959,8 +1933,8 @@ def create_gift_order(
     db.refresh(order)
 
     try:
-        checkout_url = create_checkout_session_for_order(
-            order,
+        checkout_url = create_checkout_session_for_orders(
+            [order],
             current_user,
             db,
             origin=request.headers.get("origin"),
@@ -2047,8 +2021,7 @@ async def import_gift_orders_csv(
 
     Columns: Name, Email, Cookies (4 or 12), Note: 150 char (optional), Address
     (optional). Blank comments use the default gift note. Rows without an
-    address request shipping from the recipient via email after payment is
-    authorized. Guests cannot import.
+    address request shipping from the recipient. Guests cannot import.
     """
     _enforce_order_create_rate_limit(request, current_user)
     if current_user.role == "guest":
@@ -2144,7 +2117,6 @@ async def import_gift_orders_csv(
             for o in staged_orders
             if o.status == "pending_payment" and o.shipping_address
         ]
-        needs_address = [o for o in staged_orders if o.status == "no_address"]
 
         if known_address:
             batch_checkout_url = create_checkout_session_for_orders(
@@ -2156,16 +2128,6 @@ async def import_gift_orders_csv(
             for order in known_address:
                 db.refresh(order)
                 checkout_by_id[order.id] = batch_checkout_url
-
-        for order in needs_address:
-            checkout_url = create_checkout_session_for_order(
-                order,
-                current_user,
-                db,
-                origin=request.headers.get("origin"),
-            )
-            db.refresh(order)
-            checkout_by_id[order.id] = checkout_url
 
         for order in staged_orders:
             db.refresh(order)
@@ -2205,17 +2167,12 @@ def _submit_shipping_for_order(
             note=order.note,
             already_submitted=True,
         )
-    if order.payment_status != "authorized":
-        raise HTTPException(
-            status_code=400,
-            detail="This gift is not ready for an address yet. Please try again later.",
-        )
 
     address_values = shipping_address_values(
         parts=parts_from_shipping_payload(payload),
         blob=payload.shipping_address,
     )
-    values: dict[str, str | None] = {**address_values}
+    values: dict[str, str | None] = {**address_values, "status": "pending_payment"}
     if payload.recipient_name:
         values["recipient_name"] = payload.recipient_name.strip()
 
@@ -2225,7 +2182,6 @@ def _submit_shipping_for_order(
         .where(
             GiftOrderModel.id == order.id,
             GiftOrderModel.status == "no_address",
-            GiftOrderModel.payment_status == "authorized",
             or_(
                 GiftOrderModel.shipping_address.is_(None),
                 GiftOrderModel.shipping_address == "",
@@ -2245,18 +2201,7 @@ def _submit_shipping_for_order(
 
     db.refresh(order)
 
-    try:
-        # Capture the held payment now that we have a ship-to address.
-        order = capture_authorized_order(order, db)
-    except HTTPException:
-        # Keep the link usable if capture fails (e.g. expired auth hold).
-        apply_shipping_address(order, empty_shipping_address_values())
-        db.add(order)
-        db.commit()
-        raise
-
-    # One-time link: clear token/code after successful capture so PII is not re-fetchable.
-    # Buyer receipt is sent from mark_order_paid (via capture_authorized_order).
+    # One-time link: clear token/code so PII is not re-fetchable.
     record_address_outcome(order, "submit", channel, db)
     _clear_address_request_token(order)
     db.add(order)
@@ -2282,9 +2227,6 @@ def _decline_gift_order(
             already_submitted=True,
         )
     close_checkout_before_cancel(order, db)
-    if order.payment_status == "authorized":
-        cancel_payment_authorization(order)
-
     order.payment_status = "canceled"
     order.status = "canceled"
     record_address_outcome(order, "decline", channel, db)
@@ -2435,8 +2377,8 @@ def checkout_gift_order(
     if not order or order.owner_user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Gift order not found.")
 
-    checkout_url = create_checkout_session_for_order(
-        order,
+    checkout_url = create_checkout_session_for_orders(
+        [order],
         current_user,
         db,
         origin=request.headers.get("origin"),
@@ -2460,38 +2402,28 @@ def list_gift_orders(
     ]
 
 
-@app.get("/gift-orders/expired-holds", response_model=list[GiftOrderResponse])
-def list_expired_hold_orders(
+@app.get("/gift-orders/expired-address-requests", response_model=list[GiftOrderResponse])
+def list_expired_address_request_orders(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[GiftOrderResponse]:
-    records = list_expired_address_holds(current_user.id, db)
+    records = list_expired_address_requests(current_user.id, db)
     return [
         _gift_order_response(record, include_analytics=True)
         for record in records
     ]
 
 
-@app.post("/gift-orders/{order_id}/resend-address", response_model=GiftOrderCreateResponse)
+@app.post("/gift-orders/{order_id}/resend-address", response_model=GiftOrderResponse)
 def resend_gift_order_address(
     order_id: int,
     request: Request,
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> GiftOrderCreateResponse:
+) -> GiftOrderResponse:
     _enforce_order_create_rate_limit(request, current_user)
-    order, checkout_url = resend_address_request(
-        order_id,
-        current_user,
-        db,
-        origin=request.headers.get("origin"),
-    )
-    return GiftOrderCreateResponse(
-        **_gift_order_response(
-            order, include_analytics=True
-        ).model_dump(),
-        checkout_url=checkout_url,
-    )
+    order = resend_address_request(order_id, current_user, db)
+    return _gift_order_response(order, include_analytics=True)
 
 
 @app.get("/gift-orders/{order_id}", response_model=GiftOrderResponse)
@@ -2561,7 +2493,7 @@ def _admin_apply_shipping_address(
     payload: AdminOrderUpdateRequest,
     db: Session,
 ) -> GiftOrderModel:
-    """Set or correct ship-to. Capture when the order was waiting on address."""
+    """Set or correct ship-to. An order waiting on its address moves to pending_payment."""
     if order.status == "canceled":
         raise HTTPException(
             status_code=400,
@@ -2576,36 +2508,13 @@ def _admin_apply_shipping_address(
         raise HTTPException(status_code=400, detail=MISSING_ADDRESS_MESSAGE)
 
     was_waiting = order.status == "no_address" and not (order.shipping_address or "").strip()
-    payment_status = order.payment_status
     apply_shipping_address(order, values)
+    if was_waiting:
+        order.status = "pending_payment"
+        _clear_address_request_token(order)
     db.add(order)
     db.commit()
     db.refresh(order)
-
-    if not was_waiting:
-        return order
-
-    if payment_status == "authorized":
-        try:
-            order = capture_authorized_order(order, db)
-        except HTTPException:
-            apply_shipping_address(order, empty_shipping_address_values())
-            order.status = "no_address"
-            db.add(order)
-            db.commit()
-            raise
-        _clear_address_request_token(order)
-        db.add(order)
-        db.commit()
-        db.refresh(order)
-        return order
-
-    if payment_status == "pending":
-        order.status = "pending_payment"
-        _clear_address_request_token(order)
-        db.add(order)
-        db.commit()
-        db.refresh(order)
     return order
 
 
@@ -2643,9 +2552,6 @@ def admin_update_gift_order(
             )
         if payload.status == "canceled":
             close_checkout_before_cancel(order, db)
-        if payload.status == "canceled" and order.payment_status == "authorized":
-            cancel_payment_authorization(order)
-            order.payment_status = "canceled"
             _clear_address_request_token(order)
         order.status = payload.status
     # Use fields_set so blank strings (stripped to None) still clear the column.

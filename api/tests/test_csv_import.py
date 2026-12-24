@@ -72,7 +72,7 @@ def test_import_creates_orders_with_and_without_address(auth_client, stripe_stub
     assert bob["status"] == "no_address"
     assert bob["shipping_address"] is None
     assert bob["note"] == "Enjoy these cookies — a small thank-you from us."
-    assert bob["checkout_url"]
+    assert bob["checkout_url"] is None
 
     alex = by_email["alex@example.com"]
     assert alex["gift_id"] == "cookies-12"
@@ -80,17 +80,10 @@ def test_import_creates_orders_with_and_without_address(auth_client, stripe_stub
     assert alex["note"] == "Enjoy these cookies — a small thank-you from us."
     assert alex["checkout_url"] == data["batch_checkout_url"]
 
-    # One batched immediate-capture session for Jane+Alex, one manual-capture for Bob.
-    assert len(stripe_stub.session_create_calls) == 2
-    batch_call = next(
-        c for c in stripe_stub.session_create_calls if c["metadata"].get("defer_capture") == "false"
-    )
-    address_call = next(
-        c for c in stripe_stub.session_create_calls if c["metadata"].get("defer_capture") == "true"
-    )
+    # One batched session for Jane+Alex; Bob waits on his address.
+    assert len(stripe_stub.session_create_calls) == 1
+    batch_call = stripe_stub.session_create_calls[0]
     assert len(batch_call["line_items"]) == 2
-    assert "payment_intent_data" not in batch_call
-    assert address_call["payment_intent_data"] == {"capture_method": "manual"}
     assert set(batch_call["metadata"]["gift_order_ids"].split(",")) == {
         str(jane["id"]),
         str(alex["id"]),
@@ -129,7 +122,6 @@ def test_batch_checkout_webhook_marks_all_known_address_orders_paid(
                 "metadata": {
                     "gift_order_ids": ",".join(str(i) for i in order_ids),
                     "gift_order_id": str(order_ids[0]),
-                    "defer_capture": "false",
                 },
                 "payment_status": "paid",
                 "amount_total": 200,
@@ -327,19 +319,15 @@ def test_import_only_address_rows_still_batch_checkouts(auth_client, stripe_stub
     assert len(stripe_stub.session_create_calls) == 1
 
 
-def test_mixed_import_sends_address_emails_only_after_authorize(
+def test_mixed_import_pays_known_address_rows_in_one_checkout(
     auth_client, stripe_stub, monkeypatch
 ):
-    """Rows without an address email the recipient after authorize — not at upload.
-
-    Known-address rows share one paid Checkout and must not get address-request
-    emails. Deferred rows each authorize separately and each get one email.
-    """
-    recipient_mails: list[dict] = []
+    """Known-address rows share one paid Checkout; rows without an address get none."""
     import app.stripe_payments as sp
     from app.db import SessionLocal
     from app.models import GiftOrderModel
 
+    recipient_mails: list[dict] = []
     monkeypatch.setattr(
         sp,
         "send_recipient_address_request",
@@ -373,69 +361,22 @@ def test_mixed_import_sends_address_emails_only_after_authorize(
     assert by_email["alex@example.com"]["status"] == "pending_payment"
     assert by_email["bob@example.com"]["status"] == "no_address"
     assert by_email["casey@example.com"]["status"] == "no_address"
-    assert recipient_mails == []
 
-    # Batch + two deferred checkouts must not share a Stripe session id.
     with SessionLocal() as db:
         session_ids = {
             email: db.get(GiftOrderModel, by_email[email]["id"]).stripe_checkout_session_id
             for email in by_email
         }
     assert session_ids["jane@example.com"] == session_ids["alex@example.com"]
-    assert session_ids["bob@example.com"] != session_ids["jane@example.com"]
-    assert session_ids["casey@example.com"] != session_ids["jane@example.com"]
-    assert session_ids["bob@example.com"] != session_ids["casey@example.com"]
+    assert session_ids["bob@example.com"] is None
+    assert session_ids["casey@example.com"] is None
 
-    for email in ("bob@example.com", "casey@example.com"):
-        order = by_email[email]
-        with SessionLocal() as db:
-            row = db.get(GiftOrderModel, order["id"])
-            sp.fulfill_order_from_checkout_session(
-                {
-                    "id": row.stripe_checkout_session_id,
-                    "mode": "payment",
-                    "status": "complete",
-                    "payment_status": "unpaid",
-                    "payment_intent": f"pi_test_{order['id']}",
-                    "amount_total": 100,
-                    "currency": "usd",
-                    "metadata": {
-                        "gift_order_id": str(order["id"]),
-                        "gift_order_ids": str(order["id"]),
-                        "defer_capture": "true",
-                    },
-                },
-                db,
-            )
-
-    assert {mail["recipient_email"] for mail in recipient_mails} == {
-        "bob@example.com",
-        "casey@example.com",
-    }
-    for mail in recipient_mails:
-        assert "/ship/" in mail["address_form_url"]
-        assert mail["redeem_code"]
-        assert mail["sender_name"] == "Test Seller"
-
-    for email in ("bob@example.com", "casey@example.com"):
-        fetched = auth_client.get(f"/gift-orders/{by_email[email]['id']}").json()
-        assert fetched["payment_status"] == "authorized"
-        assert fetched["status"] == "no_address"
-
-    # Each deferred authorize gets its own ops email (no address yet).
-    assert len(ops_singles) == 2
-    assert {mail["recipient_name"] for mail in ops_singles} == {"Bob Jones", "Casey Lee"}
-    assert all(mail["shipping_address"] == "" for mail in ops_singles)
-    assert ops_batches == []
-
-    before = len(recipient_mails)
     jane = by_email["jane@example.com"]
     alex = by_email["alex@example.com"]
     with SessionLocal() as db:
-        jane_row = db.get(GiftOrderModel, jane["id"])
         sp.fulfill_order_from_checkout_session(
             {
-                "id": jane_row.stripe_checkout_session_id,
+                "id": session_ids["jane@example.com"],
                 "mode": "payment",
                 "status": "complete",
                 "payment_status": "paid",
@@ -444,20 +385,19 @@ def test_mixed_import_sends_address_emails_only_after_authorize(
                 "metadata": {
                     "gift_order_id": str(jane["id"]),
                     "gift_order_ids": f"{jane['id']},{alex['id']}",
-                    "defer_capture": "false",
                 },
             },
             db,
         )
 
-    assert len(recipient_mails) == before
+    assert recipient_mails == []
     for email in ("jane@example.com", "alex@example.com"):
         fetched = auth_client.get(f"/gift-orders/{by_email[email]['id']}").json()
         assert fetched["payment_status"] == "paid"
         assert fetched["status"] == "queued"
 
     # Known-address CSV rows share one Checkout → one ops digest with both addresses.
-    assert len(ops_singles) == 2
+    assert ops_singles == []
     assert len(ops_batches) == 1
     batch_names = {row["recipient_name"] for row in ops_batches[0]["orders"]}
     assert batch_names == {"Jane Smith", "Alex Rivera"}
@@ -465,3 +405,4 @@ def test_mixed_import_sends_address_emails_only_after_authorize(
         (row.get("shipping_address") or "").strip()
         for row in ops_batches[0]["orders"]
     )
+
