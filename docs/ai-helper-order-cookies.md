@@ -25,7 +25,7 @@ Do not call the helper a “skill” in seller copy. Skills imply tool/API acces
 ## Seller flow (target)
 
 1. Company admin opens `/developers/ai` → **Copy instructions** (or download `.txt`) → paste once into a shared Claude Project / ChatGPT custom GPT.
-2. AE: “Send 4 cookies to Alyssa…” → AI replies with only a `/send?…` link (alias of `/orders/new`).
+2. AE: “Send 4 cookies to Dana…” → AI replies with only a `/send?…` link (alias of `/orders/new`).
 3. AE clicks → login if needed (`?next=` preserves the URL) → Review already filled → Pay.
 
 No API key, no Connect, no Cloud Agent allowlist.

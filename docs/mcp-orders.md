@@ -238,7 +238,7 @@ Before submitting:
 - [ ] Every tool tried in Claude as a custom connector (done on the Render address; repeat on our own domain)
 - [ ] A paid Claude account owned by CloseAndKeep. The listing belongs to the account that submits it
 - [x] Setup guide with examples and troubleshooting (`/developers/ai`), privacy policy and support page
-- [x] Icon: `web/public/brand/mark-512.png`. It is dark on transparent, so check it in Claude's dark mode
+- [x] Icon: `web/public/brand/mark-512-cream.png`
 
 A test account with sample data is only needed if Anthropic asks for one during Verified review.
 
