@@ -156,8 +156,7 @@ function AuthorizeInner() {
         Connect {label}
       </h1>
       <p className="mt-3 text-stone-600">
-        Allow {label} to place CloseAndKeep cookie gift orders for your account. You still pay on
-        Stripe — the AI never sees your card.
+        Allow {label} to place CloseAndKeep cookie gift orders for your account.
       </p>
 
       {loading ? (
@@ -169,7 +168,7 @@ function AuthorizeInner() {
         </p>
       ) : isGuest ? (
         <div className="mt-8 space-y-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-4 text-sm text-amber-950">
-          <p>Guest accounts cannot connect an AI. Create a full account and verify your email.</p>
+          <p>Guest accounts cannot connect an AI.</p>
           <Link href="/signup" className="font-medium text-wood-dark underline">
             Sign up
           </Link>
@@ -181,8 +180,7 @@ function AuthorizeInner() {
       ) : (
         <>
           <ul className="mt-8 space-y-2 text-sm text-stone-700">
-            <li>Place cookie gift orders (after you confirm a draft)</li>
-            <li>See your prospects and gift status</li>
+            <li>Place and track cookie gift orders</li>
             <li>Signed in as {me?.email}</li>
           </ul>
           <p className="mt-4 text-sm text-stone-700">

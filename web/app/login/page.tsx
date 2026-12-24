@@ -84,9 +84,6 @@ function LoginForm() {
           <BrandLogo priority />
         </div>
         <h1 className="font-display text-3xl text-espresso">Login</h1>
-        <p className="mt-2 text-sm text-stone-600">
-          Sign in to access your CloseAndKeep dashboard.
-        </p>
 
         <form className="mt-6 space-y-4" onSubmit={onSubmit}>
           <div>
@@ -145,26 +142,12 @@ function LoginForm() {
           >
             {guestLoading ? "Starting guest session..." : "Continue as guest"}
           </Button>
-          <p className="mt-2 text-xs text-stone-500">
-            Guest sessions are temporary: you must enter the shipping address yourself,
-            reminders and integrations are unavailable, and you can&apos;t restore this
-            session later.{" "}
-            <Link href="/signup" className="font-medium text-wood-dark hover:underline">
-              Create an account
-            </Link>{" "}
-            to keep your history.
-          </p>
         </div>
 
         <p className="mt-4 text-sm text-stone-600">
           Need an account?{" "}
           <Link className="font-medium text-wood-dark hover:underline" href="/signup">
             Create one
-          </Link>
-          {" · "}
-          Need the marketing site?{" "}
-          <Link className="font-medium text-wood-dark hover:underline" href="/">
-            Go home
           </Link>
         </p>
       </div>
