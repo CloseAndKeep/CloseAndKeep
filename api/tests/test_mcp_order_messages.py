@@ -65,24 +65,15 @@ SHIP = {
 }
 
 
-def test_address_request_with_checkout(call, prospect_id, stripe_stub, address_emails):
+def test_address_request_without_checkout(call, prospect_id, stripe_stub, address_emails):
     summary, placed = _place(call, prospect_id, **ASK)
 
-    assert placed["checkout_url"]
-    assert placed["message"] == (
-        "The recipient has not been emailed yet. They are emailed for a shipping address "
-        "once the seller finishes Stripe Checkout. Checkout places a hold on the card, not "
-        "a charge. The card is charged when the recipient gives an address. If they decline, "
-        "the hold is released."
-    )
-    assert (
-        "After confirm you will get a Stripe Checkout link. Checkout holds your card and then "
-        "the address email goes out. Your card is charged when they give an address."
-    ) in summary.splitlines()
+    assert placed["checkout_url"] is None
+    assert placed["message"] == "The recipient has not been emailed yet."
+    assert not any("Stripe Checkout" in line for line in summary.splitlines())
     # The facts behind the message.
     assert address_emails == []
-    params = stripe_stub.session_create_calls[-1]
-    assert params["payment_intent_data"] == {"capture_method": "manual"}
+    assert stripe_stub.session_create_calls == []
 
 
 def test_full_address_with_checkout(call, prospect_id, stripe_stub):
@@ -94,4 +85,3 @@ def test_full_address_with_checkout(call, prospect_id, stripe_stub):
         "right away, and the gift is then queued."
     )
     assert "After confirm you will get a Stripe Checkout link to pay." in summary.splitlines()
-    assert "payment_intent_data" not in stripe_stub.session_create_calls[-1]

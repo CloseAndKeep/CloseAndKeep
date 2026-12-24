@@ -99,40 +99,6 @@ def test_unpaid_in_stripe_stays_pending(
     assert result["structuredContent"]["status"] == "pending_payment"
 
 
-def test_address_request_hold_is_reported_authorized(
-    auth_client, prospect_id, stripe_stub, mcp_headers
-):
-    created = auth_client.post(
-        "/gift-orders",
-        json={
-            "prospect_id": prospect_id,
-            "gift_id": "cookies-4",
-            "recipient_name": "Dana Buyer",
-            "note": "Thanks for the great meeting!",
-            "request_recipient_address": True,
-            "recipient_email": "dana@example.com",
-        },
-    )
-    assert created.status_code == 201, created.text
-    order_id = created.json()["id"]
-    assert _saved_status(order_id) == ("pending", "no_address")
-    stripe_stub.retrieved_session = {
-        "id": "cs_test_created",
-        "status": "complete",
-        "payment_status": "unpaid",
-        "payment_intent": {"id": "pi_test_123", "status": "requires_capture"},
-        "amount_total": 100,
-        "currency": "usd",
-        "metadata": {"defer_capture": "true"},
-    }
-
-    result = _get_order(auth_client, mcp_headers, order_id)
-
-    assert result["structuredContent"]["payment_status"] == "authorized"
-    assert result["structuredContent"]["status"] == "no_address"
-    assert _saved_status(order_id) == ("authorized", "no_address")
-
-
 def test_canceled_order_is_not_revived(
     auth_client, prospect_id, stripe_stub, mcp_headers
 ):
@@ -145,15 +111,13 @@ def test_canceled_order_is_not_revived(
         record.payment_status = "canceled"
         record.status = "canceled"
         db.commit()
-    # An expired address hold: checkout completed, then the hold was released.
+    # Checkout finished, but nothing was paid.
     stripe_stub.retrieved_session = {
         "id": "cs_test_created",
         "status": "complete",
         "payment_status": "unpaid",
-        "payment_intent": {"id": "pi_test_123", "status": "canceled"},
         "amount_total": 100,
         "currency": "usd",
-        "metadata": {"defer_capture": "true"},
     }
 
     result = _get_order(auth_client, mcp_headers, order["id"])

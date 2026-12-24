@@ -1,4 +1,4 @@
-"""Seller (AE) status emails: shipped, delivered, and address-hold expired."""
+"""Seller (AE) status emails: shipped and delivered."""
 
 from __future__ import annotations
 
@@ -50,18 +50,6 @@ def _delivered_kwargs(**overrides):
     return _shipped_kwargs(**overrides)
 
 
-def _expired_kwargs(**overrides):
-    base = dict(
-        order_id=42,
-        seller_email=_SELLER,
-        recipient_name="Dana Buyer",
-        gift_label="4 cookies",
-        order_url=_ORDER_URL,
-    )
-    base.update(overrides)
-    return base
-
-
 def test_shipped_sends_to_seller_not_prospect(oe):
     oe.send_seller_order_shipped(**_shipped_kwargs())
 
@@ -93,28 +81,12 @@ def test_delivered_sends_to_seller_not_prospect(oe):
     assert "#8B5E3C" in oe._captured["html_body"]
 
 
-def test_hold_expired_sends_to_seller_not_prospect(oe):
-    oe.send_seller_address_hold_expired(**_expired_kwargs())
-
-    assert oe._calls
-    assert oe._captured["to"] == _SELLER_LOWER
-    assert _PROSPECT not in oe._captured["to"]
-    assert _PROSPECT not in oe._captured["text_body"]
-    assert oe._captured["subject"] == "Address link expired — order #42"
-    assert oe._captured["context"] == "seller-address-hold-expired order_id=42"
-    assert "Dana Buyer" in oe._captured["text_body"]
-    assert "4 cookies" in oe._captured["text_body"]
-    assert "View order" in oe._captured["html_body"]
-    assert "#8B5E3C" in oe._captured["html_body"]
-
-
 @pytest.mark.parametrize(
     "fn_name,kwargs",
     [
         ("send_seller_order_shipped", _shipped_kwargs(seller_email="")),
         ("send_seller_order_shipped", _shipped_kwargs(seller_email="   ")),
         ("send_seller_order_delivered", _delivered_kwargs(seller_email="")),
-        ("send_seller_address_hold_expired", _expired_kwargs(seller_email="")),
     ],
 )
 def test_empty_seller_email_skips_send(oe, fn_name, kwargs):
@@ -149,20 +121,6 @@ def test_delivered_omits_tracking_when_none(oe):
 
     assert "Tracking number" not in oe._captured["text_body"]
     assert "Tracking number" not in oe._captured["html_body"]
-
-
-def test_hold_expired_mentions_expired_and_canceled(oe):
-    oe.send_seller_address_hold_expired(**_expired_kwargs())
-
-    subject = oe._captured["subject"].lower()
-    text = oe._captured["text_body"].lower()
-    html_body = oe._captured["html_body"].lower()
-    assert "expired" in subject
-    assert "expired" in text
-    assert "canceled" in text
-    assert "expired" in html_body
-    assert "canceled" in html_body
-    assert "new order" in text
 
 
 def test_html_escapes_recipient_and_gift(oe):
