@@ -26,10 +26,10 @@ Deeper context: `README.md`, `Architecture.MD`, `SoftwareRequirements.MD`, `Test
 - Prospects: list / create / get / **update (deal outcome)**, all user-scoped.
 - Dashboard summary metrics (open / won / lost / total) wired to live data.
 - Gift orders: create / list / get + **one-time Stripe Checkout** + webhook + amount verification vs catalog prices.
-- Deferred recipient address (authorize hold + public token + capture) with token TTL.
+- Deferred recipient address (public token) with token TTL.
 - CSV gift-order import (template/example + size/row caps).
 - API keys (create / list / revoke) with rate limits.
-- **Admin fulfillment:** `/admin` order queue + order detail; cancel of authorized orders fails closed if Stripe cancel fails.
+- **Admin fulfillment:** `/admin` order queue + order detail; cancel of unpaid orders fails closed if Stripe cannot expire the open Checkout.
 - Frontend (Next.js) wired via `apiFetch`; gift labels in `gift-catalog.ts`; `/ship/[token]` address form.
 - Rate limits: in-process + optional Redis (`REDIS_URL`); `SESSION_COOKIE_SECURE` defaults true in production.
 - Automated API pytest suite (`api/tests/`, including medium-hardening coverage).
@@ -182,8 +182,7 @@ Billing is **one-time per gift order** via Stripe Checkout (`mode: payment`). No
 - [x] Test: successful payment / webhook sync (API integration suite)
 - [x] Test: canceled checkout / unpaid remains unpaid
 - [x] Test: amount mismatch does not mark paid
-- [x] Test: admin cancel fails closed when Stripe cancel fails
-- [x] Test: `payment_intent.canceled` expires authorization + clears address token
+- [x] Test: cancel fails closed when Stripe cannot expire the open Checkout
 - [ ] Refund policy UX (admin can set `canceled`; card refunds still manual in Stripe Dashboard)
 
 ---
@@ -248,7 +247,7 @@ Billing is **one-time per gift order** via Stripe Checkout (`mode: payment`). No
 - [x] Enter **note to leave on the gift** (required)
 - [x] Validate: block submit if name, note, or (when not deferred) address is missing/blank
 - [x] Review step shows recipient, address (or address-request), and note clearly
-- [x] Submit creates order (`pending_payment` → paid/`queued`, or authorize/`no_address` then capture)
+- [x] Submit creates order (`pending_payment` → paid/`queued`, or `no_address` → `pending_payment` after the address)
 - [x] User-facing confirmation / order detail state
 - [x] User can see order status on the orders list and order detail
 - [x] CSV import at `/orders/import` (API capped by bytes/rows)
