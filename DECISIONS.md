@@ -2,7 +2,7 @@
 
 # CloseAndKeep - Technical decisions
 
-Last updated: 2026-08-17
+Last updated: 2026-12-23
 
 ## Architecture direction
 
@@ -51,6 +51,7 @@ Locked behaviors after medium-severity review:
 | Rate limits | Prefer shared store via `REDIS_URL` when scaling workers/instances; in-process limiter is fine for single-worker Render. |
 | Address tokens | Tokens expire after `ADDRESS_REQUEST_TTL_DAYS` (default 7, aligned with Stripe hold). Cleared after use, cancel, or auth expiry. |
 | Passwords | Min length `PASSWORD_MIN_LENGTH` (default 12); must include a letter and a digit. Duplicate signup returns a generic 400 (`unable to create account`) — no email enumeration. |
+| Google sign-in | Added to app-managed sessions instead of moving to an auth provider. Match accounts by Google `sub`; link by email only when Google controls the address (Gmail or Workspace). Details: `docs/google-sign-in.md`. |
 | Session cookie | `SESSION_COOKIE_SECURE` defaults to **true** when `APP_ENV=production` (override explicitly for local HTTP). |
 | Gift catalog (web) | Pack ids/labels live in `web/lib/gift-catalog.ts`; live prices from `GET /gifts`. |
 | Web client | Dashboard/domain screens use shared `apiFetch` from `web/lib/api.ts` (credentials + consistent errors). |

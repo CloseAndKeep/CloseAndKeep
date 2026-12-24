@@ -5,8 +5,10 @@ import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiFetch, ApiError, fetchErrorMessage } from "@/lib/api";
+import { GoogleSignInSection } from "@/components/auth/google-sign-in-button";
 import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
+import { googleErrorMessage, googleSignInEnabled, startGoogleSignIn } from "@/lib/google-sign-in";
 import { safeInternalPath } from "@/lib/utils";
 
 export default function LoginPage() {
@@ -22,7 +24,9 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    googleErrorMessage(searchParams.get("error")),
+  );
   const [loading, setLoading] = useState(false);
   const [guestLoading, setGuestLoading] = useState(false);
   const nextPath = safeInternalPath(searchParams.get("next"));
@@ -87,6 +91,10 @@ function LoginForm() {
         <p className="mt-2 text-sm text-stone-600">
           Sign in to access your CloseAndKeep dashboard.
         </p>
+
+        {googleSignInEnabled ? (
+          <GoogleSignInSection onClick={() => startGoogleSignIn(nextPath)} disabled={busy} />
+        ) : null}
 
         <form className="mt-6 space-y-4" onSubmit={onSubmit}>
           <div>

@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from secrets import compare_digest, randbelow, token_urlsafe
+from urllib.parse import urlencode
 import logging
 import re
 
@@ -14,6 +15,7 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 import stripe
 from sqlalchemy import func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .api_keys import (
@@ -36,6 +38,7 @@ from .csv_import import (
 )
 from .gift_notes import GIFT_NOTE_MAX_LENGTH
 from .db import SessionLocal
+from . import google_auth
 from .integrations import hubspot as hs
 from .integrations import salesforce as sf
 from .integrations.reminders import (
@@ -109,6 +112,7 @@ from .stripe_payments import (
     user_has_saved_payment_method,
     user_uses_monthly_billing,
 )
+from .web_urls import DEFAULT_NEXT_PATH, web_origin
 
 
 # bcrypt only uses the first 72 bytes of a password and modern versions raise
@@ -125,7 +129,10 @@ def hash_password(password: str) -> str:
     return bcrypt.hashpw(_password_bytes(password), bcrypt.gensalt()).decode("utf-8")
 
 
-def verify_password(password: str, password_hash: str) -> bool:
+def verify_password(password: str, password_hash: str | None) -> bool:
+    if not password_hash:
+        # Google-only accounts have no password.
+        return False
     try:
         return bcrypt.checkpw(_password_bytes(password), password_hash.encode("utf-8"))
     except ValueError:
@@ -185,6 +192,10 @@ app.include_router(mcp_router)
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
+
+
+class GoogleLinkRequest(BaseModel):
+    origin: str | None = None
 
 
 class SignupRequest(BaseModel):
@@ -1272,6 +1283,21 @@ def list_gifts() -> list[GiftCatalogItem]:
     return [GiftCatalogItem(**item) for item in list_gift_prices()]
 
 
+def _start_user_session(
+    user: UserModel, request: Request, response: Response, db: Session
+) -> None:
+    """Sign a verified user in, replacing any session the browser already has."""
+    user = _sync_admin_role(user, db)
+    previous_session_id = request.cookies.get(settings.session_cookie_name)
+    # Switching from guest → registered account: drop empty guests only.
+    previous = get_session(previous_session_id)
+    if previous and previous.user_id != user.id:
+        previous_user = db.get(UserModel, previous.user_id)
+        _discard_empty_guest(previous_user, db)
+    session = rotate_session(previous_session_id, user.id)
+    _set_session_cookie(response, session.session_id, persistent=True)
+
+
 @app.post("/auth/login")
 def login(payload: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)) -> dict[str, str]:
     email = _normalize_email(payload.email)
@@ -1286,15 +1312,7 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Sessi
             detail="Email verification required. Check your inbox for a confirmation link.",
         )
 
-    user = _sync_admin_role(user, db)
-    previous_session_id = request.cookies.get(settings.session_cookie_name)
-    # Switching from guest → registered account: drop empty guests only.
-    previous = get_session(previous_session_id)
-    if previous and previous.user_id != user.id:
-        previous_user = db.get(UserModel, previous.user_id)
-        _discard_empty_guest(previous_user, db)
-    session = rotate_session(previous_session_id, user.id)
-    _set_session_cookie(response, session.session_id, persistent=True)
+    _start_user_session(user, request, response, db)
     return {"message": "Logged in."}
 
 
@@ -1350,6 +1368,166 @@ def signup(
     }
 
 
+def _google_redirect(origin: str, path: str, **params: str) -> RedirectResponse:
+    query = f"?{urlencode(params)}" if params else ""
+    return RedirectResponse(
+        f"{origin}{path}{query}", status_code=303, headers={"Cache-Control": "no-store"}
+    )
+
+
+def _google_error_code(exc: Exception) -> str:
+    """Log why sign-in stopped and return the code the web app explains to the user."""
+    if isinstance(exc, google_auth.GoogleSignInError):
+        logger.warning("Google sign-in stopped: %s (%s)", exc.code, exc)
+        return exc.code
+    # The only HTTPException here is the auth rate limit. An IntegrityError means
+    # two callbacks raced for the same account; its text holds user data.
+    logger.warning("Google sign-in stopped: %s", type(exc).__name__)
+    return "google_rate_limited" if isinstance(exc, HTTPException) else "google_failed"
+
+
+def _set_google_state_cookie(response: Response, pending: google_auth.PendingSignIn) -> None:
+    response.set_cookie(
+        key=google_auth.STATE_COOKIE_NAME,
+        value=google_auth.encode_pending(pending),
+        max_age=google_auth.STATE_TTL_SECONDS,
+        httponly=True,
+        secure=settings.session_cookie_secure,
+        samesite="lax",
+    )
+
+
+@app.get("/auth/google/start")
+def google_sign_in_start(
+    request: Request,
+    origin: str | None = None,
+    next: str | None = None,
+) -> RedirectResponse:
+    """Send the browser to Google. ``origin`` is the web host the user is on."""
+    pending = google_auth.new_pending_sign_in(origin=origin, next_path=next)
+    try:
+        if not google_auth.is_configured():
+            raise google_auth.GoogleSignInError("google_unavailable")
+        _enforce_auth_rate_limit(request)
+        url = google_auth.authorization_url(pending)
+    except (google_auth.GoogleSignInError, HTTPException) as exc:
+        return _google_redirect(
+            pending.origin, "/login", error=_google_error_code(exc), next=pending.next_path
+        )
+    response = RedirectResponse(url, status_code=303, headers={"Cache-Control": "no-store"})
+    _set_google_state_cookie(response, pending)
+    return response
+
+
+@app.post("/auth/google/link")
+def google_link_start(
+    payload: GoogleLinkRequest,
+    request: Request,
+    response: Response,
+    current_user: UserModel = Depends(get_current_user),
+) -> dict[str, str]:
+    """Start connecting Google to the signed-in account. Returns the Google URL."""
+    if current_user.role == "guest" or request.state.auth_method != "session":
+        raise HTTPException(status_code=403, detail="Log in to connect Google.")
+    if current_user.google_sub is not None:
+        raise HTTPException(status_code=409, detail="Google is already connected.")
+    if not google_auth.is_configured():
+        raise HTTPException(status_code=503, detail="Google sign-in is not available.")
+    _enforce_auth_rate_limit(request)
+    pending = google_auth.new_pending_sign_in(
+        origin=payload.origin, next_path="/profile", link_user_id=current_user.id
+    )
+    try:
+        url = google_auth.authorization_url(pending)
+    except google_auth.GoogleSignInError as exc:
+        logger.warning("Google connect could not start: %s", exc)
+        raise HTTPException(
+            status_code=502, detail="Could not reach Google. Try again."
+        ) from exc
+    _set_google_state_cookie(response, pending)
+    return {"url": url}
+
+
+@app.get(google_auth.CALLBACK_PATH)
+def google_sign_in_callback(
+    request: Request,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    """Google sends the browser back here. Always answers with a redirect to the web app."""
+    pending = google_auth.decode_pending(request.cookies.get(google_auth.STATE_COOKIE_NAME))
+    try:
+        # State ties this response to the browser that started sign-in.
+        if pending is None or not google_auth.matches(pending.state, state):
+            raise google_auth.GoogleSignInError("google_expired")
+        if error:
+            raise google_auth.GoogleSignInError(
+                "google_cancelled" if error == "access_denied" else "google_failed", error
+            )
+        if not code:
+            raise google_auth.GoogleSignInError("google_failed", "callback has no code")
+        _enforce_auth_rate_limit(request)
+        identity = google_auth.fetch_identity(code=code, pending=pending)
+        if pending.link_user_id is not None:
+            response = _finish_google_link(identity, pending, request, db)
+        else:
+            response = _finish_google_sign_in(identity, pending, request, db)
+    except (google_auth.GoogleSignInError, HTTPException, IntegrityError) as exc:
+        db.rollback()
+        error_code = _google_error_code(exc)
+        if pending is not None and pending.link_user_id is not None:
+            response = _google_redirect(pending.origin, "/profile", error=error_code)
+        else:
+            response = _google_redirect(
+                pending.origin if pending else web_origin(None),
+                "/login",
+                error=error_code,
+                next=pending.next_path if pending else DEFAULT_NEXT_PATH,
+            )
+    # State is single use.
+    response.delete_cookie(google_auth.STATE_COOKIE_NAME)
+    return response
+
+
+def _finish_google_sign_in(
+    identity: google_auth.GoogleIdentity,
+    pending: google_auth.PendingSignIn,
+    request: Request,
+    db: Session,
+) -> RedirectResponse:
+    user = google_auth.user_for_identity(db, identity)
+    is_new = user.id is None
+    db.commit()
+    db.refresh(user)
+    if not _user_email_verified(user):
+        params = {"email": user.email}
+        if is_new and not _issue_email_verification(user, db):
+            params["sendFailed"] = "1"
+        return _google_redirect(pending.origin, "/check-email", **params)
+    response = _google_redirect(pending.origin, pending.next_path)
+    _start_user_session(user, request, response, db)
+    return response
+
+
+def _finish_google_link(
+    identity: google_auth.GoogleIdentity,
+    pending: google_auth.PendingSignIn,
+    request: Request,
+    db: Session,
+) -> RedirectResponse:
+    session = get_session(request.cookies.get(settings.session_cookie_name))
+    if session is None or session.user_id != pending.link_user_id:
+        raise google_auth.GoogleSignInError("google_expired")
+    user = db.get(UserModel, session.user_id)
+    if user is None:
+        raise google_auth.GoogleSignInError("google_expired")
+    google_auth.link_identity(db, user, identity)
+    db.commit()
+    return _google_redirect(pending.origin, "/profile", google="connected")
+
+
 @app.post("/auth/verify-email")
 def verify_email(
     payload: VerifyEmailRequest,
@@ -1384,14 +1562,7 @@ def verify_email(
     db.commit()
     db.refresh(user)
 
-    user = _sync_admin_role(user, db)
-    previous_session_id = request.cookies.get(settings.session_cookie_name)
-    previous = get_session(previous_session_id)
-    if previous and previous.user_id != user.id:
-        previous_user = db.get(UserModel, previous.user_id)
-        _discard_empty_guest(previous_user, db)
-    session = rotate_session(previous_session_id, user.id)
-    _set_session_cookie(response, session.session_id, persistent=True)
+    _start_user_session(user, request, response, db)
     return {"message": "Email verified."}
 
 
@@ -1511,6 +1682,8 @@ def _me_response(
         "role": user.role,
         "is_guest": user.role == "guest",
         "email_verified": _user_email_verified(user),
+        "has_password": user.password_hash is not None,
+        "google_connected": user.google_sub is not None,
         "has_avatar": bool(user.avatar_data),
         "billing_mode": user.billing_mode or BILLING_MODE_PER_ORDER,
         "auto_order_enabled": bool(user.auto_order_enabled),
@@ -1710,6 +1883,11 @@ def change_my_password(
         raise HTTPException(
             status_code=403,
             detail="Guest accounts cannot change a password.",
+        )
+    if current_user.password_hash is None:
+        raise HTTPException(
+            status_code=400,
+            detail="You sign in with Google, so there is no password to change.",
         )
     if not verify_password(payload.current_password, current_user.password_hash):
         raise HTTPException(status_code=400, detail="Current password is incorrect.")

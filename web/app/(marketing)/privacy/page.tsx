@@ -51,6 +51,13 @@ export default function PrivacyPage() {
               you add one.
             </li>
             <li>
+              <span className="font-medium text-espresso">Google sign-in:</span> if you sign in with
+              Google, we receive your name, email address, profile picture link, and Google account
+              ID. We store your name, email address, and account ID to create your account and log
+              you in, and otherwise use them like the rest of your account information. We do not
+              get access to your Gmail, contacts, or files.
+            </li>
+            <li>
               <span className="font-medium text-espresso">Order information:</span> gift selections,
               order history, notes/messages you write to recipients, and deal status you
               track (e.g., won/lost/open).
@@ -106,7 +113,8 @@ export default function PrivacyPage() {
 
           <h3 className="mt-4 font-medium text-espresso">1.3 Cookies and Similar Technologies</h3>
           <p className="mt-2">
-            We use a cookie to keep you logged in. We do not use advertising cookies or third-party
+            We use a cookie to keep you logged in, and a short-lived one while you sign in with
+            Google. We do not use advertising cookies or third-party
             analytics tools on our website. You can block cookies in your browser settings, but you
             will not be able to log in if you do. Stripe may set its own cookies on its checkout
             pages.
