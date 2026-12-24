@@ -22,7 +22,7 @@ export default function TermsPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6">
       <h1 className="font-display text-4xl tracking-tight text-espresso">Terms of Service</h1>
-      <p className="mt-4 text-sm text-stone-500">Last updated: December 23, 2026</p>
+      <p className="mt-4 text-sm text-stone-500">Last updated: December 24, 2026</p>
 
       <div className="mt-8 space-y-8 text-sm leading-relaxed text-stone-700">
         <p>
@@ -85,19 +85,14 @@ export default function TermsPage() {
           <h2 className="font-display text-xl text-espresso">3. Orders, Pricing, and Payment</h2>
           <p className="mt-2">
             <span className="font-medium text-espresso">3.1 Pricing.</span> CloseAndKeep charges a
-            per-order fee. There is no subscription fee; you only pay for gifts you send. Unless one
-            of the following applies, we charge you when you place the order:
+            per-order fee. There is no subscription fee; you only pay for gifts you send. Unless the
+            following applies, we charge you when you place the order:
           </p>
           <ul className="mt-2 list-disc space-y-1 pl-5">
             <li>
-              If you pay per order and ask us to collect the recipient&rsquo;s address, we place a
+              If you ask us to collect the recipient&rsquo;s address, we place a
               hold on your card and charge it once we have the address. If the recipient declines, or
               does not respond within about 7 days, we cancel the order and release the hold.
-            </li>
-            <li>
-              If you turn on monthly billing, you authorize us to charge your saved card at the end
-              of each month for the orders you placed. You can pay your balance earlier or turn
-              monthly billing off in your account.
             </li>
           </ul>
           <p className="mt-2">

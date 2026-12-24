@@ -13,15 +13,9 @@ type MeResponse = {
   role: string;
   is_guest: boolean;
   has_avatar: boolean;
-  billing_mode?: "per_order" | "monthly";
   auto_order_enabled?: boolean;
   auto_order_gift_id?: string | null;
-  has_payment_method?: boolean;
   crm_connected?: boolean;
-  has_api_key?: boolean;
-  monthly_balance_cents?: number;
-  monthly_order_count?: number;
-  max_spending_cents?: number | null;
 };
 
 function initialsFor(name: string | null, email: string): string {
@@ -54,7 +48,6 @@ export default function ProfilePage() {
   const [billingError, setBillingError] = useState<string | null>(null);
   const [billingSuccess, setBillingSuccess] = useState<string | null>(null);
   const [billingLoading, setBillingLoading] = useState(false);
-  const [spendingLimitInput, setSpendingLimitInput] = useState("");
 
   useEffect(() => {
     return () => {
@@ -74,11 +67,6 @@ export default function ProfilePage() {
         });
         if (!active) return;
         setMe(data);
-        setSpendingLimitInput(
-          data.max_spending_cents != null
-            ? (data.max_spending_cents / 100).toFixed(2)
-            : "",
-        );
 
         if (data.has_avatar) {
           const blob = await apiFetch<Blob>("/auth/me/avatar", {
@@ -177,80 +165,9 @@ export default function ProfilePage() {
         errorMessage: "Unable to update billing preferences.",
       });
       setMe(updated);
-      setSpendingLimitInput(
-        updated.max_spending_cents != null
-          ? (updated.max_spending_cents / 100).toFixed(2)
-          : "",
-      );
       setBillingSuccess("Billing preferences saved.");
     } catch (err) {
       setBillingError(fetchErrorMessage(err, "Unable to update billing preferences."));
-    } finally {
-      setBillingLoading(false);
-    }
-  }
-
-  async function saveSpendingLimit() {
-    const trimmed = spendingLimitInput.trim();
-    if (!trimmed) {
-      void patchBilling({ max_spending_cents: null });
-      return;
-    }
-    const dollars = Number(trimmed);
-    if (!Number.isFinite(dollars) || dollars < 1) {
-      setBillingError("Enter a max spending limit of at least $1.00, or clear the field to remove it.");
-      return;
-    }
-    const cents = Math.round(dollars * 100);
-    void patchBilling({ max_spending_cents: cents });
-  }
-
-  async function startCardSetup() {
-    setBillingLoading(true);
-    setBillingError(null);
-    setBillingSuccess(null);
-    try {
-      const data = await apiFetch<{ setup_url: string }>(
-        "/auth/me/billing/setup-payment-method",
-        {
-          method: "POST",
-          errorMessage: "Unable to start card setup.",
-        },
-      );
-      window.location.href = data.setup_url;
-    } catch (err) {
-      setBillingError(fetchErrorMessage(err, "Unable to start card setup."));
-      setBillingLoading(false);
-    }
-  }
-
-  async function payBalanceNow() {
-    setBillingLoading(true);
-    setBillingError(null);
-    setBillingSuccess(null);
-    try {
-      const result = await apiFetch<{
-        status: string;
-        charged_cents?: number;
-        order_count?: number;
-      }>("/auth/me/billing/pay-balance", {
-        method: "POST",
-        errorMessage: "Unable to charge your balance.",
-      });
-      const refreshed = await apiFetch<MeResponse>("/auth/me", {
-        errorMessage: "Unable to refresh profile.",
-      });
-      setMe(refreshed);
-      if (result.status === "paid") {
-        const dollars = ((result.charged_cents ?? 0) / 100).toFixed(2);
-        setBillingSuccess(
-          `Charged $${dollars} for ${result.order_count ?? 0} order(s). A receipt was emailed.`,
-        );
-      } else {
-        setBillingSuccess("No open balance to charge.");
-      }
-    } catch (err) {
-      setBillingError(fetchErrorMessage(err, "Unable to charge your balance."));
     } finally {
       setBillingLoading(false);
     }
@@ -402,152 +319,14 @@ export default function ProfilePage() {
         )}
       </div>
 
-      {!loading && me && !me.is_guest && (me.crm_connected || me.has_api_key) ? (
+      {!loading && me && !me.is_guest && me.crm_connected ? (
         <div className="mt-6 rounded-2xl border border-stone-200/90 bg-white/90 p-8 shadow-sm">
-          <h2 className="font-display text-xl text-espresso">
-            {me.crm_connected ? "Monthly billing & auto-order" : "Monthly billing"}
-          </h2>
+          <h2 className="font-display text-xl text-espresso">Auto-order</h2>
           <p className="mt-1 text-sm text-stone-600">
-            {me.crm_connected
-              ? "Available because Salesforce or HubSpot is connected."
-              : "Available because you have an API key. Custom CRM orders can be billed monthly."}
+            Available because Salesforce or HubSpot is connected.
           </p>
 
           <div className="mt-6 space-y-6">
-            <div>
-              <label className="flex items-start gap-3">
-                <input
-                  type="checkbox"
-                  className="mt-1 h-4 w-4 rounded border-stone-300 text-wood focus:ring-wood"
-                  checked={me.billing_mode === "monthly"}
-                  disabled={billingLoading}
-                  onChange={(event) => {
-                    if (event.target.checked) {
-                      if (
-                        !window.confirm(
-                          "You will be billed automatically at the end of each month for all open cookie orders. A receipt will be emailed after each charge. Continue?",
-                        )
-                      ) {
-                        return;
-                      }
-                      if (!me.has_payment_method) {
-                        setBillingError(
-                          "Add a card before enabling monthly billing.",
-                        );
-                        return;
-                      }
-                      void patchBilling({ billing_mode: "monthly" });
-                    } else {
-                      void patchBilling({ billing_mode: "per_order" });
-                    }
-                  }}
-                />
-                <span>
-                  <span className="block text-sm font-medium text-espresso">
-                    Pay monthly
-                  </span>
-                  <span className="mt-1 block text-sm text-stone-600">
-                    Accrue cookie orders during the month and charge your saved
-                    card at month end (or anytime with Pay now). Orders can still
-                    ship before the monthly charge.
-                  </span>
-                </span>
-              </label>
-
-              <p className="mt-3 rounded-xl border border-amber-200/80 bg-amber-50/80 px-3 py-2 text-sm text-stone-700">
-                Your saved card is billed automatically at month end for the
-                running balance. A receipt email is sent after each successful
-                charge. Card details are stored securely by Stripe — not on
-                CloseAndKeep servers. Fulfillment can proceed while payment is
-                still owed for the month.
-              </p>
-
-              <div className="mt-4 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  disabled={billingLoading}
-                  onClick={() => void startCardSetup()}
-                  className="rounded-xl border border-stone-300 px-4 py-2 text-sm font-medium text-stone-800 hover:bg-stone-100 disabled:opacity-60"
-                >
-                  {me.has_payment_method ? "Update card" : "Add card"}
-                </button>
-                <span className="text-sm text-stone-500">
-                  {me.has_payment_method
-                    ? "Card on file"
-                    : "No card saved yet"}
-                </span>
-              </div>
-            </div>
-
-            {(me.billing_mode === "monthly" ||
-              (me.monthly_order_count ?? 0) > 0) ? (
-              <div className="rounded-xl border border-stone-200 bg-stone-50/80 px-4 py-3">
-                <p className="text-sm text-stone-700">
-                  Open balance:{" "}
-                  <span className="font-semibold text-espresso">
-                    ${((me.monthly_balance_cents ?? 0) / 100).toFixed(2)}
-                  </span>{" "}
-                  across {me.monthly_order_count ?? 0} order
-                  {(me.monthly_order_count ?? 0) === 1 ? "" : "s"}
-                  {me.max_spending_cents != null ? (
-                    <>
-                      {" "}
-                      · Limit:{" "}
-                      <span className="font-semibold text-espresso">
-                        ${(me.max_spending_cents / 100).toFixed(2)}
-                      </span>
-                    </>
-                  ) : null}
-                </p>
-                <button
-                  type="button"
-                  disabled={
-                    billingLoading || (me.monthly_order_count ?? 0) === 0
-                  }
-                  onClick={() => void payBalanceNow()}
-                  className="mt-3 rounded-xl bg-wood px-4 py-2 text-sm font-semibold text-white hover:bg-wood-dark disabled:opacity-60"
-                >
-                  Pay now
-                </button>
-              </div>
-            ) : null}
-
-            <div>
-              <p className="text-sm font-medium text-espresso">Max spending limit</p>
-              <p className="mt-1 text-sm text-stone-600">
-                Cap your open monthly balance. When the limit is reached, new
-                monthly-billed orders are blocked and you get an email to pay or
-                raise the limit. Leave blank for no limit.
-              </p>
-              <div className="mt-3 flex flex-wrap items-center gap-3">
-                <div className="relative">
-                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-stone-500">
-                    $
-                  </span>
-                  <input
-                    type="number"
-                    min="1"
-                    step="0.01"
-                    inputMode="decimal"
-                    placeholder="No limit"
-                    disabled={billingLoading}
-                    className="w-40 rounded-xl border border-stone-300 bg-white py-2 pl-7 pr-3 text-sm text-espresso outline-none focus:border-wood disabled:opacity-60"
-                    value={spendingLimitInput}
-                    onChange={(event) => setSpendingLimitInput(event.target.value)}
-                  />
-                </div>
-                <button
-                  type="button"
-                  disabled={billingLoading}
-                  onClick={() => void saveSpendingLimit()}
-                  className="rounded-xl border border-stone-300 px-4 py-2 text-sm font-medium text-stone-800 hover:bg-stone-100 disabled:opacity-60"
-                >
-                  Save limit
-                </button>
-              </div>
-            </div>
-
-            {me.crm_connected ? (
             <div>
               <label className="flex items-start gap-3">
                 <input
@@ -610,7 +389,6 @@ export default function ProfilePage() {
                 ))}
               </fieldset>
             </div>
-            ) : null}
 
             {billingError ? (
               <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
