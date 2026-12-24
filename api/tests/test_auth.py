@@ -516,12 +516,39 @@ def test_verify_email_token_logs_user_in(client, monkeypatch):
     assert "token=" in captured["url"]
     token = captured["url"].split("token=", 1)[1]
 
-    resp = client.post("/auth/verify-email", json={"token": token})
+    # The account has a password, so prove it is yours before it is kept.
+    asked = client.post("/auth/verify-email", json={"token": token})
+    assert asked.json() == {"status": "password_required"}
+    assert client.get("/auth/me").status_code == 401
+    wrong = client.post("/auth/verify-email", json={"token": token, "password": "not-it-12345"})
+    assert wrong.status_code == 403
+    resp = client.post(
+        "/auth/verify-email", json={"token": token, "password": "strong-pass-123"}
+    )
     assert resp.status_code == 200, resp.text
     me = client.get("/auth/me")
+    assert me.json()["has_password"] is True
     assert me.status_code == 200
     assert me.json()["email"] == "verify-me@example.com"
     assert me.json()["email_verified"] is True
+
+
+def test_verify_email_can_remove_a_password_someone_else_set(client, monkeypatch):
+    urls: list[str] = []
+    monkeypatch.setattr(
+        "app.main.send_email_verification", lambda **kw: urls.append(kw["verify_url"]) or True
+    )
+    client.post("/auth/signup", json=signup_payload("owner@example.com"))
+    resp = client.post(
+        "/auth/verify-email",
+        json={"token": urls[-1].split("token=", 1)[1], "remove_password": True},
+    )
+    assert resp.status_code == 200, resp.text
+    assert client.get("/auth/me").json()["has_password"] is False
+    login = client.post(
+        "/auth/login", json={"email": "owner@example.com", "password": "strong-pass-123"}
+    )
+    assert login.status_code == 401
 
 
 def test_verify_email_rejects_invalid_token(client):

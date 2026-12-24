@@ -1,4 +1,4 @@
-"""Sign in with Google: google_sub, and accounts without a password
+"""Sign in with Google: google_sub, accounts without a password, and login time
 
 Revision ID: 0031_google_sign_in
 Revises: 0030_address_link_analytics
@@ -18,6 +18,9 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    op.add_column(
+        "sessions", sa.Column("authenticated_at", sa.DateTime(timezone=True), nullable=True)
+    )
     op.add_column("users", sa.Column("google_sub", sa.String(length=255), nullable=True))
     op.create_index("ix_users_google_sub", "users", ["google_sub"], unique=True)
     with op.batch_alter_table("users") as batch:
@@ -31,3 +34,4 @@ def downgrade() -> None:
         batch.alter_column("password_hash", existing_type=sa.String(length=255), nullable=False)
     op.drop_index("ix_users_google_sub", table_name="users")
     op.drop_column("users", "google_sub")
+    op.drop_column("sessions", "authenticated_at")

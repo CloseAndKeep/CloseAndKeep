@@ -10,6 +10,7 @@ import json
 import re
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from secrets import compare_digest, token_urlsafe
 from urllib.parse import urlencode
 
@@ -20,11 +21,13 @@ from google.oauth2 import id_token as google_id_token
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .accounts import claim_unverified_account
 from .config import settings
 from .models import UserModel
 from .web_urls import safe_next_path, web_origin
 
-DISCOVERY_URL = "https://accounts.google.com/.well-known/openid-configuration"
+ISSUER = "https://accounts.google.com"
+DISCOVERY_URL = f"{ISSUER}/.well-known/openid-configuration"
 SCOPES = "openid email profile"
 STATE_COOKIE_NAME = "closeandkeep_google_signin"
 STATE_TTL_SECONDS = 600
@@ -49,6 +52,7 @@ class PendingSignIn:
 
     state: str
     nonce: str
+    code_verifier: str
     origin: str
     next_path: str
     # Set when a signed-in user is connecting Google from Profile.
@@ -82,12 +86,21 @@ def redirect_uri(origin: str) -> str:
 # --- State cookie ------------------------------------------------------------
 
 
+def state_cookie_name() -> str:
+    """Browsers let only this exact host set a ``__Host-`` cookie, not a subdomain.
+
+    The prefix requires ``Secure``, so local http development goes without it.
+    """
+    return f"__Host-{STATE_COOKIE_NAME}" if settings.session_cookie_secure else STATE_COOKIE_NAME
+
+
 def new_pending_sign_in(
     *, origin: str | None, next_path: str | None, link_user_id: int | None = None
 ) -> PendingSignIn:
     return PendingSignIn(
         state=token_urlsafe(32),
         nonce=token_urlsafe(32),
+        code_verifier=token_urlsafe(32),
         origin=web_origin(origin),
         next_path=safe_next_path(next_path),
         link_user_id=link_user_id,
@@ -108,6 +121,7 @@ def decode_pending(cookie: str | None) -> PendingSignIn | None:
         return PendingSignIn(
             state=str(data["state"]),
             nonce=str(data["nonce"]),
+            code_verifier=str(data["code_verifier"]),
             origin=web_origin(str(data["origin"])),
             next_path=safe_next_path(str(data["next_path"])),
             link_user_id=None if link_user_id is None else int(link_user_id),
@@ -140,10 +154,19 @@ def discovery_document() -> dict:
         document = response.json()
     except (httpx.HTTPError, ValueError) as exc:
         raise GoogleSignInError("google_failed", f"discovery request failed: {exc}") from exc
+    # Required by OpenID Connect Discovery section 4.3.
+    if document.get("issuer") != ISSUER:
+        raise GoogleSignInError("google_failed", "discovery issuer mismatch")
     max_age = re.search(r"max-age=(\d+)", response.headers.get("cache-control", ""))
     _discovery = document
     _discovery_expires_at = now + timedelta(seconds=int(max_age.group(1)) if max_age else 0)
     return document
+
+
+def code_challenge(code_verifier: str) -> str:
+    """PKCE S256 challenge (RFC 7636 section 4.2)."""
+    digest = sha256(code_verifier.encode("ascii")).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
 def authorization_url(pending: PendingSignIn) -> str:
@@ -154,6 +177,8 @@ def authorization_url(pending: PendingSignIn) -> str:
         "redirect_uri": redirect_uri(pending.origin),
         "state": pending.state,
         "nonce": pending.nonce,
+        "code_challenge": code_challenge(pending.code_verifier),
+        "code_challenge_method": "S256",
         # Always show which Google account is being used.
         "prompt": "select_account",
     }
@@ -167,6 +192,7 @@ def fetch_identity(*, code: str, pending: PendingSignIn) -> GoogleIdentity:
             discovery_document()["token_endpoint"],
             data={
                 "code": code,
+                "code_verifier": pending.code_verifier,
                 "client_id": settings.google_client_id,
                 "client_secret": settings.google_client_secret,
                 "redirect_uri": redirect_uri(pending.origin),
@@ -248,14 +274,7 @@ def user_for_identity(db: Session, identity: GoogleIdentity) -> UserModel:
     if not identity.email_is_authoritative:
         raise GoogleSignInError("google_use_password")
     if user.email_verified_at is None:
-        # Whoever created this account never proved they own the address, so
-        # remove their way in before giving it to the real owner.
-        user.password_hash = None
-        user.name = identity.name
-        user.company = None
-        user.email_verification_token_hash = None
-        user.email_verification_expires_at = None
-        user.email_verified_at = datetime.now(UTC)
+        claim_unverified_account(user, name=identity.name, company=None)
     elif user.google_sub is not None:
         raise GoogleSignInError("google_other_account")
     user.google_sub = identity.sub

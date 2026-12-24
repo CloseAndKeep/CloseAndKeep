@@ -14,6 +14,8 @@ class SessionRecord:
     session_id: str
     user_id: int
     expires_at: datetime
+    # When the user last logged in; None for sessions older than this field.
+    authenticated_at: datetime | None
 
 
 def _compute_expires_at() -> datetime:
@@ -33,6 +35,11 @@ def _as_aware_utc(value: datetime) -> datetime:
 
 
 def create_session(user_id: int) -> SessionRecord:
+    """Start a session for a user who just logged in."""
+    return _save_session(user_id, authenticated_at=datetime.now(UTC))
+
+
+def _save_session(user_id: int, *, authenticated_at: datetime | None) -> SessionRecord:
     session_id = token_urlsafe(32)
     expires_at = _compute_expires_at()
     with SessionLocal() as db:
@@ -41,10 +48,16 @@ def create_session(user_id: int) -> SessionRecord:
                 session_id=session_id,
                 user_id=user_id,
                 expires_at=expires_at,
+                authenticated_at=authenticated_at,
             )
         )
         db.commit()
-    return SessionRecord(session_id=session_id, user_id=user_id, expires_at=expires_at)
+    return SessionRecord(
+        session_id=session_id,
+        user_id=user_id,
+        expires_at=expires_at,
+        authenticated_at=authenticated_at,
+    )
 
 
 def get_session(session_id: str | None) -> SessionRecord | None:
@@ -64,6 +77,9 @@ def get_session(session_id: str | None) -> SessionRecord | None:
             session_id=record.session_id,
             user_id=record.user_id,
             expires_at=expires_at,
+            authenticated_at=(
+                _as_aware_utc(record.authenticated_at) if record.authenticated_at else None
+            ),
         )
 
 
@@ -79,7 +95,8 @@ def refresh_session_if_needed(session_id: str | None) -> SessionRecord | None:
 
     refresh_threshold = timedelta(minutes=settings.session_refresh_threshold_minutes)
     if record.expires_at - datetime.now(UTC) <= refresh_threshold:
-        return rotate_session(session_id=record.session_id, user_id=record.user_id)
+        delete_session(record.session_id)
+        return _save_session(record.user_id, authenticated_at=record.authenticated_at)
     return record
 
 

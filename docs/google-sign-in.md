@@ -42,6 +42,20 @@ Local: open <http://localhost:3000>, not `127.0.0.1`.
 2. On **Audience**, click **Publish app**.
 3. On **Branding**, click **Verify Branding**, then **Publish branding**. This usually takes minutes, or 2–3 business days if Google reviews it by hand. Until then, sign-in works but Google does not show our name and logo.
 
+## Security sources
+
+Each protection follows published guidance. Check these before changing one.
+
+| Protection | Source |
+|------------|--------|
+| Unproven logins removed when the email is proven | [Firebase](https://firebase.google.com/docs/auth/web/email-link-auth#security_concerns), [Supabase](https://supabase.com/docs/guides/auth/identities#how-auth-links-identities) |
+| Existing password must be entered to be kept | [Account pre-hijacking paper](https://arxiv.org/abs/2205.10174), section 6.2.2 |
+| `state`, `nonce`, ID token checks | [Google](https://developers.google.com/identity/openid-connect/openid-connect) |
+| PKCE with S256 | [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1), [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636.html) |
+| Discovery issuer check | [OpenID Connect Discovery 4.3](https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfigurationValidation) |
+| `__Host-` state cookie | [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) |
+| Fresh login and email notice when Google is added | [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html); the 5 minutes is [django-allauth's default](https://docs.allauth.org/en/latest/account/configuration.html) |
+
 ## Account rules
 
 - Accounts are matched by Google's `sub`, never by email after the first sign-in.
@@ -49,10 +63,12 @@ Local: open <http://localhost:3000>, not `127.0.0.1`.
 
 | First Google sign-in | Google controls the email | It does not |
 |----------------------|---------------------------|-------------|
-| No account | Created, verified, signed in | Created, must verify by our email |
+| No account | Created, verified, signed in | Created, must verify by our email, then connect Google again from Profile |
 | Verified account | Connected and signed in | Log in with password, connect from Profile |
 | Unverified account | Old password, name, and company removed, then connected | Log in with password first |
 | Account connected to another Google user | Refused | Log in with password |
 
+- Verifying an email removes any Google login or password added before it, unless the person enters that password. Otherwise a stranger who signed up first would keep access.
+- Connecting Google needs a login in the last 5 minutes, and the user is emailed whenever Google is added to an existing account.
 - Google tokens are used once to read the ID token and are never stored.
 - Not built: disconnecting Google, adding a password to a Google-only account, and password reset.
