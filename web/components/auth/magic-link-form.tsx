@@ -59,7 +59,7 @@ export function MagicLinkForm({
       <div className="mt-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
         <p className="font-medium">Check your email</p>
         <p className="mt-1 break-words">
-          We sent a link to {sentTo}. It works once and expires in 10 minutes.
+          We sent a link to {sentTo}.
         </p>
         <button
           type="button"
