@@ -74,7 +74,7 @@ The frontend deploys to Vercel from `web/`. The backend deploys to Render from `
 
 CloseAndKeep helps SaaS sellers close more deals and keep more customers by turning post-pitch follow-up into simple, trackable gift sends.
 
-**Billing model:** one-time payment per gift order via Stripe Checkout. There is **no subscription** in the MVP — users pay once, at checkout, for each gift they send.
+**Billing model:** payment per gift order. The first Stripe Checkout saves the seller's card, and each later gift is charged to it. There is **no subscription** in the MVP.
 
 The MVP focuses on:
 
@@ -82,7 +82,7 @@ The MVP focuses on:
 - signup and login (password policy + anti-enumeration)
 - dashboard
 - prospect tracking (with deal outcome / win-rate)
-- gift ordering workflow (pay-per-order at checkout; optional recipient address link)
+- gift ordering workflow (pay per order with a saved card; optional recipient address link)
 - CSV gift-order import (size/row capped)
 - admin fulfillment queue (status + tracking)
 - deal outcome tracking
@@ -94,7 +94,7 @@ The MVP focuses on:
 - Backend: FastAPI, Python
 - Database: Neon Postgres (Alembic through `0011_address_request_expiry`)
 - Auth: secure server-managed sessions (`SESSION_COOKIE_SECURE` defaults true in production)
-- Payments: Stripe Checkout, **one-time payment per gift order** (no subscriptions); reject Checkout amounts that exceed catalog prices on fulfill
+- Payments: Stripe Checkout saves the card, **each gift order is charged to it** (no subscriptions); reject Checkout amounts that exceed catalog prices on fulfill
 - Admin: `ADMIN_EMAILS` allowlist grants the admin role; admins fulfill orders at `/admin`
 - Rate limits: in-process by default; optional Redis via `REDIS_URL`
 

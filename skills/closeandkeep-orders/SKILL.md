@@ -92,7 +92,8 @@ Without address (email recipient for `/ship` link):
 
 ### 3) Tell the seller what happened
 
-- Give them the `checkout_url` Stripe link to pay. Do not open or complete Checkout yourself.
+- If the response has a `checkout_url`, give them that Stripe link to pay and save their card. Do not open or complete Checkout yourself.
+- If `checkout_url` is null, the seller's card on file paid (`payment_status: "paid"`), or, for an address request, the recipient was emailed and the card is charged when they reply.
 - Save/report the order `id` so they can ask for status later.
 - Do not retry a successful create.
 

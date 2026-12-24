@@ -65,11 +65,11 @@ See `.env.example` for the full list. Important knobs:
 
 **Gift orders**
 
-- `POST /gift-orders` — create (+ optional Checkout URL)
+- `POST /gift-orders` — create; charges the card on file, or returns a Checkout URL
 - `GET /gift-orders`, `GET /gift-orders/{id}`
 - `GET /gift-orders/expired-address-requests` — orders canceled when their address link expired
 - `POST /gift-orders/{id}/resend-address` — email a new address link
-- `POST /gift-orders/{id}/checkout` — retry unpaid checkout
+- `POST /gift-orders/{id}/checkout` — open (or reopen) Checkout for an unpaid order
 - `GET /gift-orders/import/template`, `GET /gift-orders/import/example`
 - `POST /gift-orders/import` — CSV batch (size/row capped)
 
@@ -79,7 +79,10 @@ See `.env.example` for the full list. Important knobs:
 
 **Billing**
 
-- `POST /billing/webhook` — Stripe events (`checkout.session.completed`, `payment_intent.canceled`, …)
+- `GET /auth/me` — includes `saved_card` (`{brand, last4}` or `null`)
+- `POST /auth/me/payment-method/setup` — Checkout in setup mode to add or replace the card on file
+- `DELETE /auth/me/payment-method` — remove (detach) the card on file
+- `POST /billing/webhook` — Stripe events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `payment_method.automatically_updated`
 
 **API keys**
 
@@ -108,11 +111,15 @@ See `.env.example` for the full list. Important knobs:
 
 ## Payments behavior (as built)
 
-- One-time Checkout (`mode: payment`) per order (or batch for CSV import).
+- One path for every order (form, CSV import, MCP, CRM auto-order): `place_orders` in `app/stripe_payments.py`.
+- **No card on file:** one Checkout Session covers every order placed together. With address-known orders it is `mode: payment` with those orders as line items and `payment_intent_data.setup_future_usage: off_session`; with none it is `mode: setup`. Either way it saves the card. `custom_text.submit.message` links `/terms#saved-card`.
+- **Card on file:** address-known orders are charged with one PaymentIntent (`off_session: true`, `confirm: true`, idempotency key from the order ids). A decline sends the seller to Checkout for those orders.
+- Fulfillment (`fulfill_checkout`) retrieves the session from Stripe, so the webhook and the order page can both call it safely. It saves the card on file (detaching the one it replaces), marks the line items paid, and emails recipients waiting on an address.
 - Before marking paid, reject Checkout amounts that **exceed** catalog Stripe prices (below catalog allowed for promos)
-- Deferred address: the order waits on `no_address` until the recipient submits, then moves to `pending_payment`. A link that expires (~7 days) cancels the order.
+- Deferred address: the order waits on `no_address` until the recipient submits, then the card on file is charged. If that fails (or there is no card), the order stays `pending_payment` and the seller gets one email linking to it. A link that expires (~7 days) cancels the order.
+- A `payment_method.automatically_updated` event that changes the card brand clears the card on file, so the next order goes through Checkout (Stripe: a new brand needs a new agreement before off-session charges).
 - Cancel of an unpaid order **fails closed** if Stripe cannot expire its open Checkout Session (local state unchanged, HTTP 502).
-- Checkout already sets `allow_promotion_codes: True`. The app does **not** store a coupon code or env var; the seller types it in Stripe Checkout’s promo box.
+- Checkout already sets `allow_promotion_codes: True` in payment mode. The app does **not** store a coupon code or env var; the seller types it in Stripe Checkout’s promo box. Charges to the card on file are at catalog price.
 
 ### Test promotion code `TEST1C` (Dashboard, test mode only)
 

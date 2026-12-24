@@ -13,13 +13,13 @@ Last updated: 2026-12-24
 - Database: **Neon Postgres**
 - Email provider: **Resend**
 - Auth approach: **app-managed sessions** (server-side sessions via secure HttpOnly cookie)
-- Billing model: **one-time payment per gift order** (Stripe Checkout in `mode: payment`). **Subscriptions are not used in the MVP.**
+- Billing model: **payment per gift order, charged to the card saved in Stripe Checkout** (see "Saved-card payment path" below). **Subscriptions are not used in the MVP.**
 
 ## Billing model (locked: one-time payments)
 
-CloseAndKeep charges **per gift order**, not via subscription. When a user submits a gift order, the API creates a Stripe Checkout session in `mode: payment`; the order stays
-`pending_payment` until Stripe confirms payment (via webhook, with a fetch-time fallback that
-re-checks the Checkout session), at which point it moves to `queued` for fulfillment.
+CloseAndKeep charges **per gift order**, not via subscription. How each order is paid is in
+"Saved-card payment path (2026-12)" below; an order stays `pending_payment` until it is paid, at
+which point it moves to `queued` for fulfillment.
 
 - No subscription tiers, no weekly order caps, no billing portal are in scope for the MVP.
 - The unused `users.subscription_status` / `users.subscription_plan` scaffolding columns were
@@ -105,3 +105,15 @@ Locked behaviors after medium-severity review:
 - **Why:** a hold can be captured only once and lapses after about 7 days ([Stripe: place a hold on a payment method](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method)). Multicapture and extended authorizations are IC+ only.
 - **Kept:** the recipient link and redeem code, the 7-day link expiry (an expired link cancels the order), the recipient follow-up email, and **Resend** on expired links, which now emails a new link.
 - **Next:** ask-the-recipient orders get the saved-card payment path in the next PR. Until it lands they are created unpaid with no payment step.
+
+## Saved-card payment path (2026-12)
+
+- **One path for every order** (website form, CSV import, MCP, CRM auto-order): `place_orders` in `api/app/stripe_payments.py`.
+- **No card on file:** one Checkout Session for everything placed together. Address-known orders are its line items in `mode: payment` with `payment_intent_data.setup_future_usage: off_session` ([Stripe: save payment details during payment](https://docs.stripe.com/payments/checkout/save-during-payment) > Save payment methods to charge them off-session). With no address-known orders it is `mode: setup` ([Stripe: set up future payments](https://docs.stripe.com/payments/checkout/save-and-reuse?payment-ui=stripe-hosted) > Create a Checkout Session). Every order shares the session; recipients waiting on an address are emailed only after it completes.
+- **Fulfillment** retrieves the session from the API with the intent's payment method expanded, checks `status == complete` and `payment_status != unpaid`, verifies the amount, saves the card on file, marks the line items paid and emails waiting recipients. The webhook (`checkout.session.completed` and `checkout.session.async_payment_succeeded`) and the order page both call it; paid status and the address email are claimed with one conditional UPDATE each, so concurrent calls act once ([Stripe: fulfill orders](https://docs.stripe.com/checkout/fulfillment)). An open setup session already reports `no_payment_required`, hence the `status` check.
+- **Card on file:** one PaymentIntent with `customer`, `payment_method`, `off_session: true`, `confirm: true` ([Stripe: set up future payments](https://docs.stripe.com/payments/checkout/save-and-reuse?payment-ui=stripe-hosted) > Charge the payment method later), with an idempotency key hashed from the order ids ([Stripe: idempotent requests](https://docs.stripe.com/api/idempotent_requests)). A decline (402 `CardError`) is never retried automatically: at placement the seller goes to Checkout for those orders; when a recipient's address arrives the order stays `pending_payment` and the seller gets one email linking to it. A connection or API error leaves the charge unknown, so no email is sent ([Stripe: error handling](https://docs.stripe.com/error-handling)).
+- **Consent:** Checkout's own payment-method reuse agreement is left on, and `custom_text.submit.message` links `/terms#saved-card` ([Stripe: customize Checkout](https://docs.stripe.com/payments/checkout/customization/policies) > Customize text and policies; [Stripe: save and reuse compliance](https://docs.stripe.com/payments/checkout/save-and-reuse?payment-ui=stripe-hosted)).
+- **Replacing or removing:** a newly saved card detaches the one it replaces; `DELETE /auth/me/payment-method` detaches it. A card no longer attached to the customer is never saved, so a late retry of an older session can't bring back a removed card. `POST /auth/me/payment-method/setup` opens a setup-mode Checkout to add or replace the card.
+- **Card brand changes:** a `payment_method.automatically_updated` event whose `previous_attributes.card.brand` differs clears the card on file, because a new brand needs a new agreement before merchant-initiated charges ([Stripe: CITs and MITs](https://docs.stripe.com/payments/cits-and-mits) > Card brand changes).
+- **Re-gift window:** an unpaid order counts as a recent gift once its recipient has been emailed for an address.
+- **Promo codes** apply in Checkout only. Charges to the card on file are at catalog price.
