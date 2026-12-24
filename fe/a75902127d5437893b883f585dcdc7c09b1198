@@ -1,0 +1,31 @@
+api/app/main.py
+  s_a8dfc8313bdfbc::t_e7a4e510c81932 104,1666-1668
+api/app/mcp_tools.py
+  s_a8dfc8313bdfbc::t_75814cf9841bfd 403-408
+api/app/order_email.py
+  s_a8dfc8313bdfbc::t_7b30ce14e43f02 886-894,897,899,901,903,909-916,918-920,925-956,964
+api/app/stripe_payments.py
+  s_a8dfc8313bdfbc::t_6555851cecac3c 13,21,118-121,123,127,131,634-660,664-672,706,739-741,743,745-749,752,755-758,760-816,820,822-825,834,842-843,848-865,867-894,943-944,946-947,991,997-1003,1005-1008,1010,1012-1013
+api/tests/conftest.py
+  s_a8dfc8313bdfbc::t_87afb6cdeff7de 123-124,156,159-172,175-180,220-221
+api/tests/test_saved_card.py
+  s_a8dfc8313bdfbc::t_0127f8728dfcac 17-22,26,81-89,310-311,375,392-562,564-566
+api/tests/test_mcp_order_messages.py
+  s_a8dfc8313bdfbc::t_ee07a8b00ee327 126-138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fea75902127d5437893b883f585dcdc7c09b1198",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
