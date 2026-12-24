@@ -176,39 +176,6 @@ export function GiftOrderForm() {
           </p>
         ) : null}
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label className="block text-sm font-medium text-espresso" htmlFor="order-recipient-email">
-              Recipient email
-            </label>
-            <input
-              id="order-recipient-email"
-              type="email"
-              className="mt-2 field-input"
-              value={recipientEmail}
-              onChange={(e) => setRecipientEmail(e.target.value)}
-              onBlur={() => void lookUpRecipient()}
-              placeholder="alex@company.com"
-              autoComplete="email"
-              required
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-espresso" htmlFor="order-recipient-name">
-              Recipient name
-            </label>
-            <input
-              id="order-recipient-name"
-              className="mt-2 field-input"
-              value={recipientName}
-              onChange={(e) => setRecipientName(e.target.value)}
-              placeholder="Alex Rivera"
-              autoComplete="name"
-              required
-            />
-          </div>
-        </div>
-
         <div>
           <span className="block text-sm font-medium text-espresso" id="cookie-amount-label">
             Number of cookies
@@ -241,6 +208,39 @@ export function GiftOrderForm() {
                 </button>
               );
             })}
+          </div>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="block text-sm font-medium text-espresso" htmlFor="order-recipient-email">
+              Recipient email
+            </label>
+            <input
+              id="order-recipient-email"
+              type="email"
+              className="mt-2 field-input"
+              value={recipientEmail}
+              onChange={(e) => setRecipientEmail(e.target.value)}
+              onBlur={() => void lookUpRecipient()}
+              placeholder="alex@company.com"
+              autoComplete="email"
+              required
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-espresso" htmlFor="order-recipient-name">
+              Recipient name
+            </label>
+            <input
+              id="order-recipient-name"
+              className="mt-2 field-input"
+              value={recipientName}
+              onChange={(e) => setRecipientName(e.target.value)}
+              placeholder="Alex Rivera"
+              autoComplete="name"
+              required
+            />
           </div>
         </div>
 
@@ -288,7 +288,7 @@ export function GiftOrderForm() {
 
         <div>
           <label className="block text-sm font-medium text-espresso" htmlFor="order-note">
-            Note on the gift (card or enclosure)
+            Note on the gift
           </label>
           <textarea
             id="order-note"
@@ -300,9 +300,9 @@ export function GiftOrderForm() {
             required
           />
           <p className="mt-1 text-xs text-stone-500">
-            {note.length}/{GIFT_NOTE_MAX_LENGTH} characters (Crumbl gift-note limit)
+            {note.length}/{GIFT_NOTE_MAX_LENGTH} characters
           </p>
-          <NoteTemplates note={note} onApply={setNote} />
+          <NoteTemplates onApply={setNote} />
         </div>
       </div>
 
