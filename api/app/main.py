@@ -91,12 +91,16 @@ from .stripe_payments import (
     AUTO_ORDER_GIFT_IDS,
     _gift_label,
     charge_after_address,
+    checkout_payment_failed,
     close_checkout_before_cancel,
+    complete_checkout,
     create_checkout_session,
     ensure_stripe_webhook_configured,
     forget_card_after_brand_change,
     fulfill_checkout,
+    fulfill_returning_checkout,
     list_gift_prices,
+    order_payment_state,
     order_url,
     place_orders,
     remove_saved_card,
@@ -391,6 +395,9 @@ class GiftOrderResponse(BaseModel):
     address_link_last_opened_at: datetime | None = None
     address_submitted_at: datetime | None = None
     address_declined_at: datetime | None = None
+    # paid | confirming | declined | needs_checkout | awaiting_address | canceled
+    # (stripe_payments.order_payment_state). Clients render this, not payment_status.
+    payment_state: str
 
 
 class GiftOrderCreateResponse(GiftOrderResponse):
@@ -404,13 +411,25 @@ class GiftOrderImportRowError(BaseModel):
 
 class GiftOrderImportResponse(BaseModel):
     created: list[GiftOrderCreateResponse]
-    # Single Checkout URL covering every imported row that already has an address.
+    # The one Checkout for the whole file, when the seller must pay or save a card:
+    # no card on file, or the card on file was declined. Null when the card on file
+    # was charged. Rows it covers carry the same checkout_url.
     batch_checkout_url: str | None = None
     errors: list[GiftOrderImportRowError] = []
 
 
 class StripeCheckoutResponse(BaseModel):
     checkout_url: str
+
+
+class CheckoutReturnResponse(BaseModel):
+    # True when the Checkout was a payment for orders; False when it only saved the card.
+    charged: bool
+
+
+class SavedCardResponse(BaseModel):
+    brand: str | None
+    last4: str | None
 
 
 class BillingPrefsUpdateRequest(BaseModel):
@@ -947,7 +966,7 @@ def _discard_empty_guest(user: UserModel | None, db: Session) -> None:
 
 
 def _gift_order_response(
-    order: GiftOrderModel, *, include_analytics: bool = False
+    order: GiftOrderModel, owner: UserModel, *, include_analytics: bool = False
 ) -> GiftOrderResponse:
     return GiftOrderResponse(
         id=order.id,
@@ -979,6 +998,7 @@ def _gift_order_response(
         ),
         address_submitted_at=order.address_submitted_at if include_analytics else None,
         address_declined_at=order.address_declined_at if include_analytics else None,
+        payment_state=order_payment_state(order, owner),
     )
 
 
@@ -1020,6 +1040,7 @@ def _admin_gift_order_response(
         ),
         address_submitted_at=order.address_submitted_at if include_analytics else None,
         address_declined_at=order.address_declined_at if include_analytics else None,
+        payment_state=order_payment_state(order, owner),
         owner_user_id=order.owner_user_id,
         owner_email=owner.email if owner else "",
         owner_name=owner.name if owner else None,
@@ -1417,7 +1438,7 @@ def _user_has_oauth_crm_connection(user_id: int, db: Session) -> bool:
     return row is not None
 
 
-MeResponse = dict[str, str | int | bool | dict[str, str | None] | None]
+MeResponse = dict[str, str | int | bool | None]
 
 
 def _me_response(
@@ -1436,7 +1457,8 @@ def _me_response(
         "auto_order_enabled": bool(user.auto_order_enabled),
         "auto_order_gift_id": user.auto_order_gift_id,
         "crm_connected": False,
-        "saved_card": saved_card_summary(user),
+        # From our DB only; GET /auth/me/payment-method asks Stripe for brand and last 4.
+        "has_saved_card": bool(user.stripe_default_payment_method_id),
     }
     if db is not None:
         payload["crm_connected"] = _user_has_oauth_crm_connection(user.id, db)
@@ -1513,6 +1535,14 @@ def setup_my_payment_method(
         return_path="/profile",
     )
     return StripeCheckoutResponse(checkout_url=checkout_url)
+
+
+@app.get("/auth/me/payment-method", response_model=SavedCardResponse | None)
+def get_my_payment_method(
+    current_user: UserModel = Depends(get_current_user),
+) -> dict[str, str | None] | None:
+    """Brand and last 4 digits of the card on file, or null when there is none."""
+    return saved_card_summary(current_user)
 
 
 @app.delete("/auth/me/payment-method")
@@ -1663,6 +1693,8 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)) -> dic
         "checkout.session.async_payment_succeeded",
     }:
         fulfill_checkout(event["data"]["object"]["id"], db)
+    elif event["type"] == "checkout.session.async_payment_failed":
+        checkout_payment_failed(event["data"]["object"]["id"], db)
     # Stripe: Payment status updates > Monitor a PaymentIntent with webhooks
     elif event["type"] in {"payment_intent.succeeded", "payment_intent.payment_failed"}:
         settle_saved_card_charge(event["type"], event["data"]["object"], db)
@@ -1671,6 +1703,19 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)) -> dic
         forget_card_after_brand_change(event["data"], db)
 
     return {"received": True}
+
+
+@app.post(
+    "/billing/checkout-sessions/{session_id}/fulfill",
+    response_model=CheckoutReturnResponse,
+)
+def fulfill_my_checkout(
+    session_id: str,
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CheckoutReturnResponse:
+    """Fulfill the Checkout the seller just returned from, before the page renders."""
+    return CheckoutReturnResponse(charged=fulfill_returning_checkout(session_id, current_user, db))
 
 
 @app.get("/prospects", response_model=list[ProspectResponse])
@@ -1962,7 +2007,7 @@ def create_gift_order(
         raise
 
     db.refresh(order)
-    response = _gift_order_response(order, include_analytics=True)
+    response = _gift_order_response(order, current_user, include_analytics=True)
     return GiftOrderCreateResponse(**response.model_dump(), checkout_url=checkout_url)
 
 
@@ -2126,7 +2171,7 @@ async def import_gift_orders_csv(
 
         for order in staged_orders:
             db.refresh(order)
-            response = _gift_order_response(order, include_analytics=True)
+            response = _gift_order_response(order, current_user, include_analytics=True)
             created.append(
                 GiftOrderCreateResponse(
                     **response.model_dump(),
@@ -2361,25 +2406,25 @@ def decline_redeem_request(code: str, db: Session = Depends(get_db)) -> AddressR
     return _decline_gift_order(order, db, channel="redeem")
 
 
-@app.post("/gift-orders/{order_id}/checkout", response_model=StripeCheckoutResponse)
+@app.post("/gift-orders/{order_id}/checkout", response_model=GiftOrderCreateResponse)
 def checkout_gift_order(
     order_id: int,
     request: Request,
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> StripeCheckoutResponse:
+) -> GiftOrderCreateResponse:
+    """Complete checkout: pay for an unpaid order the way placing it does."""
     _enforce_order_create_rate_limit(request, current_user)
     order = db.get(GiftOrderModel, order_id)
     if not order or order.owner_user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Gift order not found.")
 
-    checkout_url = create_checkout_session(
-        [order],
-        current_user,
-        db,
-        origin=request.headers.get("origin"),
+    checkout_url = complete_checkout(
+        order, current_user, db, origin=request.headers.get("origin")
     )
-    return StripeCheckoutResponse(checkout_url=checkout_url)
+    db.refresh(order)
+    response = _gift_order_response(order, current_user, include_analytics=True)
+    return GiftOrderCreateResponse(**response.model_dump(), checkout_url=checkout_url)
 
 
 @app.get("/gift-orders", response_model=list[GiftOrderResponse])
@@ -2393,7 +2438,7 @@ def list_gift_orders(
         .order_by(GiftOrderModel.requested_at.desc())
     ).all()
     return [
-        _gift_order_response(record, include_analytics=True)
+        _gift_order_response(record, current_user, include_analytics=True)
         for record in records
     ]
 
@@ -2405,7 +2450,7 @@ def list_expired_address_request_orders(
 ) -> list[GiftOrderResponse]:
     records = list_expired_address_requests(current_user.id, db)
     return [
-        _gift_order_response(record, include_analytics=True)
+        _gift_order_response(record, current_user, include_analytics=True)
         for record in records
     ]
 
@@ -2419,7 +2464,7 @@ def resend_gift_order_address(
 ) -> GiftOrderResponse:
     _enforce_order_create_rate_limit(request, current_user)
     order = resend_address_request(order_id, current_user, db)
-    return _gift_order_response(order, include_analytics=True)
+    return _gift_order_response(order, current_user, include_analytics=True)
 
 
 @app.get("/gift-orders/{order_id}", response_model=GiftOrderResponse)
@@ -2432,7 +2477,7 @@ def get_gift_order(
     if not order or order.owner_user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Gift order not found.")
     order = sync_order_payment_from_stripe(order, db)
-    return _gift_order_response(order, include_analytics=True)
+    return _gift_order_response(order, current_user, include_analytics=True)
 
 
 @app.get("/admin/gift-orders", response_model=list[AdminGiftOrderResponse])

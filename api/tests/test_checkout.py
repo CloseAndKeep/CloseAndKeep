@@ -41,7 +41,8 @@ def test_order_create_starts_checkout_with_correct_price(
     # Checkout saves the card for later orders (Save payment details during payment).
     assert params["payment_intent_data"] == {"setup_future_usage": "off_session"}
     assert params["customer"] == "cus_test_123"
-    assert params["metadata"]["gift_order_ids"] == str(body["id"])
+    assert params["metadata"]["line_item_order_ids"] == str(body["id"])
+    assert "waiting_order_ids" not in params["metadata"]
     assert params["success_url"].endswith(
         "/orders?payment=success&session_id={CHECKOUT_SESSION_ID}"
     )

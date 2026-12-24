@@ -133,23 +133,43 @@ class StripeStub:
     # --- test helpers -------------------------------------------------------
     def complete_session(
         self,
-        mode: str = "payment",
+        mode: str | None = None,
         *,
-        amount_total: int | None = 100,
+        amount_subtotal: int | None = None,
+        amount_total: int | None = None,
         payment_method: str = "pm_test_new",
         customer: str = "cus_test_123",
     ) -> None:
-        """Make Session.retrieve return a completed session, expanded like fulfillment asks."""
+        """Complete the last created session: Session.retrieve returns it finished.
+
+        Metadata and line items come from that Session.create call, expanded like
+        fulfillment asks. The subtotal defaults to the catalog price of each line
+        item; the total defaults to the subtotal (no discount).
+        """
+        created = self.session_create_calls[-1] if self.session_create_calls else {}
+        mode = mode or created.get("mode", "payment")
+        line_items = [
+            {"price": {"id": item["price"]}, "quantity": item["quantity"]}
+            for item in created.get("line_items", [])
+        ]
+        if amount_subtotal is None:
+            amount_subtotal = self.retrieved_price["unit_amount"] * len(line_items)
         intent = {"payment_method": {"id": payment_method, "customer": customer}}
+        is_payment = mode == "payment"
         self.retrieved_session = {
             "status": "complete",
             "mode": mode,
             "customer": customer,
-            "payment_status": "paid" if mode == "payment" else "no_payment_required",
-            "amount_total": amount_total if mode == "payment" else None,
+            "metadata": dict(created.get("metadata", {})),
+            "payment_status": "paid" if is_payment else "no_payment_required",
+            "line_items": {"data": line_items, "has_more": False},
+            "amount_subtotal": amount_subtotal if is_payment else None,
+            "amount_total": (amount_subtotal if amount_total is None else amount_total)
+            if is_payment
+            else None,
             "currency": "usd",
-            "payment_intent": {"id": "pi_test_checkout", **intent} if mode == "payment" else None,
-            "setup_intent": {"id": "seti_test_checkout", **intent} if mode == "setup" else None,
+            "payment_intent": {"id": "pi_test_checkout", **intent} if is_payment else None,
+            "setup_intent": {"id": "seti_test_checkout", **intent} if not is_payment else None,
         }
 
     def decline_saved_card(self, code: str = "card_declined") -> None:
@@ -266,6 +286,24 @@ def stripe_stub(monkeypatch):
     )
     monkeypatch.setattr(stripe.PaymentMethod, "detach", staticmethod(stub._payment_method_detach))
     return stub
+
+
+@pytest.fixture
+def mail(monkeypatch) -> dict[str, list[dict]]:
+    """Emails sent from payment code, by kind."""
+    import app.stripe_payments as sp
+
+    sent: dict[str, list[dict]] = {
+        "address": [],
+        "receipt": [],
+        "payment_needed": [],
+        "add_card_again": [],
+    }
+    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: sent["address"].append(kw))
+    monkeypatch.setattr(sp, "send_orderer_receipt", lambda **kw: sent["receipt"].append(kw))
+    monkeypatch.setattr(sp, "send_seller_payment_needed", lambda **kw: sent["payment_needed"].append(kw))
+    monkeypatch.setattr(sp, "send_seller_add_card_again", lambda **kw: sent["add_card_again"].append(kw))
+    return sent
 
 
 @pytest.fixture

@@ -4,18 +4,20 @@ from __future__ import annotations
 
 import logging
 import time
+from collections import Counter
 from datetime import UTC, datetime
 from hashlib import sha256
 from urllib.parse import urlparse
 
 import stripe
 from fastapi import HTTPException
-from sqlalchemy import case, or_, select, update
+from sqlalchemy import case, select, update
 from sqlalchemy.orm import Session
 
 from .config import GIFT_CATALOG, settings, stripe_price_for_gift
 from .models import GiftOrderModel, ProspectModel, UserModel
 from .order_email import (
+    send_ops_paid_after_cancel,
     send_orderer_receipt,
     send_recipient_address_request,
     send_seller_add_card_again,
@@ -151,7 +153,8 @@ def mark_order_paid(
     """Record a payment for the order. True when this call newly queued it.
 
     The claim is one conditional UPDATE, so two calls fulfilling the same
-    payment at once send the receipt and ops email only once.
+    payment at once send the receipt and ops email only once. A canceled order
+    stays canceled: no receipt or fulfillment, and ops is asked to refund.
     """
     already_queued = order.status in _FULFILLMENT_STATUSES
     claimed = db.execute(
@@ -175,6 +178,14 @@ def mark_order_paid(
 
     prospect = db.get(ProspectModel, order.prospect_id)
     owner = db.get(UserModel, order.owner_user_id)
+    if order.status == "canceled":
+        logger.error("Order %s was paid after it was canceled; it needs a refund", order.id)
+        send_ops_paid_after_cancel(
+            order_id=order.id,
+            placed_by_email=owner.email if owner else "",
+            payment_intent_id=order.stripe_payment_intent_id,
+        )
+        return False
     if owner:
         send_orderer_receipt(
             order_id=order.id,
@@ -250,56 +261,42 @@ def send_address_request_for_order(order: GiftOrderModel, db: Session) -> GiftOr
     return order
 
 
-def close_checkout_before_cancel(order: GiftOrderModel, db: Session) -> None:
-    """Make sure an unpaid order can't still be paid for once it is canceled.
+def _close_checkout(order: GiftOrderModel, db: Session) -> bool:
+    """Close the order's Checkout so it can't be paid there any more.
 
-    Call before canceling. If the seller already paid, the charge is recorded as
-    paid and stops the cancel, because we never refund automatically. A payment
-    that is still processing stops it too. Raises HTTPException if Stripe can't
-    confirm the checkout is closed.
+    Returns True when that Checkout already paid for this order (it is fulfilled
+    here). Otherwise the order leaves the session, and other orders on an expired
+    batch Checkout get a new one. Raises HTTPException while a payment is still
+    processing or when Stripe can't confirm the Checkout is closed.
     """
     session_id = order.stripe_checkout_session_id
-    if order.payment_status != "pending" or order.status == "canceled" or not session_id:
-        return
-    if not _has_shipping_address(order):
-        # An order waiting on its address is never a Checkout line item.
-        return
+    if not session_id:
+        return False
     try:
         ensure_stripe_configured()
         try:
             stripe.checkout.Session.expire(session_id)
         except stripe.error.InvalidRequestError as exc:
             # Stripe only expires open sessions, so this one is finished, expired or gone.
-            if exc.code == "resource_missing":
-                return
-            session = stripe.checkout.Session.retrieve(session_id)
+            missing = exc.code == "resource_missing"
+            session = None if missing else stripe.checkout.Session.retrieve(session_id)
         else:
             _replace_shared_checkout(session_id, order, db)
-            return
-
+            session = None
         status = _field(session, "status")
-        if status == "expired":
-            return
-        if status != "complete":
-            raise HTTPException(
-                status_code=502,
-                detail="Unable to close the Stripe checkout for this order. Try again shortly.",
-            )
-        payment_status = _field(session, "payment_status")
-        if payment_status == "paid":
-            db.refresh(order)
-            sync_order_payment_from_stripe(order, db)
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    "This order was already paid for, so it was not canceled. "
-                    "No refund was made."
-                ),
-            )
-        if payment_status == "unpaid":
+        if status == "complete" and _field(session, "payment_status") != "unpaid":
+            fulfill_checkout(session_id, db)
+            line_items = _order_ids_from_metadata(_field(session, "metadata"), _LINE_ITEM_ORDER_IDS)
+            return order.id in line_items
+        if status == "complete":
             raise HTTPException(
                 status_code=502,
                 detail="The payment for this order is still processing. Try again shortly.",
+            )
+        if session is not None and status != "expired":
+            raise HTTPException(
+                status_code=502,
+                detail="Unable to close the Stripe checkout for this order. Try again shortly.",
             )
     except stripe.error.StripeError as exc:
         logger.exception(
@@ -309,6 +306,28 @@ def close_checkout_before_cancel(order: GiftOrderModel, db: Session) -> None:
             status_code=502,
             detail="Unable to close the Stripe checkout for this order.",
         ) from exc
+    _unlink_from_checkout([order], session_id, db)
+    return False
+
+
+def close_checkout_before_cancel(order: GiftOrderModel, db: Session) -> None:
+    """Make sure an unpaid order can't still be paid for once it is canceled.
+
+    Call before canceling. If the seller already paid, the charge is recorded as
+    paid and stops the cancel, because we never refund automatically. A payment
+    that is still processing, or a saved-card charge awaiting Stripe, stops it too.
+    """
+    if order.payment_status != "pending" or order.status == "canceled":
+        return
+    _refuse_while_charging([order])
+    if _close_checkout(order, db):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "This order was already paid for, so it was not canceled. "
+                "No refund was made."
+            ),
+        )
 
 
 def _replace_shared_checkout(session_id: str, canceled: GiftOrderModel, db: Session) -> None:
@@ -366,55 +385,6 @@ def _expected_amount_for_orders(orders: list[GiftOrderModel]) -> tuple[int, str]
     return total, currency
 
 
-def assert_checkout_amount_matches_catalog(session: object, orders: list[GiftOrderModel]) -> None:
-    """Reject fulfillment when the charged amount exceeds catalog prices.
-
-    Promotion codes may reduce ``amount_total`` below the catalog sum; amounts
-    above the catalog sum are treated as tampering and block fulfillment.
-    """
-    if not orders:
-        return
-    amount_total = _field(session, "amount_total")
-    session_currency = _field(session, "currency")
-    if amount_total is None:
-        logger.warning(
-            "Checkout session missing amount_total; refusing to fulfill session_id=%s",
-            _field(session, "id"),
-        )
-        raise HTTPException(
-            status_code=400,
-            detail="Checkout session is missing amount_total; cannot verify payment.",
-        )
-
-    expected_total, expected_currency = _expected_amount_for_orders(orders)
-    if session_currency and str(session_currency).lower() != expected_currency:
-        logger.warning(
-            "Checkout currency mismatch session=%s expected=%s got=%s",
-            _field(session, "id"),
-            expected_currency,
-            session_currency,
-        )
-        raise HTTPException(status_code=400, detail="Checkout currency does not match catalog.")
-
-    try:
-        charged = int(amount_total)  # type: ignore[arg-type]
-    except (TypeError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail="Invalid checkout amount_total.") from exc
-
-    if charged < 0 or charged > expected_total:
-        logger.warning(
-            "Checkout amount mismatch session=%s charged=%s expected_max=%s orders=%s",
-            _field(session, "id"),
-            charged,
-            expected_total,
-            [o.id for o in orders],
-        )
-        raise HTTPException(
-            status_code=400,
-            detail="Checkout amount does not match gift catalog prices.",
-        )
-
-
 def _orders_sharing_checkout_session(
     session_id: str | None, db: Session
 ) -> list[GiftOrderModel]:
@@ -431,36 +401,113 @@ def _has_shipping_address(order: GiftOrderModel) -> bool:
     return bool((order.shipping_address or "").strip())
 
 
+def _session_line_items(session: object) -> list[object]:
+    line_items = _field(session, "line_items")
+    if _field(line_items, "has_more"):
+        # Stripe: Fulfill orders > Create a fulfillment function (many line items:
+        # API reference > Retrieve a Checkout Session's line items, with auto-pagination)
+        return list(
+            stripe.checkout.Session.list_line_items(_field(session, "id"), limit=100)
+            .auto_paging_iter()
+        )
+    return list(_field(line_items, "data") or [])
+
+
+def _line_items_match_orders(session: object, orders: list[GiftOrderModel]) -> bool:
+    """True when the session charged exactly these orders' prices, before discounts."""
+    session_id = _field(session, "id")
+    charged = Counter(
+        (_field(_field(item, "price"), "id"), _field(item, "quantity"))
+        for item in _session_line_items(session)
+    )
+    if charged != Counter((order.stripe_price_id, 1) for order in orders):
+        logger.error("Checkout line items don't match orders session_id=%s", session_id)
+        return False
+    try:
+        amount, currency = _expected_amount_for_orders(orders)
+    except HTTPException:
+        logger.exception("Couldn't verify catalog prices for session_id=%s", session_id)
+        return False
+    # amount_subtotal is before discounts, so promotion codes still fulfill.
+    if _field(session, "amount_subtotal") != amount or _field(session, "currency") != currency:
+        logger.error("Checkout amount doesn't match catalog prices session_id=%s", session_id)
+        return False
+    return True
+
+
+def _unlink_from_checkout(orders: list[GiftOrderModel], session_id: str, db: Session) -> int:
+    """Detach unpaid orders from a finished session. Returns how many were still linked."""
+    if not orders:
+        return 0
+    unlinked = db.execute(
+        update(GiftOrderModel)
+        .where(
+            GiftOrderModel.id.in_([o.id for o in orders]),
+            GiftOrderModel.stripe_checkout_session_id == session_id,
+            GiftOrderModel.payment_status == "pending",
+        )
+        .values(stripe_checkout_session_id=None)
+    ).rowcount
+    db.commit()
+    for order in orders:
+        db.refresh(order)
+    return unlinked
+
+
 def fulfill_checkout(session_id: str, db: Session) -> None:
     """Fulfill a completed Checkout Session. Safe to call repeatedly or concurrently.
 
-    The webhook and the order page both call this. Address-known orders were the
-    session's line items and are marked paid; orders waiting on an address get
-    their address request. The card Checkout saved becomes the seller's card on file.
-    Paid orders, sent address requests and the saved card record fulfillment.
+    The webhook, the Checkout landing page and the order page call this. The
+    orders the session was created for come from its metadata: its line items are
+    marked paid once they match the session exactly, and orders waiting on an
+    address get their address request and leave the session. The card Checkout
+    saved becomes the seller's card on file.
     """
+    _fulfill_session(_retrieve_checkout_for_fulfillment(session_id), db)
+
+
+def fulfill_returning_checkout(session_id: str, user: UserModel, db: Session) -> bool:
+    """Fulfill the seller's Checkout from the page Checkout returned them to.
+
+    True when the Checkout was a payment for orders, False when it only saved the
+    card. The webhook still fulfills it if the seller never gets back to the page.
+    """
+    # Stripe: Fulfill orders > Trigger fulfillment on your landing page
+    try:
+        session = _retrieve_checkout_for_fulfillment(session_id)
+    except stripe.error.InvalidRequestError as exc:
+        raise HTTPException(status_code=404, detail="Checkout not found.") from exc
+    except stripe.error.StripeError as exc:
+        logger.exception("Couldn't retrieve Checkout session_id=%s", session_id)
+        raise HTTPException(
+            status_code=502, detail="Unable to confirm your checkout. Try again shortly."
+        ) from exc
+    if not user.stripe_customer_id or _field(session, "customer") != user.stripe_customer_id:
+        raise HTTPException(status_code=404, detail="Checkout not found.")
+    _fulfill_session(session, db)
+    return _field(session, "mode") == "payment"
+
+
+def _retrieve_checkout_for_fulfillment(session_id: str) -> object:
     ensure_stripe_configured()
-    # Stripe: Fulfill orders > Create a fulfillment function
-    # (expanding the intents: Set up future payments > Retrieve the SetupIntent)
-    session = stripe.checkout.Session.retrieve(
+    # Stripe: Fulfill orders > Create a fulfillment function (line_items expanded,
+    # and the intents too: Set up future payments > Retrieve the SetupIntent)
+    return stripe.checkout.Session.retrieve(
         session_id,
-        expand=["setup_intent.payment_method", "payment_intent.payment_method"],
+        expand=["line_items", "setup_intent.payment_method", "payment_intent.payment_method"],
     )
+
+
+def _fulfill_session(session: object, db: Session) -> None:
     # An open setup-mode session already reports no_payment_required, so check status too.
     if _field(session, "status") != "complete" or _field(session, "payment_status") == "unpaid":
         return
+    session_id = str(_field(session, "id"))
 
-    orders = _orders_sharing_checkout_session(session_id, db)
-    paid = (
-        [order for order in orders if _has_shipping_address(order)]
-        if _field(session, "mode") == "payment"
-        else []
-    )
-    waiting = [order for order in orders if not _has_shipping_address(order)]
-    try:
-        assert_checkout_amount_matches_catalog(session, paid)
-    except HTTPException:
-        logger.exception("Refusing to fulfill checkout session_id=%s: amount mismatch", session_id)
+    metadata = _field(session, "metadata")
+    paid = _orders_from_metadata(metadata, _LINE_ITEM_ORDER_IDS, db)
+    waiting = _orders_from_metadata(metadata, _WAITING_ORDER_IDS, db)
+    if paid and not _line_items_match_orders(session, paid):
         return
 
     payment_intent = _field(session, "payment_intent")
@@ -473,6 +520,31 @@ def fulfill_checkout(session_id: str, db: Session) -> None:
         _mark_orders_paid(paid, db)
     for order in waiting:
         send_address_request_for_order(order, db)
+    # The card is saved, so these orders no longer depend on the session.
+    _unlink_from_checkout(waiting, session_id, db)
+
+
+def checkout_payment_failed(session_id: str, db: Session) -> None:
+    """A delayed payment method failed after Checkout: tell the seller once.
+
+    The orders leave the dead session, so Complete checkout starts a new one.
+    """
+    ensure_stripe_configured()
+    # Stripe: Fulfill orders > Create a payment event handler (async_payment_failed)
+    session = stripe.checkout.Session.retrieve(session_id)
+    if _field(session, "payment_status") != "unpaid":
+        return
+    metadata = _field(session, "metadata")
+    orders = [
+        *_orders_from_metadata(metadata, _LINE_ITEM_ORDER_IDS, db),
+        *_orders_from_metadata(metadata, _WAITING_ORDER_IDS, db),
+    ]
+    if orders and _unlink_from_checkout(orders, session_id, db):
+        _tell_seller_payment_needed(
+            [o for o in orders if o.payment_status == "pending" and o.status != "canceled"],
+            "Your payment didn't go through.",
+            db,
+        )
 
 
 def _save_payment_method(payment_method: object, customer_id: object, db: Session) -> None:
@@ -631,24 +703,21 @@ SAVED_CARD_TERMS_MESSAGE = (
 )
 
 
+# Metadata fields listing order ids. Values max out at 500 characters, so a long
+# list continues in <field>_2, <field>_3 and so on.
+_LINE_ITEM_ORDER_IDS = "line_item_order_ids"  # Checkout: the orders it charges
+_WAITING_ORDER_IDS = "waiting_order_ids"  # Checkout: orders waiting on an address
+_CHARGED_ORDER_IDS = "gift_order_ids"  # saved-card PaymentIntent: the orders it charges
 # Marks the PaymentIntents charge_saved_card creates, so their webhooks can be told
 # apart from the PaymentIntents Checkout creates.
 _SAVED_CARD_CHARGE = "saved_card"
 
 
-def _order_ids_key(index: int) -> str:
-    return "gift_order_ids" if index == 1 else f"gift_order_ids_{index}"
+def _order_ids_key(field: str, index: int) -> str:
+    return field if index == 1 else f"{field}_{index}"
 
 
-def _payment_metadata(
-    orders: list[GiftOrderModel], user: UserModel, **extra: str
-) -> dict[str, str]:
-    """Metadata naming the seller and every order a Checkout or charge covers.
-
-    Stripe metadata values max out at 500 characters, so a long id list continues
-    in gift_order_ids_2, gift_order_ids_3 and so on.
-    """
-    metadata = {"user_id": str(user.id), **extra}
+def _order_ids_metadata(field: str, orders: list[GiftOrderModel]) -> dict[str, str]:
     chunks: list[str] = []
     for order in orders:
         order_id = str(order.id)
@@ -656,18 +725,53 @@ def _payment_metadata(
             chunks[-1] += f",{order_id}"
         else:
             chunks.append(order_id)
-    for index, chunk in enumerate(chunks, start=1):
-        metadata[_order_ids_key(index)] = chunk
-    return metadata
+    return {_order_ids_key(field, index): chunk for index, chunk in enumerate(chunks, start=1)}
 
 
-def _order_ids_from_metadata(metadata: object) -> list[int]:
+def _order_ids_from_metadata(metadata: object, field: str) -> list[int]:
     order_ids: list[int] = []
     index = 1
-    while chunk := _field(metadata, _order_ids_key(index)):
+    while chunk := _field(metadata, _order_ids_key(field, index)):
         order_ids.extend(int(order_id) for order_id in str(chunk).split(","))
         index += 1
     return order_ids
+
+
+def _orders_from_metadata(metadata: object, field: str, db: Session) -> list[GiftOrderModel]:
+    """The seller's orders a Checkout Session or PaymentIntent lists in ``field``."""
+    order_ids = _order_ids_from_metadata(metadata, field)
+    if not order_ids:
+        return []
+    return list(
+        db.scalars(
+            select(GiftOrderModel)
+            .where(
+                GiftOrderModel.id.in_(order_ids),
+                GiftOrderModel.owner_user_id == int(str(_field(metadata, "user_id"))),
+            )
+            .order_by(GiftOrderModel.id)
+        )
+    )
+
+
+_CHARGE_IN_FLIGHT = "We're confirming a payment for this order. Try again in a few minutes."
+
+
+def _check_payable(orders: list[GiftOrderModel], user: UserModel) -> None:
+    for order in orders:
+        if order.owner_user_id != user.id:
+            raise HTTPException(status_code=404, detail="Order not found.")
+        if order.payment_status == "paid":
+            raise HTTPException(status_code=400, detail="This order is already paid.")
+        if order.status not in _CHECKOUT_STATUSES:
+            raise HTTPException(status_code=400, detail="This order cannot be paid.")
+    _refuse_while_charging(orders)
+
+
+def _refuse_while_charging(orders: list[GiftOrderModel]) -> None:
+    """A saved-card charge awaiting Stripe's outcome blocks paying again or canceling."""
+    if any(order.saved_card_charge_started_at for order in orders):
+        raise HTTPException(status_code=409, detail=_CHARGE_IN_FLIGHT)
 
 
 def create_checkout_session(
@@ -682,15 +786,10 @@ def create_checkout_session(
 
     Address-known orders are the line items, in payment mode. With none (every
     order waits on an address, or there are no orders), setup mode only saves the
-    card. Every order shares the session, so fulfillment emails waiting recipients.
+    card. The metadata records which orders are line items and which wait, so
+    fulfillment pays exactly the line items and emails the waiting recipients.
     """
-    for order in orders:
-        if order.owner_user_id != user.id:
-            raise HTTPException(status_code=404, detail="Order not found.")
-        if order.payment_status == "paid":
-            raise HTTPException(status_code=400, detail="This order is already paid.")
-        if order.status not in _CHECKOUT_STATUSES:
-            raise HTTPException(status_code=400, detail="This order cannot be paid.")
+    _check_payable(orders, user)
 
     ensure_stripe_configured()
 
@@ -702,33 +801,44 @@ def create_checkout_session(
             return reusable_url
 
     paid = [o for o in orders if _has_shipping_address(o)]
+    waiting = [o for o in orders if not _has_shipping_address(o)]
+    for order in paid:
+        order.stripe_price_id = resolve_stripe_price_id(order.gift_id)
     success_url, cancel_url = _checkout_return_urls(origin, return_path)
     terms_url = _web_url("/terms#saved-card")
-    session_params: dict = {
-        "customer": _ensure_stripe_customer(user, db),
-        "success_url": success_url,
-        "cancel_url": cancel_url,
-        "metadata": _payment_metadata(orders, user),
-        # Stripe: Extend checkout with custom components > Customize text and policies
-        # (adds a link to our terms; Stripe's payment method reuse agreement still shows)
-        "custom_text": {
-            "submit": {"message": SAVED_CARD_TERMS_MESSAGE.format(terms_url=terms_url)}
-        },
-    }
-    if paid:
-        for order in paid:
-            order.stripe_price_id = resolve_stripe_price_id(order.gift_id)
-        # Stripe: Save payment details during payment > Save payment methods to charge them off-session
-        session = stripe.checkout.Session.create(
-            mode="payment",
-            line_items=[{"price": order.stripe_price_id, "quantity": 1} for order in paid],
-            payment_intent_data={"setup_future_usage": "off_session"},
-            allow_promotion_codes=True,
-            **session_params,
-        )
-    else:
-        # Stripe: Set up future payments > Create a Checkout Session
-        session = stripe.checkout.Session.create(mode="setup", currency="usd", **session_params)
+    try:
+        session_params: dict = {
+            "customer": _ensure_stripe_customer(user, db),
+            "success_url": success_url,
+            "cancel_url": cancel_url,
+            "metadata": {
+                "user_id": str(user.id),
+                **_order_ids_metadata(_LINE_ITEM_ORDER_IDS, paid),
+                **_order_ids_metadata(_WAITING_ORDER_IDS, waiting),
+            },
+            # Stripe: Extend checkout with custom components > Customize text and policies
+            # (adds a link to our terms; Stripe's payment method reuse agreement still shows)
+            "custom_text": {
+                "submit": {"message": SAVED_CARD_TERMS_MESSAGE.format(terms_url=terms_url)}
+            },
+        }
+        if paid:
+            # Stripe: Save payment details during payment > Save payment methods to charge them off-session
+            session = stripe.checkout.Session.create(
+                mode="payment",
+                line_items=[{"price": order.stripe_price_id, "quantity": 1} for order in paid],
+                payment_intent_data={"setup_future_usage": "off_session"},
+                allow_promotion_codes=True,
+                **session_params,
+            )
+        else:
+            # Stripe: Set up future payments > Create a Checkout Session
+            session = stripe.checkout.Session.create(mode="setup", currency="usd", **session_params)
+    except stripe.error.StripeError as exc:
+        logger.exception("Couldn't create a Checkout Session for orders=%s", [o.id for o in orders])
+        raise HTTPException(
+            status_code=502, detail="Unable to start Stripe Checkout. Try again shortly."
+        ) from exc
 
     for order in orders:
         order.stripe_checkout_session_id = session["id"]
@@ -737,13 +847,17 @@ def create_checkout_session(
 
 
 _CARD_DECLINED = "Your card on file was declined."
+# Who hears about a failed saved-card charge: at placement the seller is on the
+# page and goes to Checkout; after an address arrives they get an email.
+_PLACEMENT = "placement"
+_ADDRESS = "address"
 
 
 class SavedCardChargeFailed(Exception):
-    """The card on file couldn't pay. ``message`` is safe to show the seller.
+    """The card on file couldn't pay, and nothing was charged.
 
-    ``first_report`` is False when the payment_intent.payment_failed webhook
-    already reported this decline, so the seller isn't told twice.
+    ``message`` is safe to show the seller. ``first_report`` is False when the
+    payment_intent.payment_failed webhook settled this decline first.
     """
 
     def __init__(self, message: str, *, first_report: bool = True) -> None:
@@ -752,58 +866,65 @@ class SavedCardChargeFailed(Exception):
         self.first_report = first_report
 
 
-def _charge_idempotency_key(orders: list[GiftOrderModel], payment_method_id: str) -> str:
+def _charge_idempotency_key(
+    orders: list[GiftOrderModel], payment_method_id: str, amount: int, currency: str, context: str
+) -> str:
     # Stripe: API reference > Idempotent requests. One key names one request: these
-    # orders charged to this card. Reusing a key with other parameters errors, so a
-    # new card gets a new key.
+    # orders, this card, this amount, from this step. Reusing a key with other
+    # parameters errors, so anything that changes the request changes the key.
     order_ids = ",".join(str(order_id) for order_id in sorted(o.id for o in orders))
-    request = f"{order_ids}:{payment_method_id}"
+    request = f"{order_ids}:{payment_method_id}:{amount}:{currency}:{context}"
     return f"saved-card-charge-{sha256(request.encode()).hexdigest()}"
 
 
-def _record_saved_card_payment(
-    orders: list[GiftOrderModel], payment_intent_id: str, db: Session
-) -> None:
-    """Mark the orders a succeeded saved-card PaymentIntent paid for as paid.
+def _start_charge(orders: list[GiftOrderModel], key: str, db: Session) -> None:
+    for order in orders:
+        order.saved_card_charge_started_at = datetime.now(UTC)
+        order.saved_card_charge_key = key
+        order.saved_card_declined_at = None
+    db.commit()
 
-    The charge and its payment_intent.succeeded webhook both call this;
-    mark_order_paid's claim makes the second call a no-op.
+
+def _settle_charge(
+    orders: list[GiftOrderModel], key: str, db: Session, *, declined: bool = False
+) -> bool:
+    """Clear the charge's in-flight mark, noting a decline. True only for the first caller.
+
+    The synchronous charge and its payment_intent webhook both call this, so
+    whichever settles the charge second changes nothing.
     """
+    settled = db.execute(
+        update(GiftOrderModel)
+        .where(
+            GiftOrderModel.id.in_([o.id for o in orders]),
+            GiftOrderModel.saved_card_charge_key == key,
+        )
+        .values(
+            saved_card_charge_started_at=None,
+            saved_card_charge_key=None,
+            saved_card_declined_at=datetime.now(UTC) if declined else None,
+        )
+    ).rowcount
+    db.commit()
+    for order in orders:
+        db.refresh(order)
+    return bool(settled)
+
+
+def _record_saved_card_payment(
+    orders: list[GiftOrderModel], payment_intent_id: str, key: str, db: Session
+) -> None:
+    """Settle a succeeded saved-card charge and mark its orders paid (once)."""
+    _settle_charge(orders, key, db)
     for order in orders:
         order.stripe_payment_intent_id = payment_intent_id
     db.commit()
     _mark_orders_paid(orders, db)
 
 
-def _record_declined_charge(
-    orders: list[GiftOrderModel], payment_intent_id: str | None, db: Session
-) -> bool:
-    """Record a declined saved-card PaymentIntent on its unpaid orders.
-
-    The charge and its payment_intent.payment_failed webhook both call this. True
-    only for the first of them, so the seller hears about the decline once.
-    """
-    if payment_intent_id is None:
-        return True
-    claimed = db.execute(
-        update(GiftOrderModel)
-        .where(
-            GiftOrderModel.id.in_([o.id for o in orders]),
-            GiftOrderModel.payment_status == "pending",
-            or_(
-                GiftOrderModel.stripe_payment_intent_id.is_(None),
-                GiftOrderModel.stripe_payment_intent_id != payment_intent_id,
-            ),
-        )
-        .values(stripe_payment_intent_id=payment_intent_id)
-    ).rowcount
-    db.commit()
-    for order in orders:
-        db.refresh(order)
-    return bool(claimed)
-
-
 def _tell_seller_payment_needed(orders: list[GiftOrderModel], reason: str, db: Session) -> None:
+    if not orders:
+        return
     owner = db.get(UserModel, orders[0].owner_user_id)
     if owner is None:
         return
@@ -816,20 +937,46 @@ def _tell_seller_payment_needed(orders: list[GiftOrderModel], reason: str, db: S
     )
 
 
-def charge_saved_card(orders: list[GiftOrderModel], user: UserModel, db: Session) -> None:
+def _charge_not_attempted(exc: stripe.error.StripeError) -> HTTPException:
+    """Stripe didn't run the charge, so placing the order fails cleanly."""
+    if isinstance(exc, stripe.error.RateLimitError):
+        return HTTPException(
+            status_code=503,
+            detail="Payments are busy right now. Nothing was charged. Try again in a minute.",
+        )
+    return HTTPException(
+        status_code=502,
+        detail="We couldn't reach our payment processor. Nothing was charged. Try again shortly.",
+    )
+
+
+def charge_saved_card(
+    orders: list[GiftOrderModel], user: UserModel, db: Session, *, context: str
+) -> None:
     """Charge the seller's card on file once for ``orders``; success marks them paid.
 
-    Raises SavedCardChargeFailed when there is no card or it can't be charged. A
-    failed charge is never retried automatically; the seller pays in Checkout. When
-    Stripe's answer is lost, or the payment is still processing, the orders stay
-    pending and settle_saved_card_charge settles them from the webhook.
+    Raises SavedCardChargeFailed when there is no card or it can't be charged,
+    and HTTPException when Stripe didn't run the charge. A failed charge is never
+    retried automatically. When Stripe's answer is lost, or the payment is still
+    processing, the orders keep their in-flight mark and settle_saved_card_charge
+    settles them from the webhook.
     """
+    if not user.stripe_default_payment_method_id:
+        raise SavedCardChargeFailed("There is no card on file.")
     amount, currency = _expected_amount_for_orders(orders)
-    customer_id = _ensure_stripe_customer(user, db)
+    try:
+        customer_id = _ensure_stripe_customer(user, db)
+    except stripe.error.StripeError as exc:
+        logger.exception("Couldn't look up the Stripe customer for user_id=%s", user.id)
+        raise _charge_not_attempted(exc) from exc
+    # A replaced Stripe customer drops the card, which belonged to the old one.
     payment_method_id = user.stripe_default_payment_method_id
     if not payment_method_id:
         raise SavedCardChargeFailed("There is no card on file.")
+
+    key = _charge_idempotency_key(orders, payment_method_id, amount, currency, context)
     order_ids = [o.id for o in orders]
+    _start_charge(orders, key, db)
     try:
         # Stripe: Set up future payments > Charge the payment method later
         intent = stripe.PaymentIntent.create(
@@ -839,29 +986,44 @@ def charge_saved_card(orders: list[GiftOrderModel], user: UserModel, db: Session
             payment_method=payment_method_id,
             off_session=True,
             confirm=True,
-            metadata=_payment_metadata(orders, user, payment=_SAVED_CARD_CHARGE),
-            idempotency_key=_charge_idempotency_key(orders, payment_method_id),
+            metadata={
+                "user_id": str(user.id),
+                "payment": _SAVED_CARD_CHARGE,
+                "charge_context": context,
+                "saved_card_charge_key": key,
+                **_order_ids_metadata(_CHARGED_ORDER_IDS, orders),
+            },
+            idempotency_key=key,
         )
     except stripe.error.CardError as exc:
         # A failed attempt returns 402 and leaves the PaymentIntent requires_payment_method.
         logger.warning("Card on file declined orders=%s code=%s", order_ids, exc.code)
-        payment_intent_id = _field(_field(exc.error, "payment_intent"), "id")
-        first_report = _record_declined_charge(orders, payment_intent_id, db)
+        first_report = _settle_charge(orders, key, db, declined=True)
         raise SavedCardChargeFailed(_CARD_DECLINED, first_report=first_report) from exc
     except stripe.error.InvalidRequestError as exc:
         # For example, the card was detached in the Stripe Dashboard.
         logger.warning("Card on file can't be charged orders=%s code=%s", order_ids, exc.code)
-        raise SavedCardChargeFailed("Your card on file can't be charged.") from exc
+        first_report = _settle_charge(orders, key, db, declined=True)
+        raise SavedCardChargeFailed(
+            "Your card on file can't be charged.", first_report=first_report
+        ) from exc
     except (stripe.error.APIConnectionError, stripe.error.APIError):
         # Stripe: Error handling. The charge may or may not have happened, and the SDK
-        # already retried with the same idempotency key. The orders stay pending until
+        # already retried with the same idempotency key. The orders stay marked until
         # payment_intent.succeeded or payment_intent.payment_failed arrives
         # (Payment status updates > Monitor a PaymentIntent with webhooks).
         logger.exception("Card on file charge outcome unknown orders=%s", order_ids)
         return
+    except stripe.error.StripeError as exc:
+        # Stripe: Error handling. Rate limit, authentication, permission and
+        # idempotency errors mean Stripe didn't run the charge.
+        logger.exception("Stripe didn't run the card on file charge orders=%s", order_ids)
+        _settle_charge(orders, key, db)
+        raise _charge_not_attempted(exc) from exc
     if _field(intent, "status") == "succeeded":
-        _record_saved_card_payment(orders, intent["id"], db)
+        _record_saved_card_payment(orders, intent["id"], key, db)
     else:
+        # Payment status updates: a processing payment settles by webhook.
         logger.info("Card on file charge pending orders=%s status=%s", order_ids, intent["status"])
 
 
@@ -875,23 +1037,16 @@ def settle_saved_card_charge(event_type: str, payment_intent: object, db: Sessio
     metadata = _field(payment_intent, "metadata")
     if _field(metadata, "payment") != _SAVED_CARD_CHARGE:
         return
-    orders = list(
-        db.scalars(
-            select(GiftOrderModel)
-            .where(
-                GiftOrderModel.id.in_(_order_ids_from_metadata(metadata)),
-                GiftOrderModel.owner_user_id == int(str(_field(metadata, "user_id"))),
-            )
-            .order_by(GiftOrderModel.id)
-        )
-    )
+    orders = _orders_from_metadata(metadata, _CHARGED_ORDER_IDS, db)
     if not orders:
         return
-    payment_intent_id = str(_field(payment_intent, "id"))
+    key = str(_field(metadata, "saved_card_charge_key"))
     if event_type == "payment_intent.succeeded":
-        _record_saved_card_payment(orders, payment_intent_id, db)
-    elif _record_declined_charge(orders, payment_intent_id, db):
-        _tell_seller_payment_needed(orders, _CARD_DECLINED, db)
+        _record_saved_card_payment(orders, str(_field(payment_intent, "id")), key, db)
+    elif _settle_charge(orders, key, db, declined=True):
+        # At placement the seller is on the page, which opens Checkout for them.
+        if _field(metadata, "charge_context") == _ADDRESS:
+            _tell_seller_payment_needed(orders, _CARD_DECLINED, db)
 
 
 def place_orders(
@@ -903,26 +1058,72 @@ def place_orders(
 ) -> str | None:
     """Pay for newly placed orders. Every way of placing an order comes through here.
 
-    With a card on file, address-known orders are charged now and recipients
-    waiting on an address are emailed now; their orders are charged when the
-    address arrives. Without one, a single Checkout covers every order. Returns
-    the Checkout URL, or None when nothing more is needed from the seller.
+    With a card on file, address-known orders are charged now (a decline opens
+    Checkout for them), then recipients waiting on an address are emailed; their
+    orders are charged when the address arrives. Without a card, one Checkout
+    covers every order. Returns the Checkout URL, or None when nothing more is
+    needed from the seller. Raises HTTPException, having emailed no one, when the
+    payment can't start.
     """
     if not user.stripe_default_payment_method_id:
         return create_checkout_session(orders, user, db, origin=origin)
 
+    to_charge = [o for o in orders if _has_shipping_address(o)]
+    checkout_url = None
+    if to_charge:
+        try:
+            charge_saved_card(to_charge, user, db, context=_PLACEMENT)
+        except SavedCardChargeFailed:
+            # The seller is here, so Checkout takes another card and saves it.
+            checkout_url = create_checkout_session(to_charge, user, db, origin=origin)
     for order in orders:
         if not _has_shipping_address(order):
             send_address_request_for_order(order, db)
-    to_charge = [o for o in orders if _has_shipping_address(o)]
-    if not to_charge:
-        return None
-    try:
-        charge_saved_card(to_charge, user, db)
-    except SavedCardChargeFailed:
-        # The seller is here, so Checkout takes another card and saves it.
-        return create_checkout_session(to_charge, user, db, origin=origin)
-    return None
+    return checkout_url
+
+
+def complete_checkout(
+    order: GiftOrderModel, user: UserModel, db: Session, *, origin: str | None
+) -> str | None:
+    """The seller's Complete checkout on one unpaid order: it is placed again.
+
+    With a card on file the order's earlier Checkout is closed, then the card is
+    charged (or the recipient is asked for an address) as at placement. After a
+    decline, or with no card, Checkout takes a card. Returns the Checkout URL, or
+    None when nothing more is needed from the seller.
+    """
+    _check_payable([order], user)
+    if order.saved_card_declined_at or not user.stripe_default_payment_method_id:
+        return create_checkout_session([order], user, db, origin=origin)
+    if _close_checkout(order, db):
+        raise HTTPException(status_code=400, detail="This order is already paid.")
+    return place_orders([order], user, db, origin=origin)
+
+
+def order_payment_state(order: GiftOrderModel, owner: UserModel | None) -> str:
+    """Where paying for the order stands, for the seller. Clients only render this.
+
+    paid; confirming (a saved-card charge awaits Stripe); declined (the card on
+    file was declined, so the seller pays in Checkout); awaiting_address (the
+    recipient was asked for an address and the card on file is charged when it
+    arrives); needs_checkout (the seller hasn't paid yet); canceled.
+    """
+    if order.status == "canceled" or order.payment_status == "canceled":
+        return "canceled"
+    if order.payment_status == "paid":
+        return "paid"
+    if order.saved_card_charge_started_at:
+        return "confirming"
+    if order.saved_card_declined_at:
+        return "declined"
+    if (
+        order.status == "no_address"
+        and not order.stripe_checkout_session_id
+        and owner is not None
+        and owner.stripe_default_payment_method_id
+    ):
+        return "awaiting_address"
+    return "needs_checkout"
 
 
 def charge_after_address(order: GiftOrderModel, db: Session) -> None:
@@ -938,29 +1139,31 @@ def charge_after_address(order: GiftOrderModel, db: Session) -> None:
     if owner is None or order.payment_status != "pending":
         return
     try:
-        charge_saved_card([order], owner, db)
+        charge_saved_card([order], owner, db, context=_ADDRESS)
     except SavedCardChargeFailed as exc:
         if exc.first_report:
             _tell_seller_payment_needed([order], exc.message, db)
-    except (HTTPException, stripe.error.StripeError):
-        # Stripe isn't configured or rejected our own request (for example, our key).
-        # The recipient still sees success; the order stays pending for an admin.
-        logger.exception("Charging the card on file failed for order_id=%s", order.id)
+    except HTTPException:
+        # Nothing was charged. The recipient still sees success.
+        logger.exception("Couldn't charge the card on file for order_id=%s", order.id)
+        _tell_seller_payment_needed([order], "Our payment processor didn't respond.", db)
 
 
 def saved_card_summary(user: UserModel) -> dict[str, str | None] | None:
-    """Brand and last 4 digits of the card on file (not card data under PCI DSS)."""
+    """Brand and last 4 digits of the card on file, read from Stripe and never stored."""
     if not user.stripe_customer_id or not user.stripe_default_payment_method_id:
         return None
+    ensure_stripe_configured()
     try:
-        ensure_stripe_configured()
         # Stripe: API reference > Retrieve a Customer's PaymentMethod
         payment_method = stripe.Customer.retrieve_payment_method(
             user.stripe_customer_id, user.stripe_default_payment_method_id
         )
-    except (HTTPException, stripe.error.StripeError):
+    except stripe.error.StripeError as exc:
         logger.exception("Could not read the card on file for user_id=%s", user.id)
-        return None
+        raise HTTPException(
+            status_code=502, detail="Unable to load your card. Try again shortly."
+        ) from exc
     card = _field(payment_method, "card")
     if card is None:
         return {"brand": _field(payment_method, "type"), "last4": None}

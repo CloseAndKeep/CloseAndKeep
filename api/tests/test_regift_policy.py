@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
+from fastapi import HTTPException
+
 from conftest import create_order, create_prospect, mark_order_paid_db, save_card_db, signup
 from app.db import SessionLocal
 from app.integrations.crypto import encrypt_token
@@ -189,7 +191,7 @@ def test_retry_error_event_creates_order(auth_client, stripe_stub, monkeypatch):
 
     with patch(
         "app.integrations.reminders.place_orders",
-        side_effect=RuntimeError("stripe down"),
+        side_effect=HTTPException(status_code=502, detail="stripe down"),
     ):
         failed = _post_stage(auth_client, connection_id, "006RETRYERR", **SHIP_TO)
     assert failed.status_code == 200, failed.text
@@ -270,7 +272,7 @@ def test_retry_scoped_to_owner(auth_client, make_client, stripe_stub, monkeypatc
 
     with patch(
         "app.integrations.reminders.place_orders",
-        side_effect=RuntimeError("stripe down"),
+        side_effect=HTTPException(status_code=502, detail="stripe down"),
     ):
         failed = _post_stage(auth_client, connection_id, "006OWNERRETRY", **SHIP_TO)
     event_id = failed.json()["event_id"]
@@ -317,8 +319,48 @@ def test_auto_order_without_card_emails_checkout_link(auth_client, stripe_stub, 
 
     # No address yet: a setup Checkout saves the card that pays when the address arrives.
     assert resp.json()["checkout_url"] == stripe_stub.created_session["url"]
-    assert [kw["checkout_url"] for kw in checkout_emails] == [resp.json()["checkout_url"]]
+    assert [(kw["checkout_url"], kw["kind"]) for kw in checkout_emails] == [
+        (resp.json()["checkout_url"], "add_card")
+    ]
     assert stripe_stub.session_create_calls[0]["mode"] == "setup"
+
+
+def test_auto_order_without_card_with_address_emails_pay_link(
+    auth_client, stripe_stub, monkeypatch
+):
+    me = auth_client.get("/auth/me").json()
+    connection_id = _seed_crm(me["user_id"])
+    _enable_auto_order(me["user_id"])
+    checkout_emails: list[dict] = []
+    monkeypatch.setattr(
+        "app.integrations.reminders.send_auto_order_checkout",
+        lambda **kw: checkout_emails.append(kw),
+    )
+
+    _post_stage(auth_client, connection_id, "006NOCARDADDR", **SHIP_TO)
+
+    assert [kw["kind"] for kw in checkout_emails] == ["pay"]
+    assert stripe_stub.session_create_calls[0]["mode"] == "payment"
+
+
+def test_auto_order_declined_card_emails_payment_needed_link(
+    auth_client, stripe_stub, monkeypatch
+):
+    me = auth_client.get("/auth/me").json()
+    connection_id = _seed_crm(me["user_id"])
+    _enable_auto_order(me["user_id"])
+    save_card_db("seller@example.com")
+    stripe_stub.decline_saved_card()
+    checkout_emails: list[dict] = []
+    monkeypatch.setattr(
+        "app.integrations.reminders.send_auto_order_checkout",
+        lambda **kw: checkout_emails.append(kw),
+    )
+
+    resp = _post_stage(auth_client, connection_id, "006DECLINED", **SHIP_TO)
+
+    assert resp.json()["checkout_url"] == stripe_stub.created_session["url"]
+    assert [kw["kind"] for kw in checkout_emails] == ["declined"]
 
 
 def test_regift_counts_an_unpaid_order_whose_recipient_was_emailed(

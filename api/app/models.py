@@ -214,6 +214,16 @@ class GiftOrderModel(Base):
     stripe_checkout_session_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     stripe_payment_intent_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     stripe_price_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Set while a saved-card charge for this order awaits Stripe's outcome; cleared
+    # when it settles. The key is the charge's idempotency key.
+    saved_card_charge_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    saved_card_charge_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Set when the last saved-card charge was declined; the seller must pay another way.
+    saved_card_declined_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     address_request_token: Mapped[str | None] = mapped_column(
         String(64), nullable=True, unique=True, index=True
     )

@@ -89,12 +89,47 @@ def test_charge_made_just_before_cancel_is_recorded_not_refunded(
     assert _state(order["id"]) == ("queued", "paid")
 
 
-def test_free_checkout_can_be_canceled(admin_client, seller, stripe_stub):
+def test_free_checkout_is_fulfilled_not_canceled(admin_client, seller, stripe_stub):
+    """A 100% promotion code completes Checkout with nothing to pay: the order is fulfilled."""
     order = create_order(seller, create_prospect(seller)["id"])
-    _finish_checkout(stripe_stub, payment_status="no_payment_required")
+    _finish_checkout(stripe_stub, payment_status="no_payment_required", amount_total=0)
 
-    assert _cancel(admin_client, order["id"]).status_code == 200
-    assert _state(order["id"])[0] == "canceled"
+    assert _cancel(admin_client, order["id"]).status_code == 409
+    assert _state(order["id"]) == ("queued", "paid")
+
+
+def test_waiting_order_in_a_paid_checkout_can_be_canceled(admin_client, seller, stripe_stub):
+    """Checkout paid for the other order; the one waiting on an address was never charged."""
+    csv_text = (
+        "Name,Email,Cookies,Address\n"
+        "Ann,ann@example.com,4,123 Main St\n"
+        "Bob,bob@example.com,4,\n"
+    )
+    resp = seller.post(
+        "/gift-orders/import", files={"file": ("orders.csv", csv_text.encode(), "text/csv")}
+    )
+    ann, bob = resp.json()["created"]
+    _finish_checkout(stripe_stub, payment_status="paid")
+
+    assert _cancel(admin_client, bob["id"]).status_code == 200
+    assert _state(bob["id"])[0] == "canceled"
+    assert _state(ann["id"]) == ("queued", "paid")
+
+
+def test_saved_card_charge_awaiting_stripe_blocks_cancel(admin_client, seller, stripe_stub):
+    from conftest import save_card_db
+
+    save_card_db("owner@example.com")
+    stripe_stub.lose_charge_response()
+    order = create_order(seller, create_prospect(seller)["id"])
+
+    resp = _cancel(admin_client, order["id"])
+
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == (
+        "We're confirming a payment for this order. Try again in a few minutes."
+    )
+    assert _state(order["id"]) == ("pending_payment", "pending")
 
 
 # --- Stripe errors -------------------------------------------------------------
@@ -184,10 +219,11 @@ def test_canceling_one_batch_order_moves_the_others_to_a_new_checkout(
     new_session = _row(bob["id"]).stripe_checkout_session_id
     assert new_session != old_session
     assert _row(cat["id"]).stripe_checkout_session_id == new_session
-    assert _row(ann["id"]).stripe_checkout_session_id == old_session
+    # The canceled order leaves the expired session.
+    assert _row(ann["id"]).stripe_checkout_session_id is None
     params = stripe_stub.session_create_calls[-1]
     assert len(params["line_items"]) == 2
-    assert params["metadata"]["gift_order_ids"] == f"{bob['id']},{cat['id']}"
+    assert params["metadata"]["line_item_order_ids"] == f"{bob['id']},{cat['id']}"
     assert _state(bob["id"]) == _state(cat["id"]) == ("pending_payment", "pending")
 
     # Pay on a remaining order opens that one shared checkout, not a second one.

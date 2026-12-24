@@ -19,6 +19,7 @@ from .config import GIFT_CATALOG, is_known_gift, settings
 from .gift_notes import GIFT_NOTE_MAX_LENGTH
 from .mcp_oauth import DRAFT_TTL, McpAuthContext
 from .models import GiftOrderModel, McpOrderDraftModel, ProspectModel, UserModel
+from .stripe_payments import order_payment_state
 
 logger = logging.getLogger(__name__)
 
@@ -231,7 +232,7 @@ def _check_website_rules(
         raise HTTPException(status_code=400, detail=" ".join(problems)) from None
 
 
-def _order_dict(order: GiftOrderModel) -> dict[str, Any]:
+def _order_dict(order: GiftOrderModel, owner: UserModel) -> dict[str, Any]:
     return {
         "id": order.id,
         "prospect_id": order.prospect_id,
@@ -240,6 +241,7 @@ def _order_dict(order: GiftOrderModel) -> dict[str, Any]:
         "note": order.note,
         "status": order.status,
         "payment_status": order.payment_status,
+        "payment_state": order_payment_state(order, owner),
         "recipient_email": order.recipient_email,
     }
 
@@ -390,22 +392,31 @@ class _ToolRequest(Request):
         super().__init__(scope)
 
 
-def _placed_message(order: dict[str, Any], checkout_url: str | None) -> str:
-    if checkout_url and order["status"] == "no_address":
+_PLACED_MESSAGES = {
+    "paid": "Charged to your card on file. The gift is queued.",
+    "confirming": (
+        "Your card on file is being charged. The gift is queued once Stripe confirms the payment."
+    ),
+    "awaiting_address": (
+        "The recipient was emailed for their shipping address. Your card on file is charged "
+        "when they give it."
+    ),
+    "declined": (
+        "Your card on file was declined. Pay at checkout_url with another card; Checkout saves "
+        "it for later orders, and the gift is then queued."
+    ),
+}
+
+
+def _placed_message(order: dict[str, Any]) -> str:
+    if order["payment_state"] == "needs_checkout" and order["status"] == "no_address":
         return (
             "Pay at checkout_url to save your card. The recipient is then emailed for their "
             "shipping address, and the card is charged when they give it."
         )
-    if checkout_url:
+    if order["payment_state"] == "needs_checkout":
         return "Pay at checkout_url. Checkout charges and saves your card, and the gift is then queued."
-    if order["payment_status"] == "paid":
-        return "Charged to your card on file. The gift is queued."
-    if order["status"] == "no_address":
-        return (
-            "The recipient was emailed for their shipping address. Your card on file is charged "
-            "when they give it."
-        )
-    return "Your card on file is being charged. The gift is queued once Stripe confirms the payment."
+    return _PLACED_MESSAGES[order["payment_state"]]
 
 
 def confirm_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) -> dict[str, Any]:
@@ -443,9 +454,21 @@ def confirm_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) 
     )
     body = result.model_dump()
     return {
-        "order": {k: body[k] for k in ("id", "prospect_id", "gift_id", "recipient_name", "status", "payment_status", "note")},
+        "order": {
+            k: body[k]
+            for k in (
+                "id",
+                "prospect_id",
+                "gift_id",
+                "recipient_name",
+                "status",
+                "payment_status",
+                "payment_state",
+                "note",
+            )
+        },
         "checkout_url": body["checkout_url"],
-        "message": _placed_message(body, body["checkout_url"]),
+        "message": _placed_message(body),
     }
 
 
@@ -558,7 +581,7 @@ def get_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) -> d
     except (HTTPException, stripe.error.StripeError):
         # Stripe down or not configured: still answer, from the saved status.
         logger.exception("Stripe payment sync failed for order_id=%s", order.id)
-    return _order_dict(order)
+    return _order_dict(order, auth.user)
 
 
 def list_gift_orders(auth: McpAuthContext, args: dict[str, Any], db: Session) -> dict[str, Any]:
@@ -580,7 +603,7 @@ def list_gift_orders(auth: McpAuthContext, args: dict[str, Any], db: Session) ->
         .order_by(GiftOrderModel.id.desc())
         .limit(limit)
     ).all()
-    return {"orders": [_order_dict(row) for row in rows]}
+    return {"orders": [_order_dict(row, auth.user) for row in rows]}
 
 
 TOOL_HANDLERS = {

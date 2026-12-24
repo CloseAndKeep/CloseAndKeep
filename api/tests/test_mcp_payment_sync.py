@@ -74,6 +74,7 @@ def test_paid_in_stripe_but_pending_locally_is_reported_paid(
         "note": "Thanks for the great meeting!",
         "status": "queued",
         "payment_status": "paid",
+        "payment_state": "paid",
         "recipient_email": order["recipient_email"],
     }
     assert _saved_status(order["id"]) == ("paid", "queued")

@@ -87,11 +87,11 @@ def test_import_creates_orders_with_and_without_address(auth_client, stripe_stub
     assert batch_call["mode"] == "payment"
     assert len(batch_call["line_items"]) == 2
     assert batch_call["payment_intent_data"] == {"setup_future_usage": "off_session"}
-    assert set(batch_call["metadata"]["gift_order_ids"].split(",")) == {
+    assert set(batch_call["metadata"]["line_item_order_ids"].split(",")) == {
         str(jane["id"]),
-        str(bob["id"]),
         str(alex["id"]),
     }
+    assert batch_call["metadata"]["waiting_order_ids"] == str(bob["id"])
 
 
 def test_batch_checkout_webhook_marks_all_known_address_orders_paid(
@@ -117,7 +117,7 @@ def test_batch_checkout_webhook_marks_all_known_address_orders_paid(
             order = db.get(GiftOrderModel, oid)
             assert order.stripe_checkout_session_id == session_id
 
-    stripe_stub.complete_session(amount_total=200)
+    stripe_stub.complete_session()
     event = {
         "type": "checkout.session.completed",
         "data": {"object": {"id": session_id, "object": "checkout.session"}},
@@ -364,7 +364,7 @@ def test_mixed_import_pays_known_address_rows_in_one_checkout(
     # Nobody is emailed before the seller pays.
     assert recipient_mails == []
 
-    stripe_stub.complete_session(amount_total=200)
+    stripe_stub.complete_session()
     with SessionLocal() as db:
         sp.fulfill_checkout(session_ids["jane@example.com"], db)
 

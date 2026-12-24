@@ -59,7 +59,8 @@ def test_request_address_without_card_on_file_saves_card_in_setup_mode(
     assert params["mode"] == "setup"
     assert params["currency"] == "usd"
     assert "line_items" not in params
-    assert params["metadata"]["gift_order_ids"] == str(order["id"])
+    assert params["metadata"]["waiting_order_ids"] == str(order["id"])
+    assert "line_item_order_ids" not in params["metadata"]
 
 
 def test_address_request_email_has_links_and_sender(

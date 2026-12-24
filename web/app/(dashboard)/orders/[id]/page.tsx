@@ -95,11 +95,17 @@ export default function OrderDetailPage() {
     setPayLoading(true);
     setError(null);
     try {
-      const data = await apiFetch<{ checkout_url: string }>(`/gift-orders/${order.id}/checkout`, {
-        method: "POST",
-        errorMessage: "Unable to start checkout.",
-      });
-      window.location.href = data.checkout_url;
+      const data = await apiFetch<{ checkout_url: string | null }>(
+        `/gift-orders/${order.id}/checkout`,
+        { method: "POST", errorMessage: "Unable to start checkout." },
+      );
+      if (data.checkout_url) {
+        window.location.href = data.checkout_url;
+        return;
+      }
+      // Charged to the card on file, or the recipient was emailed for an address.
+      setPayLoading(false);
+      await loadOrder();
     } catch (payError) {
       const message =
         payError instanceof Error ? payError.message : "Unable to start checkout.";

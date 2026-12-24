@@ -9,24 +9,6 @@ from conftest import create_order, save_card_db
 SELLER = "seller@example.com"
 
 
-@pytest.fixture
-def mail(monkeypatch) -> dict[str, list[dict]]:
-    """Emails sent from payment code, by kind."""
-    import app.stripe_payments as sp
-
-    sent: dict[str, list[dict]] = {
-        "address": [],
-        "receipt": [],
-        "payment_needed": [],
-        "add_card_again": [],
-    }
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: sent["address"].append(kw))
-    monkeypatch.setattr(sp, "send_orderer_receipt", lambda **kw: sent["receipt"].append(kw))
-    monkeypatch.setattr(sp, "send_seller_payment_needed", lambda **kw: sent["payment_needed"].append(kw))
-    monkeypatch.setattr(sp, "send_seller_add_card_again", lambda **kw: sent["add_card_again"].append(kw))
-    return sent
-
-
 def _ask_for_address(client, prospect_id: int) -> dict:
     resp = client.post(
         "/gift-orders",
@@ -117,6 +99,8 @@ def test_order_with_card_on_file_is_charged_off_session(auth_client, prospect_id
     assert params["off_session"] is True
     assert params["confirm"] is True
     assert params["metadata"]["gift_order_ids"] == str(order["id"])
+    assert params["metadata"]["charge_context"] == "placement"
+    assert params["metadata"]["saved_card_charge_key"] == params["idempotency_key"]
     assert params["idempotency_key"].startswith("saved-card-charge-")
     assert len(params["idempotency_key"]) <= 255
     assert _row(order["id"]).stripe_payment_intent_id == "pi_test_1"
@@ -204,7 +188,7 @@ def test_fulfillment_saves_card_and_is_idempotent(auth_client, prospect_id, stri
 
     assert stripe_stub.session_retrieve_calls[-1] == (
         "cs_test_created",
-        {"expand": ["setup_intent.payment_method", "payment_intent.payment_method"]},
+        {"expand": ["line_items", "setup_intent.payment_method", "payment_intent.payment_method"]},
     )
     row = _row(order["id"])
     assert (row.status, row.payment_status) == ("queued", "paid")
@@ -334,12 +318,37 @@ def test_address_arrival_without_card_emails_seller(auth_client, prospect_id, st
 # --- Managing the card on file ----------------------------------------------------
 
 
-def test_me_shows_card_brand_and_last4(auth_client, stripe_stub):
-    assert auth_client.get("/auth/me").json()["saved_card"] is None
+def test_me_says_whether_a_card_is_saved_without_calling_stripe(auth_client, stripe_stub):
+    assert auth_client.get("/auth/me").json()["has_saved_card"] is False
     save_card_db(SELLER)
 
-    assert auth_client.get("/auth/me").json()["saved_card"] == {"brand": "visa", "last4": "4242"}
+    me = auth_client.get("/auth/me").json()
+    assert me["has_saved_card"] is True
+    assert "saved_card" not in me
+    assert stripe_stub.payment_method_retrieve_calls == []
+
+
+def test_payment_method_endpoint_shows_brand_and_last4(auth_client, stripe_stub):
+    assert auth_client.get("/auth/me/payment-method").json() is None
+    save_card_db(SELLER)
+
+    resp = auth_client.get("/auth/me/payment-method")
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"brand": "visa", "last4": "4242"}
     assert stripe_stub.payment_method_retrieve_calls == [("cus_test_123", "pm_test_saved")]
+
+
+def test_payment_method_endpoint_reports_a_stripe_failure(auth_client, stripe_stub, monkeypatch):
+    import stripe
+
+    def _fail(*_args, **_kwargs):
+        raise stripe.error.APIConnectionError("Network error")
+
+    monkeypatch.setattr(stripe.Customer, "retrieve_payment_method", staticmethod(_fail))
+    save_card_db(SELLER)
+
+    assert auth_client.get("/auth/me/payment-method").status_code == 502
 
 
 def test_setup_endpoint_opens_setup_checkout_back_to_profile(auth_client, stripe_stub):
@@ -350,7 +359,7 @@ def test_setup_endpoint_opens_setup_checkout_back_to_profile(auth_client, stripe
     (params,) = stripe_stub.session_create_calls
     assert params["mode"] == "setup"
     assert "/profile?payment=success&session_id={CHECKOUT_SESSION_ID}" in params["success_url"]
-    assert "gift_order_ids" not in params["metadata"]
+    assert set(params["metadata"]) == {"user_id"}
 
 
 def test_guest_cannot_save_a_card(client, stripe_stub):
@@ -364,7 +373,7 @@ def test_remove_card_detaches_it(auth_client, prospect_id, stripe_stub):
     resp = auth_client.delete("/auth/me/payment-method")
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["saved_card"] is None
+    assert resp.json()["has_saved_card"] is False
     assert stripe_stub.payment_method_detach_calls == ["pm_test_saved"]
     # The next order goes through Checkout again.
     assert create_order(auth_client, prospect_id)["checkout_url"]
@@ -545,7 +554,7 @@ def test_new_card_after_decline_uses_a_new_idempotency_key(
     stripe_stub.payment_intent_error = None
     with SessionLocal() as db:
         row = db.get(GiftOrderModel, order["id"])
-        sp.charge_saved_card([row], db.get(UserModel, row.owner_user_id), db)
+        sp.charge_saved_card([row], db.get(UserModel, row.owner_user_id), db, context="address")
 
     first, second = stripe_stub.payment_intent_create_calls
     assert (first["payment_method"], second["payment_method"]) == ("pm_test_card_a", "pm_test_card_b")
@@ -559,8 +568,8 @@ def test_long_order_id_lists_continue_in_extra_metadata_keys():
     import app.stripe_payments as sp
 
     orders = [SimpleNamespace(id=1_000_000 + n) for n in range(100)]
-    metadata = sp._payment_metadata(orders, SimpleNamespace(id=7), payment="saved_card")
+    metadata = sp._order_ids_metadata("line_item_order_ids", orders)
 
     assert all(len(value) <= 500 for value in metadata.values())
-    assert {"gift_order_ids", "gift_order_ids_2"} <= set(metadata)
-    assert sp._order_ids_from_metadata(metadata) == [o.id for o in orders]
+    assert {"line_item_order_ids", "line_item_order_ids_2"} <= set(metadata)
+    assert sp._order_ids_from_metadata(metadata, "line_item_order_ids") == [o.id for o in orders]

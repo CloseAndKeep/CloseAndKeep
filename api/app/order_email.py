@@ -233,6 +233,44 @@ def send_new_order_notification(
     )
 
 
+def send_ops_paid_after_cancel(
+    *,
+    order_id: int,
+    placed_by_email: str,
+    payment_intent_id: str | None,
+) -> bool:
+    """Email ops that a canceled order was paid, so they can refund it."""
+    to = list(settings.order_notification_to or [])
+    if not to:
+        logger.warning("ORDER_NOTIFICATION_TO is empty; skipping paid-after-cancel email.")
+        return False
+    subject = f"Refund needed — order #{order_id} was paid after it was canceled"
+    fields = {
+        "Order_ID": str(order_id),
+        "Placed_by_account": placed_by_email,
+        "Stripe_PaymentIntent": payment_intent_id or "unknown",
+        "Action": "Refund this payment in Stripe. Do not place the bakery order.",
+    }
+    esc = html.escape
+    rows = "".join(
+        f"<tr><th align='left' style='padding:4px 12px 4px 0'>{esc(label)}</th>"
+        f"<td style='padding:4px 0'>{esc(value)}</td></tr>"
+        for label, value in fields.items()
+    )
+    html_body = (
+        "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px'>"
+        f"<h2 style='margin:0 0 12px'>{esc(subject)}</h2>"
+        f"<table style='border-collapse:collapse'>{rows}</table></body></html>"
+    )
+    return _send(
+        to=to,
+        subject=subject,
+        text_body=_lines(**fields),
+        html_body=html_body,
+        context=f"ops-paid-after-cancel order_id={order_id}",
+    )
+
+
 def send_new_orders_batch_notification(
     *,
     placed_by_email: str,
@@ -647,6 +685,23 @@ def send_orderer_receipt(
     )
 
 
+# Auto-order Checkout emails, by why the seller is needed: subject, message, button.
+_AUTO_ORDER_CHECKOUT_COPY = {
+    "pay": ("Complete payment", "Complete payment to send this gift.", "Complete payment"),
+    "add_card": (
+        "Add your card",
+        "Add your card so we can send this gift. We email them for their shipping address "
+        "and charge your card when they reply.",
+        "Add your card",
+    ),
+    "declined": (
+        "Payment needed",
+        "Your card on file couldn't be charged. Complete checkout to send this gift.",
+        "Complete checkout",
+    ),
+}
+
+
 def send_auto_order_checkout(
     *,
     to_email: str,
@@ -654,15 +709,22 @@ def send_auto_order_checkout(
     gift_label: str,
     checkout_url: str,
     order_url: str,
+    kind: str,
 ) -> None:
-    """Notify the owner that CRM auto-order created a Checkout-pending order."""
+    """Tell the owner a CRM auto-order needs them in Stripe Checkout.
+
+    ``kind`` is "pay" (no card on file), "add_card" (no card, and the recipient's
+    address is still needed) or "declined" (the card on file couldn't be charged).
+    """
     to = to_email.strip().lower()
     if not to:
         return
-    subject = f"Complete payment — cookies for {prospect_name}"
+    subject_lead, message, button = _AUTO_ORDER_CHECKOUT_COPY[kind]
+    subject = f"{subject_lead} — cookies for {prospect_name}"
+    started = f"We automatically started a cookie order for {prospect_name} ({gift_label})."
     text_body = (
-        f"We automatically started a cookie order for {prospect_name} ({gift_label}).\n\n"
-        f"Complete payment: {checkout_url}\n"
+        f"{started}\n\n{message}\n\n"
+        f"{button}: {checkout_url}\n"
         f"View order: {order_url}\n"
     )
     esc = html.escape
@@ -670,9 +732,8 @@ def send_auto_order_checkout(
         "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px;line-height:1.5'>"
         f"<p>We automatically started a cookie order for <strong>{esc(prospect_name)}</strong> "
         f"({esc(gift_label)}).</p>"
-        f"<p><a href='{esc(checkout_url)}' style='display:inline-block;padding:10px 16px;"
-        "background:#8B5E3C;color:#fff;text-decoration:none;border-radius:8px'>"
-        "Complete payment</a></p>"
+        f"<p>{esc(message)}</p>"
+        f"{_seller_view_order_html(checkout_url, button)}"
         f"<p><a href='{esc(order_url)}'>View order</a></p>"
         "</body></html>"
     )
@@ -681,7 +742,7 @@ def send_auto_order_checkout(
         subject=subject,
         text_body=text_body,
         html_body=html_body,
-        context="auto-order-checkout",
+        context=f"auto-order-checkout kind={kind}",
     )
 
 

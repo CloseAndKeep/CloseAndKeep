@@ -405,9 +405,11 @@ def _create_auto_order(
     db.commit()
     db.refresh(order)
 
+    had_card = bool(owner.stripe_default_payment_method_id)
     try:
         checkout_url = place_orders([order], owner, db, origin=None)
-    except Exception:
+    except HTTPException:
+        # Nothing was charged and no one was emailed.
         logger.exception("Auto-order payment failed order_id=%s", order.id)
         db.delete(order)
         db.commit()
@@ -420,6 +422,7 @@ def _create_auto_order(
             gift_label=_gift_label(gift_id),
             checkout_url=checkout_url,
             order_url=order_url(order.id),
+            kind="declined" if had_card else ("pay" if has_address else "add_card"),
         )
     return {
         "status": "auto_ordered",
