@@ -22,7 +22,7 @@ export default function PrivacyPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6">
       <h1 className="font-display text-4xl tracking-tight text-espresso">Privacy Policy</h1>
-      <p className="mt-4 text-sm text-stone-500">Last updated: December 23, 2026</p>
+      <p className="mt-4 text-sm text-stone-500">Last updated: December 24, 2026</p>
 
       <div className="mt-8 space-y-8 text-sm leading-relaxed text-stone-700">
         <p>
@@ -291,8 +291,7 @@ export default function PrivacyPage() {
             </li>
             <li>
               <span className="font-medium text-espresso">Payments:</span> you pay on Stripe&rsquo;s
-              checkout page, or through monthly billing if you turned it on. We never ask for card
-              numbers in chat.
+              checkout page. We never ask for card numbers in chat.
             </li>
             <li>
               <span className="font-medium text-espresso">Access:</span> we store the name of the
