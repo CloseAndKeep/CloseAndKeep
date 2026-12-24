@@ -1,0 +1,24 @@
+api/app/mcp_routes.py
+  s_a8dfc8313bdfbc::t_45dabf6e149b17 83-84
+  s_a8dfc8313bdfbc::t_7e7dd241e461ef 15
+  s_a8dfc8313bdfbc::t_390d7823dd658a 51-52,55-56
+api/tests/test_mcp_connect.py
+  s_a8dfc8313bdfbc::t_b7d366086c6d61 41-60
+  s_a8dfc8313bdfbc::t_a230be5c92d9ad 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cca8668e6fd13e8edde69108be42c42d083ba3aa",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
