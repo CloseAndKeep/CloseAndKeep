@@ -389,8 +389,9 @@ def send_new_orders_batch_notification(
     )
 
 
-def send_recipient_address_request(
+def _send_recipient_gift_email(
     *,
+    reminder: bool,
     recipient_name: str,
     recipient_email: str,
     address_form_url: str,
@@ -400,66 +401,68 @@ def send_recipient_address_request(
     note: str,
     sender_name: str | None,
     sender_company: str | None,
-    sender_avatar_data: bytes | None = None,
-    sender_avatar_content_type: str | None = None,
-    support_email: str = "Agent@closeandkeep.com",
+    sender_avatar_data: bytes | None,
+    sender_avatar_content_type: str | None,
+    support_email: str,
 ) -> None:
-    """Ask the gift recipient to view the gift and share a shipping address."""
+    """Ask the gift recipient for a shipping address (first email or reminder)."""
+    context = "recipient-address-followup" if reminder else "recipient-address-request"
     to = recipient_email.strip().lower()
     if not to:
-        logger.warning("Recipient email empty; skipping address-request email.")
+        logger.warning("Recipient email empty; skipping %s email.", context)
         return
 
     first_name = (recipient_name or "").strip().split()[0] if (recipient_name or "").strip() else "there"
     sender = (sender_name or "").strip()
     company = (sender_company or "").strip()
     if sender and company:
-        subject = f"{sender} from {company} sent you cookies"
         who = f"{sender} from {company}"
     elif sender:
-        subject = f"{sender} sent you cookies"
         who = sender
     elif company:
-        subject = f"Someone from {company} sent you cookies"
         who = f"Someone from {company}"
     else:
-        subject = "Someone sent you cookies"
         who = "Someone"
+    subject = f"{'Reminder: ' if reminder else ''}{who} sent you cookies"
+    if reminder:
+        intro = (
+            f"Just a quick reminder — {who} has sent you cookies through Close & Keep, "
+            "but we need your delivery address."
+        )
+        ask = "No payment is required, and you will not be added to a mailing list."
+    else:
+        intro = f"{who} has sent you cookies through Close & Keep!"
+        ask = (
+            "Please enter your delivery address by visiting the link below. No payment is "
+            "required, and you will not be added to a mailing list."
+        )
 
     avatar = _sender_avatar_attachment(
         data=sender_avatar_data,
         content_type=sender_avatar_content_type,
     )
-    photo_alt = sender or who
 
     text_body = (
         f"Hi {first_name},\n\n"
-        f"{who} purchased a cookie gift for you through Close & Keep.\n\n"
-        f"{sender or 'They'} included this message:\n"
+        f"{intro}\n\n"
         f"“{note}”\n\n"
-        "Close & Keep does not yet have your delivery address. You can view the gift "
-        "and provide a delivery location on our website. No payment is required, and "
-        "you will not be added to a mailing list.\n\n"
+        f"{ask}\n\n"
         f"View your gift: {address_form_url}\n\n"
         f"Prefer not to click the button? Visit CloseAndKeep.com/redeem and enter code "
         f"{redeem_code}.\n\n"
         f"Not expecting this gift? You can decline it or contact {support_email}.\n"
     )
     esc = html.escape
-    note_html = esc(note)
-    photo_html = _sender_photo_html(alt=photo_alt) if avatar else ""
+    photo_html = _sender_photo_html(alt=sender or who) if avatar else ""
     html_body = (
         "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px;"
         "line-height:1.5;color:#1c1917'>"
         f"{photo_html}"
         f"<p>Hi {esc(first_name)},</p>"
-        f"<p>{esc(who)} purchased a cookie gift for you through Close &amp; Keep.</p>"
-        f"<p>{esc(sender) if sender else 'They'} included this message:</p>"
+        f"<p>{esc(intro)}</p>"
         f"<p style='margin:0 0 1em;padding:12px 16px;border-left:3px solid #8B5E3C;"
-        f"background:#faf7f2;font-style:italic'>“{note_html}”</p>"
-        "<p>Close &amp; Keep does not yet have your delivery address. You can view the gift "
-        "and provide a delivery location on our website. No payment is required, and you "
-        "will not be added to a mailing list.</p>"
+        f"background:#faf7f2;font-style:italic'>“{esc(note)}”</p>"
+        f"<p>{esc(ask)}</p>"
         f"<p><a href='{esc(address_form_url)}' style='display:inline-block;padding:10px 16px;"
         "background:#8B5E3C;color:#fff;text-decoration:none;border-radius:8px'>"
         "View your gift</a></p>"
@@ -478,8 +481,41 @@ def send_recipient_address_request(
         subject=subject,
         text_body=text_body,
         html_body=html_body,
-        context="recipient-address-request",
+        context=context,
         attachments=[avatar] if avatar else None,
+    )
+
+
+def send_recipient_address_request(
+    *,
+    recipient_name: str,
+    recipient_email: str,
+    address_form_url: str,
+    redeem_url: str,
+    redeem_code: str,
+    gift_label: str,
+    note: str,
+    sender_name: str | None,
+    sender_company: str | None,
+    sender_avatar_data: bytes | None = None,
+    sender_avatar_content_type: str | None = None,
+    support_email: str = "Agent@closeandkeep.com",
+) -> None:
+    """Ask the gift recipient to view the gift and share a shipping address."""
+    _send_recipient_gift_email(
+        reminder=False,
+        recipient_name=recipient_name,
+        recipient_email=recipient_email,
+        address_form_url=address_form_url,
+        redeem_url=redeem_url,
+        redeem_code=redeem_code,
+        gift_label=gift_label,
+        note=note,
+        sender_name=sender_name,
+        sender_company=sender_company,
+        sender_avatar_data=sender_avatar_data,
+        sender_avatar_content_type=sender_avatar_content_type,
+        support_email=support_email,
     )
 
 
@@ -499,79 +535,20 @@ def send_recipient_address_followup(
     support_email: str = "Agent@closeandkeep.com",
 ) -> None:
     """Remind the gift recipient to share a shipping address (after ~72 hours)."""
-    to = recipient_email.strip().lower()
-    if not to:
-        logger.warning("Recipient email empty; skipping address-request follow-up.")
-        return
-
-    first_name = (recipient_name or "").strip().split()[0] if (recipient_name or "").strip() else "there"
-    sender = (sender_name or "").strip()
-    company = (sender_company or "").strip()
-    if sender and company:
-        subject = f"Reminder: {sender} from {company} sent you cookies"
-        who = f"{sender} from {company}"
-    elif sender:
-        subject = f"Reminder: {sender} sent you cookies"
-        who = sender
-    elif company:
-        subject = f"Reminder: Someone from {company} sent you cookies"
-        who = f"Someone from {company}"
-    else:
-        subject = "Reminder: Someone sent you cookies"
-        who = "Someone"
-
-    avatar = _sender_avatar_attachment(
-        data=sender_avatar_data,
-        content_type=sender_avatar_content_type,
-    )
-    photo_alt = sender or who
-
-    text_body = (
-        f"Hi {first_name},\n\n"
-        f"Just a quick reminder — {who} purchased a cookie gift for you through "
-        "Close & Keep, and we still need a delivery address to ship it.\n\n"
-        f"{sender or 'They'} included this message:\n"
-        f"“{note}”\n\n"
-        "No payment is required, and you will not be added to a mailing list.\n\n"
-        f"View your gift: {address_form_url}\n\n"
-        f"Prefer not to click the button? Visit CloseAndKeep.com/redeem and enter code "
-        f"{redeem_code}.\n\n"
-        f"Not expecting this gift? You can decline it or contact {support_email}.\n"
-    )
-    esc = html.escape
-    note_html = esc(note)
-    photo_html = _sender_photo_html(alt=photo_alt) if avatar else ""
-    html_body = (
-        "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px;"
-        "line-height:1.5;color:#1c1917'>"
-        f"{photo_html}"
-        f"<p>Hi {esc(first_name)},</p>"
-        f"<p>Just a quick reminder — {esc(who)} purchased a cookie gift for you through "
-        "Close &amp; Keep, and we still need a delivery address to ship it.</p>"
-        f"<p>{esc(sender) if sender else 'They'} included this message:</p>"
-        f"<p style='margin:0 0 1em;padding:12px 16px;border-left:3px solid #8B5E3C;"
-        f"background:#faf7f2;font-style:italic'>“{note_html}”</p>"
-        "<p>No payment is required, and you will not be added to a mailing list.</p>"
-        f"<p><a href='{esc(address_form_url)}' style='display:inline-block;padding:10px 16px;"
-        "background:#8B5E3C;color:#fff;text-decoration:none;border-radius:8px'>"
-        "View your gift</a></p>"
-        f"<p style='color:#57534e;font-size:13px'>Prefer not to click the button? Visit "
-        f"<a href='{esc(redeem_url)}' style='color:#8B5E3C'>CloseAndKeep.com/redeem</a> "
-        f"and enter code <strong>{esc(redeem_code)}</strong>.</p>"
-        f"<p style='color:#57534e;font-size:13px'>Gift: {esc(gift_label)}</p>"
-        f"<p style='color:#57534e;font-size:13px'>Not expecting this gift? You can decline it "
-        f"on the redeem page or contact "
-        f"<a href='mailto:{esc(support_email)}' style='color:#8B5E3C'>{esc(support_email)}</a>."
-        "</p>"
-        "</body></html>"
-    )
-    _send(
-        to=to,
-        subject=subject,
-        text_body=text_body,
-        html_body=html_body,
-        context="recipient-address-followup",
-        attachments=[avatar] if avatar else None,
+    _send_recipient_gift_email(
+        reminder=True,
+        recipient_name=recipient_name,
+        recipient_email=recipient_email,
+        address_form_url=address_form_url,
+        redeem_url=redeem_url,
+        redeem_code=redeem_code,
+        gift_label=gift_label,
+        note=note,
+        sender_name=sender_name,
+        sender_company=sender_company,
+        sender_avatar_data=sender_avatar_data,
+        sender_avatar_content_type=sender_avatar_content_type,
+        support_email=support_email,
     )
 
 
@@ -591,14 +568,14 @@ def send_orderer_gift_declined(
     subject = f"Gift declined — order #{order_id}"
     text_body = (
         f"{recipient_name} declined the cookie gift for order #{order_id}.\n\n"
-        "The payment authorization has been released and the order was canceled.\n"
+        "Your card was not charged and the order has been canceled.\n"
         f"View order: {order_url}\n"
     )
     esc = html.escape
     html_body = (
         "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px;line-height:1.5'>"
         f"<p><strong>{esc(recipient_name)}</strong> declined the cookie gift for order #{order_id}.</p>"
-        "<p>The payment authorization has been released and the order was canceled.</p>"
+        "<p>Your card was not charged and the order has been canceled.</p>"
         f"<p><a href='{esc(order_url)}' style='display:inline-block;padding:10px 16px;"
         "background:#8B5E3C;color:#fff;text-decoration:none;border-radius:8px'>"
         "View order</a></p>"

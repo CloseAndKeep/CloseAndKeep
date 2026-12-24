@@ -113,12 +113,8 @@ export default function DevelopersAiPage() {
       </p>
       <h1 className="mt-3 font-display text-4xl tracking-tight text-espresso">Use with AI</h1>
       <p className="mt-4 max-w-2xl text-lg text-stone-600">
-        Connect Claude, ChatGPT, or Cursor once, then place cookie gifts from chat. You still pay on
-        Stripe. Prefer the no-Connect{" "}
-        <a href="#ai-helper" className="font-medium text-wood-dark underline">
-          AI Helper
-        </a>{" "}
-        if your team will not install anything.
+        Connect your AI provider (Claude, ChatGPT, Copilot) and place orders straight through your
+        chat.
       </p>
       <AiDemoVideo id="ai-demo-developers" />
 

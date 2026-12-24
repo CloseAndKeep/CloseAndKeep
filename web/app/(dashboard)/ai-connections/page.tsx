@@ -50,7 +50,7 @@ export default function AiConnectionsPage() {
   }, []);
 
   async function disconnect(id: number) {
-    if (!window.confirm("Disconnect this AI? It will need to Connect again to place orders.")) {
+    if (!window.confirm("Disconnect this AI provider? It will need to Connect again to place orders.")) {
       return;
     }
     try {
@@ -76,7 +76,7 @@ export default function AiConnectionsPage() {
         <Link href="/developers/ai" className="font-medium text-wood-dark underline">
           Use with AI
         </Link>
-        . Prefer Connect over API keys.
+        .
       </p>
 
       {error ? (

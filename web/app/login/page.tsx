@@ -67,9 +67,6 @@ function LoginForm() {
           <BrandLogo priority />
         </div>
         <h1 className="font-display text-3xl text-espresso">Login</h1>
-        <p className="mt-2 text-sm text-stone-600">
-          Sign in to access your CloseAndKeep dashboard.
-        </p>
 
         {googleSignInEnabled ? (
           <GoogleSignInSection onClick={() => startGoogleSignIn(nextPath)} disabled={loading} />
@@ -133,11 +130,6 @@ function LoginForm() {
             href={`/signup?next=${encodeURIComponent(nextPath)}`}
           >
             Create one
-          </Link>
-          {" · "}
-          Need the marketing site?{" "}
-          <Link className="font-medium text-wood-dark hover:underline" href="/">
-            Go home
           </Link>
         </p>
       </div>
