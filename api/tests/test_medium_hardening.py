@@ -57,18 +57,10 @@ def test_webhook_rejects_amount_above_catalog(
         },
     ).json()
 
+    stripe_stub.complete_session(amount_total=99999)
     event = {
         "type": "checkout.session.completed",
-        "data": {
-            "object": {
-                "id": "cs_test_created",
-                "mode": "payment",
-                "metadata": {"gift_order_id": str(order["id"])},
-                "payment_status": "paid",
-                "amount_total": 99999,
-                "currency": "usd",
-            }
-        },
+        "data": {"object": {"id": "cs_test_created", "object": "checkout.session"}},
     }
     monkeypatch.setattr(
         stripe.Webhook,
@@ -100,18 +92,10 @@ def test_webhook_accepts_amount_below_catalog(
         },
     ).json()
 
+    stripe_stub.complete_session(amount_total=1)
     event = {
         "type": "checkout.session.completed",
-        "data": {
-            "object": {
-                "id": "cs_test_created",
-                "mode": "payment",
-                "metadata": {"gift_order_id": str(order["id"])},
-                "payment_status": "paid",
-                "amount_total": 1,
-                "currency": "usd",
-            }
-        },
+        "data": {"object": {"id": "cs_test_created", "object": "checkout.session"}},
     }
     monkeypatch.setattr(
         stripe.Webhook,

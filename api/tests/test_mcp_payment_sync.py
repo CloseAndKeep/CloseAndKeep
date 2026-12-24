@@ -8,14 +8,6 @@ import pytest
 import stripe
 from conftest import create_order, create_prospect, mark_order_paid_db, signup
 
-PAID_SESSION = {
-    "id": "cs_test_created",
-    "status": "complete",
-    "payment_status": "paid",
-    "amount_total": 100,
-    "currency": "usd",
-}
-
 
 @pytest.fixture
 def session_retrieves(stripe_stub, monkeypatch) -> list[str]:
@@ -69,7 +61,7 @@ def test_paid_in_stripe_but_pending_locally_is_reported_paid(
     auth_client, prospect_id, stripe_stub, mcp_headers
 ):
     order = create_order(auth_client, prospect_id)
-    stripe_stub.retrieved_session = PAID_SESSION
+    stripe_stub.complete_session()
 
     result = _get_order(auth_client, mcp_headers, order["id"])
 
@@ -112,13 +104,8 @@ def test_canceled_order_is_not_revived(
         record.status = "canceled"
         db.commit()
     # Checkout finished, but nothing was paid.
-    stripe_stub.retrieved_session = {
-        "id": "cs_test_created",
-        "status": "complete",
-        "payment_status": "unpaid",
-        "amount_total": 100,
-        "currency": "usd",
-    }
+    stripe_stub.complete_session()
+    stripe_stub.retrieved_session["payment_status"] = "unpaid"
 
     result = _get_order(auth_client, mcp_headers, order["id"])
 
@@ -145,7 +132,7 @@ def test_other_users_order_is_not_found_and_not_synced(
     other = signup(make_client(), "other@example.com")
     prospect = create_prospect(other, email="other-buyer@example.com")
     order = create_order(other, prospect["id"])
-    stripe_stub.retrieved_session = PAID_SESSION
+    stripe_stub.complete_session()
 
     result = _get_order(auth_client, mcp_headers, order["id"])
 
@@ -159,7 +146,7 @@ def test_stripe_error_falls_back_to_saved_status(
     auth_client, prospect_id, stripe_stub, mcp_headers, monkeypatch, caplog
 ):
     order = create_order(auth_client, prospect_id)
-    stripe_stub.retrieved_session = PAID_SESSION
+    stripe_stub.complete_session()
     attempts: list[str] = []
 
     def _fail_once(session_id, **kwargs):

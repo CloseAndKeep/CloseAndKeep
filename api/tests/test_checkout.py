@@ -38,10 +38,20 @@ def test_order_create_starts_checkout_with_correct_price(
     params = stripe_stub.session_create_calls[0]
     assert params["mode"] == "payment"
     assert params["line_items"] == [{"price": "price_cookies_4", "quantity": 1}]
-    assert params["metadata"]["gift_order_id"] == str(body["id"])
-    assert params["success_url"].endswith("/orders?payment=success")
+    # Checkout saves the card for later orders (Save payment details during payment).
+    assert params["payment_intent_data"] == {"setup_future_usage": "off_session"}
+    assert params["customer"] == "cus_test_123"
+    assert params["metadata"]["gift_order_ids"] == str(body["id"])
+    assert params["success_url"].endswith(
+        "/orders?payment=success&session_id={CHECKOUT_SESSION_ID}"
+    )
     assert params["cancel_url"].endswith("/orders?payment=cancel")
     assert f"/orders/{body['id']}" not in params["success_url"]
+    # Our terms link sits above the button; Stripe's reuse agreement is left alone.
+    assert params["custom_text"]["submit"]["message"].endswith(
+        "See our [terms](http://localhost:3000/terms#saved-card)."
+    )
+    assert "consent_collection" not in params
 
 
 def test_checkout_returns_to_orders_on_the_browser_host(
@@ -60,7 +70,9 @@ def test_checkout_returns_to_orders_on_the_browser_host(
     )
     assert resp.status_code == 201, resp.text
     params = stripe_stub.session_create_calls[-1]
-    assert params["success_url"] == "https://www.closeandkeep.com/orders?payment=success"
+    assert params["success_url"] == (
+        "https://www.closeandkeep.com/orders?payment=success&session_id={CHECKOUT_SESSION_ID}"
+    )
     assert params["cancel_url"] == "https://www.closeandkeep.com/orders?payment=cancel"
 
 
@@ -79,7 +91,9 @@ def test_checkout_ignores_untrusted_return_origin(
     )
     assert resp.status_code == 201, resp.text
     params = stripe_stub.session_create_calls[-1]
-    assert params["success_url"] == "https://closeandkeep.com/orders?payment=success"
+    assert params["success_url"] == (
+        "https://closeandkeep.com/orders?payment=success&session_id={CHECKOUT_SESSION_ID}"
+    )
     assert params["cancel_url"] == "https://closeandkeep.com/orders?payment=cancel"
 
 
@@ -186,7 +200,7 @@ def test_checkout_rejects_already_paid_order(auth_client, prospect_id, stripe_st
     order = _create_order(auth_client, prospect_id)
 
     # Mark the order paid out of band via a completed webhook.
-    _post_completed_webhook(auth_client, order["id"], monkeypatch=None)
+    _post_completed_webhook(auth_client, stripe_stub, monkeypatch=None)
 
     resp = auth_client.post(f"/gift-orders/{order['id']}/checkout")
     assert resp.status_code == 400
@@ -222,28 +236,21 @@ def test_checkout_requires_authentication(client, stripe_stub):
 # --- §3.2 Webhooks ------------------------------------------------------------
 
 
-def _completed_event(order_id: int, session_id: str = "cs_test_created") -> dict:
+def _completed_event(session_id: str = "cs_test_created") -> dict:
     return {
         "type": "checkout.session.completed",
-        "data": {
-            "object": {
-                "id": session_id,
-                "mode": "payment",
-                "metadata": {"gift_order_id": str(order_id)},
-                "payment_status": "paid",
-                "amount_total": 100,
-                "currency": "usd",
-            }
-        },
+        "data": {"object": {"id": session_id, "object": "checkout.session"}},
     }
 
 
-def _post_completed_webhook(auth_client, order_id, monkeypatch, session_id="cs_test_created"):
-    """Send a checkout.session.completed webhook for ``order_id``.
+def _post_completed_webhook(auth_client, stripe_stub, monkeypatch, session_id="cs_test_created"):
+    """Send a checkout.session.completed webhook for a session Stripe reports paid.
 
+    Fulfillment retrieves the session from the API, so the stub serves it.
     When ``monkeypatch`` is None a local monkeypatch context is created so this
     helper can also be used from tests that don't take the fixture.
     """
+    stripe_stub.complete_session()
     import contextlib
 
     from _pytest.monkeypatch import MonkeyPatch
@@ -253,7 +260,7 @@ def _post_completed_webhook(auth_client, order_id, monkeypatch, session_id="cs_t
         mp.setattr(
             stripe.Webhook,
             "construct_event",
-            staticmethod(lambda payload, sig, secret: _completed_event(order_id, session_id)),
+            staticmethod(lambda payload, sig, secret: _completed_event(session_id)),
         )
         return auth_client.post(
             "/billing/webhook",
@@ -272,7 +279,7 @@ def test_webhook_marks_order_paid_and_queued(auth_client, prospect_id, stripe_st
         sp, "send_orderer_receipt", lambda **kw: receipts.append(kw)
     )
 
-    resp = _post_completed_webhook(auth_client, order["id"], monkeypatch)
+    resp = _post_completed_webhook(auth_client, stripe_stub, monkeypatch)
 
     assert resp.status_code == 200
     assert resp.json() == {"received": True}
@@ -341,8 +348,8 @@ def test_webhook_replay_does_not_double_process(
         lambda **kwargs: receipts.append(kwargs.get("order_id")),
     )
 
-    first = _post_completed_webhook(auth_client, order["id"], monkeypatch)
-    second = _post_completed_webhook(auth_client, order["id"], monkeypatch)
+    first = _post_completed_webhook(auth_client, stripe_stub, monkeypatch)
+    second = _post_completed_webhook(auth_client, stripe_stub, monkeypatch)
 
     assert first.status_code == 200
     assert second.status_code == 200
@@ -355,10 +362,11 @@ def test_webhook_replay_does_not_double_process(
 
 
 def test_webhook_ignores_unknown_order(auth_client, prospect_id, stripe_stub, monkeypatch):
+    stripe_stub.complete_session()
     monkeypatch.setattr(
         stripe.Webhook,
         "construct_event",
-        staticmethod(lambda payload, sig, secret: _completed_event(999_999)),
+        staticmethod(lambda payload, sig, secret: _completed_event("cs_test_unknown")),
     )
     resp = auth_client.post(
         "/billing/webhook",
@@ -380,13 +388,7 @@ def test_get_order_syncs_paid_status_from_stripe(
     order = _create_order(auth_client, prospect_id)
 
     # Stripe now reports the session as paid.
-    stripe_stub.retrieved_session = {
-        "id": "cs_test_created",
-        "status": "complete",
-        "payment_status": "paid",
-        "amount_total": 100,
-        "currency": "usd",
-    }
+    stripe_stub.complete_session()
 
     fetched = auth_client.get(f"/gift-orders/{order['id']}").json()
     assert fetched["payment_status"] == "paid"
@@ -450,14 +452,14 @@ def test_webhook_passes_raw_body_to_construct_event(
     auth_client, prospect_id, stripe_stub, monkeypatch
 ):
     """Signature verification must see the exact raw request body (TEST.MD §12.2)."""
-    order = _create_order(auth_client, prospect_id)
+    _create_order(auth_client, prospect_id)
     seen: dict = {}
 
     def _capture(payload, sig, secret):
         seen["payload"] = payload
         seen["sig"] = sig
         seen["secret"] = secret
-        return _completed_event(order["id"])
+        return _completed_event()
 
     monkeypatch.setattr(stripe.Webhook, "construct_event", staticmethod(_capture))
     raw = b'{"id":"evt_test_raw_body"}'
@@ -476,13 +478,7 @@ def test_list_gift_orders_sync_not_required_for_listing(
 ):
     """Listing does not auto-reconcile; detail GET does."""
     order = _create_order(auth_client, prospect_id)
-    stripe_stub.retrieved_session = {
-        "id": "cs_test_created",
-        "status": "complete",
-        "payment_status": "paid",
-        "amount_total": 100,
-        "currency": "usd",
-    }
+    stripe_stub.complete_session()
 
     listed = auth_client.get("/gift-orders").json()
     assert listed[0]["payment_status"] == "pending"
@@ -497,23 +493,13 @@ def test_webhook_unpaid_does_not_mark_paid(
     """checkout.session.completed without payment_status=paid must not fulfill."""
     order = _create_order(auth_client, prospect_id)
 
-    event = {
-        "type": "checkout.session.completed",
-        "data": {
-            "object": {
-                "id": "cs_test_created",
-                "mode": "payment",
-                "metadata": {"gift_order_id": str(order["id"])},
-                "payment_status": "unpaid",
-                "amount_total": 100,
-                "currency": "usd",
-            }
-        },
-    }
+    # Stripe reports the completed session as still unpaid (a delayed payment method).
+    stripe_stub.complete_session()
+    stripe_stub.retrieved_session["payment_status"] = "unpaid"
     monkeypatch.setattr(
         stripe.Webhook,
         "construct_event",
-        staticmethod(lambda payload, sig, secret: event),
+        staticmethod(lambda payload, sig, secret: _completed_event()),
     )
     resp = auth_client.post(
         "/billing/webhook",

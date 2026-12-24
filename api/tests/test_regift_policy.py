@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
-from conftest import create_order, create_prospect, mark_order_paid_db, signup
+from conftest import create_order, create_prospect, mark_order_paid_db, save_card_db, signup
 from app.db import SessionLocal
 from app.integrations.crypto import encrypt_token
 from app.models import (
@@ -188,7 +188,7 @@ def test_retry_error_event_creates_order(auth_client, stripe_stub, monkeypatch):
     monkeypatch.setattr("app.integrations.reminders.send_auto_order_checkout", lambda **_k: None)
 
     with patch(
-        "app.integrations.reminders.create_checkout_session_for_orders",
+        "app.integrations.reminders.place_orders",
         side_effect=RuntimeError("stripe down"),
     ):
         failed = _post_stage(auth_client, connection_id, "006RETRYERR", **SHIP_TO)
@@ -269,7 +269,7 @@ def test_retry_scoped_to_owner(auth_client, make_client, stripe_stub, monkeypatc
     monkeypatch.setattr("app.integrations.reminders.send_auto_order_checkout", lambda **_k: None)
 
     with patch(
-        "app.integrations.reminders.create_checkout_session_for_orders",
+        "app.integrations.reminders.place_orders",
         side_effect=RuntimeError("stripe down"),
     ):
         failed = _post_stage(auth_client, connection_id, "006OWNERRETRY", **SHIP_TO)
@@ -278,3 +278,76 @@ def test_retry_scoped_to_owner(auth_client, make_client, stripe_stub, monkeypatc
     other = signup(make_client(), "regift-other@example.com")
     assert other.get("/integrations/events").json() == []
     assert other.post(f"/integrations/events/{event_id}/retry").status_code == 404
+
+
+def test_auto_order_with_card_on_file_is_charged_without_checkout_email(
+    auth_client, stripe_stub, monkeypatch
+):
+    me = auth_client.get("/auth/me").json()
+    connection_id = _seed_crm(me["user_id"])
+    _enable_auto_order(me["user_id"])
+    save_card_db("seller@example.com")
+    checkout_emails: list[dict] = []
+    monkeypatch.setattr(
+        "app.integrations.reminders.send_auto_order_checkout",
+        lambda **kw: checkout_emails.append(kw),
+    )
+
+    resp = _post_stage(auth_client, connection_id, "006CARDONFILE", **SHIP_TO)
+
+    assert resp.json()["status"] == "auto_ordered"
+    assert resp.json()["checkout_url"] is None
+    assert checkout_emails == []
+    assert len(stripe_stub.payment_intent_create_calls) == 1
+    (order,) = auth_client.get("/gift-orders").json()
+    assert order["payment_status"] == "paid"
+
+
+def test_auto_order_without_card_emails_checkout_link(auth_client, stripe_stub, monkeypatch):
+    me = auth_client.get("/auth/me").json()
+    connection_id = _seed_crm(me["user_id"])
+    _enable_auto_order(me["user_id"])
+    checkout_emails: list[dict] = []
+    monkeypatch.setattr(
+        "app.integrations.reminders.send_auto_order_checkout",
+        lambda **kw: checkout_emails.append(kw),
+    )
+
+    resp = _post_stage(auth_client, connection_id, "006NOCARD")
+
+    # No address yet: a setup Checkout saves the card that pays when the address arrives.
+    assert resp.json()["checkout_url"] == stripe_stub.created_session["url"]
+    assert [kw["checkout_url"] for kw in checkout_emails] == [resp.json()["checkout_url"]]
+    assert stripe_stub.session_create_calls[0]["mode"] == "setup"
+
+
+def test_regift_counts_an_unpaid_order_whose_recipient_was_emailed(
+    auth_client, stripe_stub, monkeypatch
+):
+    me = auth_client.get("/auth/me").json()
+    connection_id = _seed_crm(me["user_id"])
+    _enable_auto_order(me["user_id"])
+    save_card_db("seller@example.com")
+    monkeypatch.setattr(
+        "app.stripe_payments.send_recipient_address_request", lambda **_kwargs: None
+    )
+
+    first = _post_stage(auth_client, connection_id, "006EMAILED1")
+    assert first.json()["status"] == "auto_ordered"
+
+    second = _post_stage(auth_client, connection_id, "006EMAILED2")
+    assert second.json()["status"] == "skipped_regift"
+    assert second.json()["recent_order_id"] == first.json()["order_id"]
+
+
+def test_regift_ignores_an_order_still_waiting_on_checkout(auth_client, stripe_stub, monkeypatch):
+    me = auth_client.get("/auth/me").json()
+    connection_id = _seed_crm(me["user_id"])
+    _enable_auto_order(me["user_id"])
+    monkeypatch.setattr("app.integrations.reminders.send_auto_order_checkout", lambda **_k: None)
+
+    first = _post_stage(auth_client, connection_id, "006UNPAID1")
+    assert first.json()["status"] == "auto_ordered"
+
+    second = _post_stage(auth_client, connection_id, "006UNPAID2")
+    assert second.json()["status"] == "auto_ordered"

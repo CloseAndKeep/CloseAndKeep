@@ -117,6 +117,47 @@ class StripeStub:
             "unit_amount": 100,
             "currency": "usd",
         }
+        self.session_retrieve_calls: list[tuple[str, dict]] = []
+        # Off-session charges of the card on file.
+        self.payment_intent_create_calls: list[dict] = []
+        self.payment_intent_decline: Exception | None = None
+        self.payment_method_retrieve_calls: list[tuple[str, str]] = []
+        self.payment_method_detach_calls: list[str] = []
+        self.retrieved_payment_method = {
+            "id": "pm_test_saved",
+            "type": "card",
+            "card": {"brand": "visa", "last4": "4242"},
+        }
+
+    # --- test helpers -------------------------------------------------------
+    def complete_session(
+        self,
+        mode: str = "payment",
+        *,
+        amount_total: int | None = 100,
+        payment_method: str = "pm_test_new",
+        customer: str = "cus_test_123",
+    ) -> None:
+        """Make Session.retrieve return a completed session, expanded like fulfillment asks."""
+        intent = {"payment_method": {"id": payment_method, "customer": customer}}
+        self.retrieved_session = {
+            "status": "complete",
+            "mode": mode,
+            "customer": customer,
+            "payment_status": "paid" if mode == "payment" else "no_payment_required",
+            "amount_total": amount_total if mode == "payment" else None,
+            "currency": "usd",
+            "payment_intent": {"id": "pi_test_checkout", **intent} if mode == "payment" else None,
+            "setup_intent": {"id": "seti_test_checkout", **intent} if mode == "setup" else None,
+        }
+
+    def decline_saved_card(self, code: str = "card_declined") -> None:
+        """Make the next PaymentIntent.create fail like a 402 card decline."""
+        import stripe
+
+        self.payment_intent_decline = stripe.error.CardError(
+            "Your card was declined.", None, code, http_status=402
+        )
 
     # --- fake Stripe SDK surface --------------------------------------------
     def _session_create(self, **params):
@@ -131,7 +172,8 @@ class StripeStub:
             session["url"] = f"https://checkout.stripe.test/pay/{session_id}"
         return session
 
-    def _session_retrieve(self, session_id, **_kwargs):
+    def _session_retrieve(self, session_id, **kwargs):
+        self.session_retrieve_calls.append((session_id, kwargs))
         result = dict(self.retrieved_session)
         result.setdefault("id", session_id)
         return result
@@ -153,6 +195,20 @@ class StripeStub:
         result = dict(self.retrieved_price)
         result["id"] = price_id
         return result
+
+    def _payment_intent_create(self, **params):
+        self.payment_intent_create_calls.append(params)
+        if self.payment_intent_decline is not None:
+            raise self.payment_intent_decline
+        return {"id": f"pi_test_{len(self.payment_intent_create_calls)}", "status": "succeeded"}
+
+    def _customer_payment_method_retrieve(self, customer_id, payment_method_id, **_kwargs):
+        self.payment_method_retrieve_calls.append((customer_id, payment_method_id))
+        return {**self.retrieved_payment_method, "id": payment_method_id}
+
+    def _payment_method_detach(self, payment_method_id, **_kwargs):
+        self.payment_method_detach_calls.append(payment_method_id)
+        return {"id": payment_method_id, "customer": None}
 
     def _customer_create(self, **params):
         self.customer_create_calls.append(params)
@@ -183,6 +239,13 @@ def stripe_stub(monkeypatch):
     monkeypatch.setattr(stripe.Customer, "create", staticmethod(stub._customer_create))
     monkeypatch.setattr(stripe.Customer, "retrieve", staticmethod(stub._customer_retrieve))
     monkeypatch.setattr(stripe.Price, "retrieve", staticmethod(stub._price_retrieve))
+    monkeypatch.setattr(stripe.PaymentIntent, "create", staticmethod(stub._payment_intent_create))
+    monkeypatch.setattr(
+        stripe.Customer,
+        "retrieve_payment_method",
+        staticmethod(stub._customer_payment_method_retrieve),
+    )
+    monkeypatch.setattr(stripe.PaymentMethod, "detach", staticmethod(stub._payment_method_detach))
     return stub
 
 
@@ -279,6 +342,19 @@ def create_order(client, prospect_id: int, gift_id: str = "cookies-4"):
     resp = client.post("/gift-orders", json=make_order_payload(prospect_id, gift_id))
     assert resp.status_code == 201, resp.text
     return resp.json()
+
+
+def save_card_db(email: str, payment_method: str = "pm_test_saved") -> None:
+    """Give a user a card on file directly in the DB, as a completed Checkout would."""
+    from app.db import SessionLocal
+    from app.models import UserModel
+    from sqlalchemy import select
+
+    with SessionLocal() as db:
+        user = db.scalar(select(UserModel).where(UserModel.email == email.strip().lower()))
+        user.stripe_customer_id = "cus_test_123"
+        user.stripe_default_payment_method_id = payment_method
+        db.commit()
 
 
 def mark_order_paid_db(order_id: int) -> None:

@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
-from secrets import compare_digest, randbelow, token_urlsafe
+from secrets import compare_digest, token_urlsafe
 import logging
 import re
 
@@ -17,6 +17,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from .address_requests import (
+    address_request_link_values,
     expire_address_request,
     list_expired_address_requests,
     resend_address_request,
@@ -89,11 +90,17 @@ from .shipping_address import (
 from .stripe_payments import (
     AUTO_ORDER_GIFT_IDS,
     _gift_label,
+    charge_after_address,
     close_checkout_before_cancel,
-    create_checkout_session_for_orders,
+    create_checkout_session,
     ensure_stripe_webhook_configured,
-    fulfill_order_from_checkout_session,
+    forget_card_after_brand_change,
+    fulfill_checkout,
     list_gift_prices,
+    order_url,
+    place_orders,
+    remove_saved_card,
+    saved_card_summary,
     sync_order_payment_from_stripe,
 )
 
@@ -845,26 +852,6 @@ def _clear_session_cookie(response: Response) -> None:
     response.delete_cookie(key=settings.session_cookie_name)
 
 
-def _address_request_expiry() -> datetime:
-    return datetime.now(UTC) + timedelta(days=settings.address_request_ttl_days)
-
-
-def _mint_address_request_token() -> tuple[str, datetime]:
-    return token_urlsafe(32), _address_request_expiry()
-
-
-def _mint_redeem_code(db: Session) -> str:
-    """Allocate a short human redeem code like CK-48291."""
-    for _ in range(40):
-        code = f"CK-{randbelow(100_000):05d}"
-        exists = db.scalar(
-            select(GiftOrderModel.id).where(GiftOrderModel.redeem_code == code).limit(1)
-        )
-        if exists is None:
-            return code
-    raise HTTPException(status_code=500, detail="Unable to allocate a redeem code.")
-
-
 def _normalize_redeem_code(raw: str) -> str:
     return re.sub(r"\s+", "", (raw or "").strip()).upper()
 
@@ -1039,10 +1026,6 @@ def _admin_gift_order_response(
         prospect_name=prospect.name if prospect else "",
         prospect_email=prospect.email if prospect else "",
     )
-
-
-def _order_detail_url(order_id: int) -> str:
-    return f"{settings.web_base_url.rstrip('/')}/orders/{order_id}"
 
 
 def _bearer_token(request: Request) -> str | None:
@@ -1433,11 +1416,14 @@ def _user_has_oauth_crm_connection(user_id: int, db: Session) -> bool:
     return row is not None
 
 
+MeResponse = dict[str, str | int | bool | dict[str, str | None] | None]
+
+
 def _me_response(
     user: UserModel,
     db: Session | None = None,
-) -> dict[str, str | int | bool | None]:
-    payload: dict[str, str | int | bool | None] = {
+) -> MeResponse:
+    payload: MeResponse = {
         "user_id": user.id,
         "email": user.email,
         "name": user.name,
@@ -1449,6 +1435,7 @@ def _me_response(
         "auto_order_enabled": bool(user.auto_order_enabled),
         "auto_order_gift_id": user.auto_order_gift_id,
         "crm_connected": False,
+        "saved_card": saved_card_summary(user),
     }
     if db is not None:
         payload["crm_connected"] = _user_has_oauth_crm_connection(user.id, db)
@@ -1459,7 +1446,7 @@ def _me_response(
 def me(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict[str, str | int | bool | None]:
+) -> MeResponse:
     return _me_response(current_user, db)
 
 
@@ -1468,7 +1455,7 @@ def update_billing_prefs(
     payload: BillingPrefsUpdateRequest,
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict[str, str | int | bool | None]:
+) -> MeResponse:
     if current_user.role == "guest":
         raise HTTPException(
             status_code=403,
@@ -1507,6 +1494,35 @@ def update_billing_prefs(
     return _me_response(current_user, db)
 
 
+@app.post("/auth/me/payment-method/setup", response_model=StripeCheckoutResponse)
+def setup_my_payment_method(
+    request: Request,
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> StripeCheckoutResponse:
+    """Checkout in setup mode to add or replace the card on file."""
+    _enforce_order_create_rate_limit(request, current_user)
+    if current_user.role == "guest":
+        raise HTTPException(status_code=403, detail="Guest accounts cannot save a card.")
+    checkout_url = create_checkout_session(
+        [],
+        current_user,
+        db,
+        origin=request.headers.get("origin"),
+        return_path="/profile",
+    )
+    return StripeCheckoutResponse(checkout_url=checkout_url)
+
+
+@app.delete("/auth/me/payment-method")
+def delete_my_payment_method(
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> MeResponse:
+    remove_saved_card(current_user, db)
+    return _me_response(current_user, db)
+
+
 @app.get("/auth/me/avatar")
 def get_my_avatar(current_user: UserModel = Depends(get_current_user)) -> Response:
     if not current_user.avatar_data:
@@ -1523,7 +1539,7 @@ async def upload_my_avatar(
     file: UploadFile = File(...),
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict[str, str | int | bool | None]:
+) -> MeResponse:
     content_type = (file.content_type or "").strip().lower()
     if content_type not in _AVATAR_CONTENT_TYPES:
         raise HTTPException(
@@ -1551,7 +1567,7 @@ async def upload_my_avatar(
 def delete_my_avatar(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict[str, str | int | bool | None]:
+) -> MeResponse:
     current_user.avatar_data = None
     current_user.avatar_content_type = None
     db.add(current_user)
@@ -1640,8 +1656,15 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)) -> dic
         # Raised by construct_event when the request body is not valid JSON.
         raise HTTPException(status_code=400, detail="Invalid Stripe webhook payload.")
 
-    if event["type"] == "checkout.session.completed":
-        fulfill_order_from_checkout_session(event["data"]["object"], db)
+    # Stripe: Fulfill orders > Create a payment event handler
+    if event["type"] in {
+        "checkout.session.completed",
+        "checkout.session.async_payment_succeeded",
+    }:
+        fulfill_checkout(event["data"]["object"]["id"], db)
+    # Stripe: CITs and MITs > Card brand changes
+    elif event["type"] == "payment_method.automatically_updated":
+        forget_card_after_brand_change(event["data"], db)
 
     return {"received": True}
 
@@ -1884,8 +1907,6 @@ def create_gift_order(
                 status_code=403,
                 detail="Guest accounts cannot request a shipping address from the recipient.",
             )
-        token, expires_at = _mint_address_request_token()
-        redeem_code = _mint_redeem_code(db)
         order = GiftOrderModel(
             owner_user_id=current_user.id,
             prospect_id=payload.prospect_id,
@@ -1900,56 +1921,44 @@ def create_gift_order(
             note=payload.note.strip(),
             status="no_address",
             payment_status="pending",
-            address_request_token=token,
-            redeem_code=redeem_code,
-            address_request_expires_at=expires_at,
+            **address_request_link_values(db),
             address_request_sent_at=None,
             address_requested=True,
         )
-        db.add(order)
-        db.commit()
-        db.refresh(order)
-        response = _gift_order_response(
-                order, include_analytics=True
-            )
-        return GiftOrderCreateResponse(**response.model_dump())
-
-    address_values = shipping_address_values(
-        parts=parts_from_shipping_payload(payload),
-        blob=payload.shipping_address,
-    )
-    order = GiftOrderModel(
-        owner_user_id=current_user.id,
-        prospect_id=payload.prospect_id,
-        gift_id=payload.gift_id.strip(),
-        recipient_name=payload.recipient_name.strip(),
-        **address_values,
-        note=payload.note.strip(),
-        status="pending_payment",
-        payment_status="pending",
-    )
+    else:
+        order = GiftOrderModel(
+            owner_user_id=current_user.id,
+            prospect_id=payload.prospect_id,
+            gift_id=payload.gift_id.strip(),
+            recipient_name=payload.recipient_name.strip(),
+            **shipping_address_values(
+                parts=parts_from_shipping_payload(payload),
+                blob=payload.shipping_address,
+            ),
+            note=payload.note.strip(),
+            status="pending_payment",
+            payment_status="pending",
+        )
     db.add(order)
     db.commit()
     db.refresh(order)
 
     try:
-        checkout_url = create_checkout_session_for_orders(
+        checkout_url = place_orders(
             [order],
             current_user,
             db,
             origin=request.headers.get("origin"),
         )
     except HTTPException:
-        # Checkout could not be created (e.g. Stripe not configured). Don't leave
+        # Payment could not start (e.g. Stripe not configured). Don't leave
         # behind an unpayable pending order.
         db.delete(order)
         db.commit()
         raise
 
     db.refresh(order)
-    response = _gift_order_response(
-                order, include_analytics=True
-            )
+    response = _gift_order_response(order, include_analytics=True)
     return GiftOrderCreateResponse(**response.model_dump(), checkout_url=checkout_url)
 
 
@@ -2059,7 +2068,6 @@ async def import_gift_orders_csv(
 
     created: list[GiftOrderCreateResponse] = []
     staged_orders: list[GiftOrderModel] = []
-    batch_checkout_url: str | None = None
 
     try:
         for row in parsed_rows:
@@ -2071,7 +2079,6 @@ async def import_gift_orders_csv(
                 db=db,
             )
             if row.request_recipient_address:
-                token, expires_at = _mint_address_request_token()
                 order = GiftOrderModel(
                     owner_user_id=current_user.id,
                     prospect_id=prospect.id,
@@ -2082,9 +2089,7 @@ async def import_gift_orders_csv(
                     note=row.note,
                     status="no_address",
                     payment_status="pending",
-                    address_request_token=token,
-                    redeem_code=_mint_redeem_code(db),
-                    address_request_expires_at=expires_at,
+                    **address_request_link_values(db),
                     address_request_sent_at=None,
                     address_requested=True,
                 )
@@ -2107,37 +2112,22 @@ async def import_gift_orders_csv(
             staged_orders.append(order)
 
         db.commit()
-        for order in staged_orders:
-            db.refresh(order)
-
-        checkout_by_id: dict[int, str] = {}
-
-        known_address = [
-            o
-            for o in staged_orders
-            if o.status == "pending_payment" and o.shipping_address
-        ]
-
-        if known_address:
-            batch_checkout_url = create_checkout_session_for_orders(
-                known_address,
-                current_user,
-                db,
-                origin=request.headers.get("origin"),
-            )
-            for order in known_address:
-                db.refresh(order)
-                checkout_by_id[order.id] = batch_checkout_url
+        # One payment step for the whole file: one charge or one Checkout.
+        batch_checkout_url = place_orders(
+            staged_orders,
+            current_user,
+            db,
+            origin=request.headers.get("origin"),
+        )
 
         for order in staged_orders:
             db.refresh(order)
-            response = _gift_order_response(
-                order, include_analytics=True
-            )
+            response = _gift_order_response(order, include_analytics=True)
             created.append(
                 GiftOrderCreateResponse(
                     **response.model_dump(),
-                    checkout_url=checkout_by_id.get(order.id),
+                    # Only the orders this file's Checkout covers link to it.
+                    checkout_url=batch_checkout_url if order.stripe_checkout_session_id else None,
                 )
             )
     except Exception:
@@ -2207,6 +2197,8 @@ def _submit_shipping_for_order(
     db.add(order)
     db.commit()
     db.refresh(order)
+    # The recipient sees success whether or not the card on file pays.
+    charge_after_address(order, db)
 
     return AddressRequestPublicResponse(
         recipient_name=order.recipient_name,
@@ -2241,7 +2233,7 @@ def _decline_gift_order(
             order_id=order.id,
             orderer_email=owner.email,
             recipient_name=order.recipient_name,
-            order_url=_order_detail_url(order.id),
+            order_url=order_url(order.id),
         )
 
     return AddressRequestPublicResponse(
@@ -2377,7 +2369,7 @@ def checkout_gift_order(
     if not order or order.owner_user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Gift order not found.")
 
-    checkout_url = create_checkout_session_for_orders(
+    checkout_url = create_checkout_session(
         [order],
         current_user,
         db,
@@ -2493,7 +2485,7 @@ def _admin_apply_shipping_address(
     payload: AdminOrderUpdateRequest,
     db: Session,
 ) -> GiftOrderModel:
-    """Set or correct ship-to. An order waiting on its address moves to pending_payment."""
+    """Set or correct ship-to. An order waiting on its address is charged now."""
     if order.status == "canceled":
         raise HTTPException(
             status_code=400,
@@ -2515,6 +2507,9 @@ def _admin_apply_shipping_address(
     db.add(order)
     db.commit()
     db.refresh(order)
+    if was_waiting:
+        charge_after_address(order, db)
+        db.refresh(order)
     return order
 
 
@@ -2575,7 +2570,7 @@ def admin_update_gift_order(
             recipient_name=order.recipient_name,
             gift_label=_gift_label(order.gift_id),
             tracking_number=order.tracking_number,
-            order_url=_order_detail_url(order.id),
+            order_url=order_url(order.id),
         )
     return _admin_gift_order_response(
         order,

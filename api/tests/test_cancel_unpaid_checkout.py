@@ -47,14 +47,8 @@ def _cancel(admin_client, order_id: int):
 
 def _finish_checkout(stripe_stub, **overrides) -> None:
     """The seller completed checkout and our webhook has not arrived yet."""
-    stripe_stub.retrieved_session = {
-        **stripe_stub.retrieved_session,
-        "status": "complete",
-        "url": None,
-        "amount_total": 100,
-        "currency": "usd",
-        **overrides,
-    }
+    stripe_stub.complete_session()
+    stripe_stub.retrieved_session.update(url=None, **overrides)
 
 
 # --- The bug -----------------------------------------------------------------

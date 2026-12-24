@@ -776,12 +776,12 @@ def send_cookie_reminder(
     )
 
 
-def _seller_view_order_html(order_url: str) -> str:
+def _seller_view_order_html(order_url: str, label: str = "View order") -> str:
     esc = html.escape
     return (
         f"<p><a href='{esc(order_url)}' style='display:inline-block;padding:10px 16px;"
         "background:#8B5E3C;color:#fff;text-decoration:none;border-radius:8px'>"
-        "View order</a></p>"
+        f"{esc(label)}</a></p>"
     )
 
 
@@ -880,6 +880,45 @@ def send_seller_order_delivered(
         text_body=text_body,
         html_body=html_body,
         context=f"seller-order-delivered order_id={order_id}",
+    )
+
+
+def send_seller_payment_needed(
+    *,
+    order_id: int,
+    seller_email: str,
+    recipient_name: str,
+    gift_label: str,
+    reason: str,
+    order_url: str,
+) -> None:
+    """Tell the AE the recipient gave an address but the card on file couldn't pay."""
+    to = seller_email.strip().lower()
+    if not to:
+        logger.warning("Seller email empty; skipping payment-needed notice.")
+        return
+
+    subject = f"Payment needed — order #{order_id}"
+    text_body = (
+        f"{recipient_name} shared a shipping address for your cookie gift ({gift_label}).\n\n"
+        f"{reason} Complete checkout to send the gift.\n\n"
+        f"Complete checkout: {order_url}\n"
+    )
+    esc = html.escape
+    html_body = (
+        "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px;line-height:1.5'>"
+        f"<p><strong>{esc(recipient_name)}</strong> shared a shipping address for your cookie "
+        f"gift ({esc(gift_label)}).</p>"
+        f"<p>{esc(reason)} Complete checkout to send the gift.</p>"
+        f"{_seller_view_order_html(order_url, 'Complete checkout')}"
+        "</body></html>"
+    )
+    _send(
+        to=to,
+        subject=subject,
+        text_body=text_body,
+        html_body=html_body,
+        context=f"seller-payment-needed order_id={order_id}",
     )
 
 

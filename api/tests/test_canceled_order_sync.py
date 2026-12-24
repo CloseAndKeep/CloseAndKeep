@@ -5,15 +5,6 @@ from __future__ import annotations
 import pytest
 from conftest import create_order
 
-PAID_SESSION = {
-    "id": "cs_test_created",
-    "mode": "payment",
-    "status": "complete",
-    "payment_status": "paid",
-    "amount_total": 100,
-    "currency": "usd",
-}
-
 
 @pytest.fixture
 def sent(monkeypatch) -> list[str]:
@@ -85,14 +76,14 @@ def _saved(order_id: int) -> tuple[str, str]:
 
 def test_money_taken_after_a_cancel_still_shows_as_paid(order, stripe_stub, sent, view):
     _set_order(order["id"], payment_status="canceled", status="canceled")
-    stripe_stub.retrieved_session = PAID_SESSION
+    stripe_stub.complete_session()
 
     assert view(order["id"]) == ("paid", "canceled")
     assert sent == ["receipt", "ops"]
 
 
 def test_viewing_an_unpaid_order_still_syncs(order, stripe_stub, sent, view):
-    stripe_stub.retrieved_session = PAID_SESSION
+    stripe_stub.complete_session()
 
     assert view(order["id"]) == ("paid", "queued")
     assert _saved(order["id"]) == ("paid", "queued")
