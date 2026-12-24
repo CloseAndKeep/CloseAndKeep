@@ -385,7 +385,7 @@ def build_redirect_url(
 
 
 def _verify_pkce(code_verifier: str, code_challenge: str) -> bool:
-    digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
+    digest = hashlib.sha256(code_verifier.encode("utf-8")).digest()
     computed = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
     return computed == code_challenge
 
@@ -462,9 +462,9 @@ def exchange_authorization_code(
 
     expected_resource = mcp_resource_url()
     if resource and resource.rstrip("/") != expected_resource.rstrip("/"):
-        raise HTTPException(status_code=400, detail="invalid_resource")
+        raise HTTPException(status_code=400, detail="invalid_target")
     if record.resource.rstrip("/") != expected_resource.rstrip("/"):
-        raise HTTPException(status_code=400, detail="invalid_resource")
+        raise HTTPException(status_code=400, detail="invalid_target")
 
     user = db.get(UserModel, record.user_id)
     if user is None or not user_eligible_for_mcp(user):
@@ -512,7 +512,7 @@ def refresh_access_token(
 
     expected = mcp_resource_url()
     if resource and resource.rstrip("/") != expected.rstrip("/"):
-        raise HTTPException(status_code=400, detail="invalid_resource")
+        raise HTTPException(status_code=400, detail="invalid_target")
 
     # Rotate: revoke old pair, issue new.
     record.revoked_at = datetime.now(UTC)
