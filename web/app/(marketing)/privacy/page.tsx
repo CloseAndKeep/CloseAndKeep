@@ -271,7 +271,40 @@ export default function PrivacyPage() {
         </section>
 
         <section>
-          <h2 className="font-display text-xl text-espresso">9. Third-Party Links</h2>
+          <h2 className="font-display text-xl text-espresso">9. AI Assistants</h2>
+          <p className="mt-2">
+            You can connect an AI assistant, such as Claude or ChatGPT, to your CloseAndKeep account.
+            When you do:
+          </p>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            <li>
+              <span className="font-medium text-espresso">What we receive:</span> only what the
+              assistant sends to our tools, such as a prospect&rsquo;s name and email, a shipping
+              address, and a gift note. We do not receive the rest of your chat. We keep these
+              details, including gift drafts you do not confirm, as described in Section 4.
+            </li>
+            <li>
+              <span className="font-medium text-espresso">What the assistant receives:</span> the
+              prospects, gift options, and orders from your account that it asks for. The company
+              that provides the assistant handles that information, and your chat, under its own
+              privacy policy.
+            </li>
+            <li>
+              <span className="font-medium text-espresso">Payments:</span> you pay on Stripe&rsquo;s
+              checkout page, or through monthly billing if you turned it on. We never ask for card
+              numbers in chat.
+            </li>
+            <li>
+              <span className="font-medium text-espresso">Access:</span> we store the name of the
+              assistant and hashed access tokens. To end access right away, disconnect the
+              assistant on the AI connections page in your account. Otherwise, access ends after 30
+              days without use.
+            </li>
+          </ul>
+        </section>
+
+        <section>
+          <h2 className="font-display text-xl text-espresso">10. Third-Party Links</h2>
           <p className="mt-2">
             Our Service may contain links to third-party websites (for example, Stripe&rsquo;s
             checkout pages). This Privacy Policy does not apply to those third-party sites, and we
@@ -280,7 +313,7 @@ export default function PrivacyPage() {
         </section>
 
         <section>
-          <h2 className="font-display text-xl text-espresso">10. Changes to This Policy</h2>
+          <h2 className="font-display text-xl text-espresso">11. Changes to This Policy</h2>
           <p className="mt-2">
             We may update this Privacy Policy from time to time. If we make material changes, we will
             update the &ldquo;Last updated&rdquo; date above and, where appropriate, notify customers
@@ -289,7 +322,7 @@ export default function PrivacyPage() {
         </section>
 
         <section>
-          <h2 className="font-display text-xl text-espresso">11. Contact Us</h2>
+          <h2 className="font-display text-xl text-espresso">12. Contact Us</h2>
           <p className="mt-2">
             If you have questions about this Privacy Policy or want to exercise your privacy rights,
             contact us at:

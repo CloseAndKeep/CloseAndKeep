@@ -76,7 +76,7 @@ Also out of scope unless the owner reopens them: team/pod wallets, shared CRM or
 
 ## Owner calls
 
-- Next: MCP Connect plan [`docs/mcp-orders.md`](mcp-orders.md) (OAuth; Claude + ChatGPT + Cursor UI) when ready to build; else Still in play / Dashboard `TEST1C`
+- Next: submit MCP Connect to the Claude directory (checklist in [`docs/mcp-orders.md`](mcp-orders.md#claude-directory-listing)); else Still in play / Dashboard `TEST1C`
 - Done: #1 seller status emails; H → AI Helper: Order Cookies (`/developers/ai`); API skill demoted
 - Like: discount / 1¢ test code (app/docs done; Dashboard `TEST1C` remaining); MCP Connect as a future main Use with AI story
 - Parked: Crumbl-first / Levain-fallback Cursor fulfill (`docs/bakery-fulfill-later.md`)

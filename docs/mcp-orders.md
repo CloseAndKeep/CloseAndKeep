@@ -101,10 +101,10 @@ Reuse existing HTTP handlers; do not invent a second order model.
 |------|---------|--------|
 | `list_gifts` | `GET /gifts` | Pack ids + prices |
 | `list_prospects` | `GET /prospects` | Dedupe by email before create |
-| `create_prospect` | `POST /prospects` | Only if no email match |
+| `create_prospect` | `POST /prospects` | Returns the existing prospect if the email matches |
 | `draft_gift_order` | In-memory / short-lived DB draft | Returns draft id + summary; **does not** create a gift order |
 | `confirm_gift_order` | `POST /gift-orders` | Requires `draft_id` issued to this user/token; creates order; returns `checkout_url` |
-| `get_gift_order` | `GET /gift-orders/{id}` | Status |
+| `get_gift_order` | `GET /gift-orders/{id}` | Status; checks Stripe and saves a new payment, so it is not read-only |
 | `list_gift_orders` | `GET /gift-orders` | Match by email/name when id unknown |
 
 **Confirm gate (locked — server-side, not prompt-only):**
@@ -114,7 +114,7 @@ The MCP server **cannot** see chat turns, so a single `create_gift_order` tool c
 1. `draft_gift_order` — validates fields, stores a short-lived draft (TTL ~10 minutes, hashed token ownership), returns a human-readable summary + `draft_id`.
 2. `confirm_gift_order` — only accepts a valid, unexpired, unused `draft_id` for this access token’s user; then calls existing `POST /gift-orders`.
 
-Tool descriptions still tell the model to restate the draft and wait for an explicit yes before calling confirm. That is defense in depth; **authorization to create is the draft id**, not model obedience.
+The server instructions (`SERVER_INSTRUCTIONS`) ask for an explicit yes before confirm, and `confirm_gift_order` is marked destructive so the AI app can ask for approval. That is defense in depth; **authorization to create is the draft id**, not model obedience.
 
 **Other hard rules:**
 
@@ -217,9 +217,27 @@ No PAN. Do not store raw tokens — hash at rest like `cak_` keys.
 
 - [x] Homepage section CTA → Use with AI (infra smoke passed; seller still must Connect once in Claude/ChatGPT/Cursor)
 - [x] Seller-facing MCP URL = live Render host (`closeandkeep-api.onrender.com/mcp`) until `api.closeandkeep.com` DNS exists
-- Optional: Claude connector directory submission; Cursor Marketplace listing
+- Claude connector directory: see [Claude directory listing](#claude-directory-listing)
+- Optional: Cursor Marketplace listing
 - Optional: `api.closeandkeep.com` / `mcp.closeandkeep.com` brand DNS
 - Optional: `Idempotency-Key`; scoped `cak_` keys alignment
+
+## Claude directory listing
+
+Sources: Claude's [submission checklist](https://claude.com/docs/connectors/building/submission) and [review criteria](https://claude.com/docs/connectors/building/review-criteria), the MCP project's posts on [tool annotations](https://blog.modelcontextprotocol.io/posts/2026-03-16-tool-annotations/) and [server instructions](https://blog.modelcontextprotocol.io/posts/2025-11-03-using-server-instructions/), and OpenAI's [plugin reference](https://developers.openai.com/plugins/reference).
+
+Rules for `TOOL_DEFINITIONS` (checked by `api/tests/test_mcp_tool_metadata.py`):
+
+- Every tool has a title and all four hints. `destructiveHint` is for changes that can't be undone, not for every write.
+- Descriptions say what the tool does and when it applies. They don't tell the model how to behave.
+- How the tools fit together goes in `SERVER_INSTRUCTIONS`, kept short.
+
+Before submitting:
+
+- [ ] MCP address on our own domain, because the server domain should match the service
+- [ ] Every tool tried in Claude as a custom connector
+- [ ] Icon, and a paid Claude account owned by CloseAndKeep
+- [x] Setup guide (`/developers/ai`), privacy policy and support page
 
 ## Out of scope
 

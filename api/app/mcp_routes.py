@@ -38,7 +38,7 @@ from .mcp_oauth import (
     user_eligible_for_mcp,
     verify_client,
 )
-from .mcp_tools import TOOL_DEFINITIONS, call_tool, tool_result_content
+from .mcp_tools import SERVER_INSTRUCTIONS, TOOL_DEFINITIONS, call_tool, tool_result_content
 from .models import UserModel
 
 logger = logging.getLogger(__name__)
@@ -389,12 +389,7 @@ def _handle_mcp_message(message: dict, auth, db: Session) -> dict | None:
                     "name": "closeandkeep-orders",
                     "version": "1.0.0",
                 },
-                "instructions": (
-                    "CloseAndKeep cookie gifts for sales teams. "
-                    "Always draft_gift_order, restate the summary, wait for an explicit "
-                    "seller yes, then confirm_gift_order. Never ask for card numbers. "
-                    "Only share checkout_url from tool results."
-                ),
+                "instructions": SERVER_INSTRUCTIONS,
             },
         )
 
