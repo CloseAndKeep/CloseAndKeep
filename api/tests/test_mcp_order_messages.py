@@ -41,19 +41,6 @@ def address_emails(monkeypatch) -> list[str]:
     return sent
 
 
-@pytest.fixture
-def monthly_billing(auth_client) -> None:
-    from app.db import SessionLocal
-    from app.models import UserModel
-
-    with SessionLocal() as db:
-        user = db.get(UserModel, auth_client.get("/auth/me").json()["user_id"])
-        user.billing_mode = "monthly"
-        user.stripe_customer_id = "cus_test_123"
-        user.stripe_default_payment_method_id = "pm_test_card"
-        db.commit()
-
-
 def _place(call, prospect_id: int, **details) -> tuple[str, dict]:
     """Draft and confirm; return the draft summary and the confirm result."""
     draft = call(
@@ -108,27 +95,3 @@ def test_full_address_with_checkout(call, prospect_id, stripe_stub):
     )
     assert "After confirm you will get a Stripe Checkout link to pay." in summary.splitlines()
     assert "payment_intent_data" not in stripe_stub.session_create_calls[-1]
-
-
-def test_address_request_with_monthly_billing(call, prospect_id, address_emails, monthly_billing):
-    summary, placed = _place(call, prospect_id, **ASK)
-
-    assert placed["checkout_url"] is None
-    assert placed["message"] == (
-        "Monthly billing is on, so there is no Checkout link. The recipient has been emailed "
-        "for a shipping address, and the gift is queued when they give one."
-    )
-    assert "confirming will email the recipient right away without a Stripe Checkout click" in summary
-    assert address_emails == ["dana@example.com"]
-    assert placed["order"]["status"] == "no_address"
-
-
-def test_full_address_with_monthly_billing(call, prospect_id, monthly_billing):
-    summary, placed = _place(call, prospect_id, **SHIP)
-
-    assert placed["checkout_url"] is None
-    assert placed["message"] == (
-        "Monthly billing is on; the gift was queued without a Checkout link."
-    )
-    assert "confirming will queue the gift without a Stripe Checkout click" in summary
-    assert placed["order"]["status"] == "queued"

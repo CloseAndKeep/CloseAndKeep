@@ -93,9 +93,6 @@ class StripeStub:
         self.customer_retrieve_calls: list[str] = []
         self.payment_intent_capture_calls: list[dict] = []
         self.payment_intent_cancel_calls: list[dict] = []
-        self.payment_intent_create_calls: list[dict] = []
-        self.customer_modify_calls: list[dict] = []
-        self.setup_intent_retrieve_calls: list[str] = []
         # Response returned by Customer.retrieve. Defaults to a live, existing
         # customer so a stored id is reused; set to None to simulate a customer
         # that does not exist in the current Stripe mode (raises InvalidRequest).
@@ -108,22 +105,6 @@ class StripeStub:
         # Mixed CSV imports create a batch session plus one deferred session per
         # no-address row. Unique ids keep sibling lookups from colliding.
         self._payment_session_seq = 0
-        self.created_setup_session = {
-            "id": "cs_test_setup",
-            "url": "https://checkout.stripe.test/setup/cs_test_setup",
-            "mode": "setup",
-        }
-        self.retrieved_setup_intent = {
-            "id": "seti_test_123",
-            "payment_method": "pm_test_card",
-            "status": "succeeded",
-        }
-        self.created_payment_intent = {
-            "id": "pi_test_offsession",
-            "status": "succeeded",
-            "amount": 100,
-            "currency": "usd",
-        }
         # Response returned by checkout.Session.retrieve (used by session reuse
         # and payment sync). Defaults to an open, unpaid session.
         self.retrieved_session = {
@@ -148,8 +129,6 @@ class StripeStub:
     # --- fake Stripe SDK surface --------------------------------------------
     def _session_create(self, **params):
         self.session_create_calls.append(params)
-        if params.get("mode") == "setup":
-            return dict(self.created_setup_session)
         self._payment_session_seq += 1
         session = dict(self.created_session)
         # Uniquify only while the stub still uses the default id. Tests that
@@ -181,13 +160,6 @@ class StripeStub:
     def _payment_intent_retrieve(self, payment_intent_id, **_kwargs):
         result = dict(self.retrieved_payment_intent)
         result.setdefault("id", payment_intent_id)
-        return result
-
-    def _payment_intent_create(self, **params):
-        self.payment_intent_create_calls.append(params)
-        result = dict(self.created_payment_intent)
-        result["amount"] = params.get("amount", result.get("amount"))
-        result["currency"] = params.get("currency", result.get("currency"))
         return result
 
     def _payment_intent_capture(self, payment_intent_id, **params):
@@ -227,18 +199,6 @@ class StripeStub:
         result.setdefault("id", customer_id)
         return result
 
-    def _customer_modify(self, customer_id, **params):
-        self.customer_modify_calls.append({"id": customer_id, **params})
-        result = dict(self.retrieved_customer or {"id": customer_id})
-        result["id"] = customer_id
-        return result
-
-    def _setup_intent_retrieve(self, setup_intent_id, **_kwargs):
-        self.setup_intent_retrieve_calls.append(setup_intent_id)
-        result = dict(self.retrieved_setup_intent)
-        result.setdefault("id", setup_intent_id)
-        return result
-
 
 @pytest.fixture
 def stripe_stub(monkeypatch):
@@ -251,22 +211,15 @@ def stripe_stub(monkeypatch):
     monkeypatch.setattr(stripe.checkout.Session, "expire", staticmethod(stub._session_expire))
     monkeypatch.setattr(stripe.Customer, "create", staticmethod(stub._customer_create))
     monkeypatch.setattr(stripe.Customer, "retrieve", staticmethod(stub._customer_retrieve))
-    monkeypatch.setattr(stripe.Customer, "modify", staticmethod(stub._customer_modify))
     monkeypatch.setattr(stripe.Price, "retrieve", staticmethod(stub._price_retrieve))
     monkeypatch.setattr(
         stripe.PaymentIntent, "retrieve", staticmethod(stub._payment_intent_retrieve)
-    )
-    monkeypatch.setattr(
-        stripe.PaymentIntent, "create", staticmethod(stub._payment_intent_create)
     )
     monkeypatch.setattr(
         stripe.PaymentIntent, "capture", staticmethod(stub._payment_intent_capture)
     )
     monkeypatch.setattr(
         stripe.PaymentIntent, "cancel", staticmethod(stub._payment_intent_cancel)
-    )
-    monkeypatch.setattr(
-        stripe.SetupIntent, "retrieve", staticmethod(stub._setup_intent_retrieve)
     )
     return stub
 
