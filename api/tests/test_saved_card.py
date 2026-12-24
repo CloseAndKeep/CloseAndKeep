@@ -14,10 +14,16 @@ def mail(monkeypatch) -> dict[str, list[dict]]:
     """Emails sent from payment code, by kind."""
     import app.stripe_payments as sp
 
-    sent: dict[str, list[dict]] = {"address": [], "receipt": [], "payment_needed": []}
+    sent: dict[str, list[dict]] = {
+        "address": [],
+        "receipt": [],
+        "payment_needed": [],
+        "add_card_again": [],
+    }
     monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: sent["address"].append(kw))
     monkeypatch.setattr(sp, "send_orderer_receipt", lambda **kw: sent["receipt"].append(kw))
     monkeypatch.setattr(sp, "send_seller_payment_needed", lambda **kw: sent["payment_needed"].append(kw))
+    monkeypatch.setattr(sp, "send_seller_add_card_again", lambda **kw: sent["add_card_again"].append(kw))
     return sent
 
 
@@ -70,6 +76,15 @@ def _give_address(client, order_id: int):
         json={"shipping_address": "456 Oak Ave\nAustin, TX 78701", "recipient_name": "Dana Buyer"},
     )
     assert resp.status_code == 200, resp.text
+
+
+def _payment_intent_event(event_type: str, stripe_stub, intent_id: str) -> dict:
+    """A payment_intent webhook for the last saved-card charge, with its real metadata."""
+    metadata = stripe_stub.payment_intent_create_calls[-1]["metadata"]
+    return {
+        "type": event_type,
+        "data": {"object": {"id": intent_id, "object": "payment_intent", "metadata": metadata}},
+    }
 
 
 def _post_event(client, monkeypatch, event: dict):
@@ -292,7 +307,8 @@ def test_address_arrival_decline_emails_seller_once(auth_client, prospect_id, st
     (sent,) = mail["payment_needed"]
     assert sent["seller_email"] == SELLER
     assert sent["reason"] == "Your card on file was declined."
-    assert sent["order_url"].endswith(f"/orders/{order['id']}")
+    assert sent["order_ids"] == [order["id"]]
+    assert sent["url"].endswith(f"/orders/{order['id']}")
 
     # Complete checkout on the order page opens a payment-mode Checkout for it.
     pay = auth_client.post(f"/gift-orders/{order['id']}/checkout")
@@ -356,7 +372,7 @@ def test_remove_card_detaches_it(auth_client, prospect_id, stripe_stub):
 
 @pytest.mark.parametrize(("new_brand", "kept"), [("mastercard", False), ("visa", True)])
 def test_card_brand_change_needs_checkout_again(
-    auth_client, stripe_stub, monkeypatch, new_brand, kept
+    auth_client, stripe_stub, mail, monkeypatch, new_brand, kept
 ):
     save_card_db(SELLER)
 
@@ -373,4 +389,178 @@ def test_card_brand_change_needs_checkout_again(
     )
 
     assert (_card_on_file() == "pm_test_saved") is kept
+    assert len(mail["add_card_again"]) == (0 if kept else 1)
 
+
+def test_card_brand_change_emails_seller_once(auth_client, stripe_stub, mail, monkeypatch):
+    save_card_db(SELLER)
+    event = {
+        "type": "payment_method.automatically_updated",
+        "data": {
+            "object": {"id": "pm_test_saved", "card": {"brand": "mastercard", "last4": "4444"}},
+            "previous_attributes": {"card": {"brand": "visa"}},
+        },
+    }
+
+    _post_event(auth_client, monkeypatch, event)
+    _post_event(auth_client, monkeypatch, event)
+
+    (sent,) = mail["add_card_again"]
+    assert sent["seller_email"] == SELLER
+    assert sent["profile_url"].endswith("/profile")
+
+
+# --- payment_intent webhooks settle saved-card charges ----------------------------
+
+
+def test_webhook_success_after_charge_success_marks_paid_once(
+    auth_client, prospect_id, stripe_stub, mail, monkeypatch
+):
+    save_card_db(SELLER)
+    order = create_order(auth_client, prospect_id)
+    assert order["payment_status"] == "paid"
+
+    _post_event(
+        auth_client,
+        monkeypatch,
+        _payment_intent_event("payment_intent.succeeded", stripe_stub, "pi_test_1"),
+    )
+
+    row = _row(order["id"])
+    assert (row.status, row.payment_status) == ("queued", "paid")
+    assert len(mail["receipt"]) == 1
+
+
+def test_webhook_failure_after_declined_charge_emails_seller_once(
+    auth_client, prospect_id, stripe_stub, mail, monkeypatch
+):
+    save_card_db(SELLER)
+    order = _ask_for_address(auth_client, prospect_id)
+    stripe_stub.decline_saved_card()
+    _give_address(auth_client, order["id"])
+    assert len(mail["payment_needed"]) == 1
+
+    _post_event(
+        auth_client,
+        monkeypatch,
+        _payment_intent_event("payment_intent.payment_failed", stripe_stub, "pi_test_declined"),
+    )
+
+    assert len(mail["payment_needed"]) == 1
+    assert _row(order["id"]).payment_status == "pending"
+
+
+def test_declined_at_placement_webhook_does_not_email(
+    auth_client, prospect_id, stripe_stub, mail, monkeypatch
+):
+    """The seller was sent to Checkout already, so the failure webhook adds nothing."""
+    save_card_db(SELLER)
+    stripe_stub.decline_saved_card()
+    assert create_order(auth_client, prospect_id)["checkout_url"]
+
+    _post_event(
+        auth_client,
+        monkeypatch,
+        _payment_intent_event("payment_intent.payment_failed", stripe_stub, "pi_test_declined"),
+    )
+
+    assert mail["payment_needed"] == []
+
+
+@pytest.mark.parametrize(
+    ("event_type", "status", "emails"),
+    [("payment_intent.succeeded", "paid", 0), ("payment_intent.payment_failed", "pending", 1)],
+)
+def test_lost_charge_response_is_settled_by_webhook(
+    auth_client, prospect_id, stripe_stub, mail, monkeypatch, event_type, status, emails
+):
+    save_card_db(SELLER)
+    order = _ask_for_address(auth_client, prospect_id)
+    stripe_stub.lose_charge_response()
+
+    _give_address(auth_client, order["id"])
+
+    # Unknown outcome: no email, no retry, the order waits for the webhook.
+    assert _row(order["id"]).payment_status == "pending"
+    assert mail["payment_needed"] == []
+
+    _post_event(auth_client, monkeypatch, _payment_intent_event(event_type, stripe_stub, "pi_lost"))
+    _post_event(auth_client, monkeypatch, _payment_intent_event(event_type, stripe_stub, "pi_lost"))
+
+    assert _row(order["id"]).payment_status == status
+    assert len(mail["payment_needed"]) == emails
+
+
+def test_lost_charge_response_at_placement_waits_for_webhook(
+    auth_client, prospect_id, stripe_stub, mail, monkeypatch
+):
+    save_card_db(SELLER)
+    stripe_stub.lose_charge_response()
+
+    order = create_order(auth_client, prospect_id)
+
+    # No Checkout: it could charge the card a second time.
+    assert order["checkout_url"] is None
+    assert order["payment_status"] == "pending"
+    _post_event(
+        auth_client,
+        monkeypatch,
+        _payment_intent_event("payment_intent.succeeded", stripe_stub, "pi_lost"),
+    )
+    assert _row(order["id"]).payment_status == "paid"
+
+
+def test_checkout_payment_intent_webhook_is_ignored(
+    auth_client, prospect_id, stripe_stub, mail, monkeypatch
+):
+    order = create_order(auth_client, prospect_id)
+
+    _post_event(
+        auth_client,
+        monkeypatch,
+        {
+            "type": "payment_intent.succeeded",
+            "data": {
+                "object": {"id": "pi_test_checkout", "object": "payment_intent", "metadata": {}}
+            },
+        },
+    )
+
+    assert _row(order["id"]).payment_status == "pending"
+
+
+def test_new_card_after_decline_uses_a_new_idempotency_key(
+    auth_client, prospect_id, stripe_stub, mail
+):
+    import app.stripe_payments as sp
+    from app.db import SessionLocal
+    from app.models import GiftOrderModel, UserModel
+
+    save_card_db(SELLER, "pm_test_card_a")
+    order = _ask_for_address(auth_client, prospect_id)
+    stripe_stub.decline_saved_card()
+    _give_address(auth_client, order["id"])
+
+    save_card_db(SELLER, "pm_test_card_b")
+    stripe_stub.payment_intent_error = None
+    with SessionLocal() as db:
+        row = db.get(GiftOrderModel, order["id"])
+        sp.charge_saved_card([row], db.get(UserModel, row.owner_user_id), db)
+
+    first, second = stripe_stub.payment_intent_create_calls
+    assert (first["payment_method"], second["payment_method"]) == ("pm_test_card_a", "pm_test_card_b")
+    assert first["idempotency_key"] != second["idempotency_key"]
+    assert _row(order["id"]).payment_status == "paid"
+
+
+def test_long_order_id_lists_continue_in_extra_metadata_keys():
+    from types import SimpleNamespace
+
+    import app.stripe_payments as sp
+
+    orders = [SimpleNamespace(id=1_000_000 + n) for n in range(100)]
+    metadata = sp._payment_metadata(orders, SimpleNamespace(id=7), payment="saved_card")
+
+    assert all(len(value) <= 500 for value in metadata.values())
+    assert {"gift_order_ids", "gift_order_ids_2"} <= set(metadata)
+    assert sp._order_ids_from_metadata(metadata) == [o.id for o in orders]

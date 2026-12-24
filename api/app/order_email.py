@@ -883,34 +883,48 @@ def send_seller_order_delivered(
     )
 
 
+def _names_summary(names: list[str]) -> str:
+    """'Ann', 'Ann and Bob', 'Ann, Bob and Cat', or 'Ann, Bob, Cat and 4 more'."""
+    if len(names) > 3:
+        return f"{', '.join(names[:3])} and {len(names) - 3} more"
+    if len(names) > 1:
+        return f"{', '.join(names[:-1])} and {names[-1]}"
+    return names[0]
+
+
 def send_seller_payment_needed(
     *,
-    order_id: int,
+    order_ids: list[int],
     seller_email: str,
-    recipient_name: str,
-    gift_label: str,
+    recipient_names: list[str],
     reason: str,
-    order_url: str,
+    url: str,
 ) -> None:
-    """Tell the AE the recipient gave an address but the card on file couldn't pay."""
+    """Tell the AE their card on file couldn't pay for one or more gift orders."""
     to = seller_email.strip().lower()
     if not to:
         logger.warning("Seller email empty; skipping payment-needed notice.")
         return
 
-    subject = f"Payment needed — order #{order_id}"
+    several = len(order_ids) > 1
+    subject = (
+        f"Payment needed — {len(order_ids)} orders"
+        if several
+        else f"Payment needed — order #{order_ids[0]}"
+    )
+    gifts = f"cookie gift{'s' if several else ''} to {_names_summary(recipient_names)}"
+    send_them = "them" if several else "it"
     text_body = (
-        f"{recipient_name} shared a shipping address for your cookie gift ({gift_label}).\n\n"
-        f"{reason} Complete checkout to send the gift.\n\n"
-        f"Complete checkout: {order_url}\n"
+        f"We couldn't charge your card for your {gifts}.\n\n"
+        f"{reason} Complete checkout to send {send_them}.\n\n"
+        f"Complete checkout: {url}\n"
     )
     esc = html.escape
     html_body = (
         "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px;line-height:1.5'>"
-        f"<p><strong>{esc(recipient_name)}</strong> shared a shipping address for your cookie "
-        f"gift ({esc(gift_label)}).</p>"
-        f"<p>{esc(reason)} Complete checkout to send the gift.</p>"
-        f"{_seller_view_order_html(order_url, 'Complete checkout')}"
+        f"<p>We couldn't charge your card for your {esc(gifts)}.</p>"
+        f"<p>{esc(reason)} Complete checkout to send {send_them}.</p>"
+        f"{_seller_view_order_html(url, 'Complete checkout')}"
         "</body></html>"
     )
     _send(
@@ -918,7 +932,36 @@ def send_seller_payment_needed(
         subject=subject,
         text_body=text_body,
         html_body=html_body,
-        context=f"seller-payment-needed order_id={order_id}",
+        context=f"seller-payment-needed order_ids={','.join(map(str, order_ids))}",
+    )
+
+
+def send_seller_add_card_again(*, seller_email: str, profile_url: str) -> None:
+    """Ask the AE to save their card again after its card brand changed."""
+    to = seller_email.strip().lower()
+    if not to:
+        logger.warning("Seller email empty; skipping add-card-again notice.")
+        return
+
+    subject = "Add your card again"
+    message = (
+        "Your bank changed your saved card's brand, for example from Visa to Mastercard. "
+        "We need your OK before charging the new card, so we removed it. Until you add a "
+        "card again, each new gift order asks you to pay in Stripe Checkout."
+    )
+    text_body = f"{message}\n\nAdd your card: {profile_url}\n"
+    html_body = (
+        "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px;line-height:1.5'>"
+        f"<p>{html.escape(message)}</p>"
+        f"{_seller_view_order_html(profile_url, 'Add your card')}"
+        "</body></html>"
+    )
+    _send(
+        to=to,
+        subject=subject,
+        text_body=text_body,
+        html_body=html_body,
+        context="seller-add-card-again",
     )
 
 

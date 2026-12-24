@@ -101,6 +101,7 @@ from .stripe_payments import (
     place_orders,
     remove_saved_card,
     saved_card_summary,
+    settle_saved_card_charge,
     sync_order_payment_from_stripe,
 )
 
@@ -1662,6 +1663,9 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)) -> dic
         "checkout.session.async_payment_succeeded",
     }:
         fulfill_checkout(event["data"]["object"]["id"], db)
+    # Stripe: Payment status updates > Monitor a PaymentIntent with webhooks
+    elif event["type"] in {"payment_intent.succeeded", "payment_intent.payment_failed"}:
+        settle_saved_card_charge(event["type"], event["data"]["object"], db)
     # Stripe: CITs and MITs > Card brand changes
     elif event["type"] == "payment_method.automatically_updated":
         forget_card_after_brand_change(event["data"], db)

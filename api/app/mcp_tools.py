@@ -400,10 +400,12 @@ def _placed_message(order: dict[str, Any], checkout_url: str | None) -> str:
         return "Pay at checkout_url. Checkout charges and saves your card, and the gift is then queued."
     if order["payment_status"] == "paid":
         return "Charged to your card on file. The gift is queued."
-    return (
-        "The recipient was emailed for their shipping address. Your card on file is charged "
-        "when they give it."
-    )
+    if order["status"] == "no_address":
+        return (
+            "The recipient was emailed for their shipping address. Your card on file is charged "
+            "when they give it."
+        )
+    return "Your card on file is being charged. The gift is queued once Stripe confirms the payment."
 
 
 def confirm_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) -> dict[str, Any]:

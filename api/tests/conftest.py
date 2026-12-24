@@ -120,7 +120,8 @@ class StripeStub:
         self.session_retrieve_calls: list[tuple[str, dict]] = []
         # Off-session charges of the card on file.
         self.payment_intent_create_calls: list[dict] = []
-        self.payment_intent_decline: Exception | None = None
+        # Raised by the next PaymentIntent.create calls (see decline_saved_card).
+        self.payment_intent_error: Exception | None = None
         self.payment_method_retrieve_calls: list[tuple[str, str]] = []
         self.payment_method_detach_calls: list[str] = []
         self.retrieved_payment_method = {
@@ -152,12 +153,30 @@ class StripeStub:
         }
 
     def decline_saved_card(self, code: str = "card_declined") -> None:
-        """Make the next PaymentIntent.create fail like a 402 card decline."""
+        """Make PaymentIntent.create fail like a 402 card decline, PaymentIntent included."""
         import stripe
 
-        self.payment_intent_decline = stripe.error.CardError(
-            "Your card was declined.", None, code, http_status=402
+        self.payment_intent_error = stripe.error.CardError(
+            "Your card was declined.",
+            None,
+            code,
+            http_status=402,
+            json_body={
+                "error": {
+                    "code": code,
+                    "payment_intent": {
+                        "id": "pi_test_declined",
+                        "status": "requires_payment_method",
+                    },
+                }
+            },
         )
+
+    def lose_charge_response(self) -> None:
+        """Make PaymentIntent.create fail with a connection error: the outcome is unknown."""
+        import stripe
+
+        self.payment_intent_error = stripe.error.APIConnectionError("Network error")
 
     # --- fake Stripe SDK surface --------------------------------------------
     def _session_create(self, **params):
@@ -198,8 +217,8 @@ class StripeStub:
 
     def _payment_intent_create(self, **params):
         self.payment_intent_create_calls.append(params)
-        if self.payment_intent_decline is not None:
-            raise self.payment_intent_decline
+        if self.payment_intent_error is not None:
+            raise self.payment_intent_error
         return {"id": f"pi_test_{len(self.payment_intent_create_calls)}", "status": "succeeded"}
 
     def _customer_payment_method_retrieve(self, customer_id, payment_method_id, **_kwargs):

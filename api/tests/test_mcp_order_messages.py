@@ -123,3 +123,16 @@ def test_address_request_with_card_on_file(call, prospect_id, stripe_stub, addre
     assert address_emails == ["dana@example.com"]
     assert stripe_stub.session_create_calls == []
     assert stripe_stub.payment_intent_create_calls == []
+
+
+def test_charge_outcome_unknown_waits_for_stripe(call, prospect_id, stripe_stub):
+    save_card_db("seller@example.com")
+    stripe_stub.lose_charge_response()
+
+    _summary, placed = _place(call, prospect_id, **SHIP)
+
+    assert placed["checkout_url"] is None
+    assert placed["order"]["payment_status"] == "pending"
+    assert placed["message"] == (
+        "Your card on file is being charged. The gift is queued once Stripe confirms the payment."
+    )
