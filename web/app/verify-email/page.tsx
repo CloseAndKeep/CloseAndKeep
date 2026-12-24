@@ -49,7 +49,7 @@ function VerifyEmailContent() {
 
   useEffect(() => {
     if (!token) {
-      setError("This verification link is missing a token.");
+      setError("The verification link is malformed. Please resend it and try again.");
       setStatus("error");
       return;
     }
@@ -136,7 +136,7 @@ function VerifyEmailContent() {
         {status === "error" ? (
           <>
             <p className="mt-2 text-sm text-stone-600">
-              {error || "This verification link is invalid or has expired."}
+              {error || "This link is invalid. Please resend and try again."}
             </p>
             <div className="mt-6 flex flex-col gap-3">
               <Link

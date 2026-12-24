@@ -1566,6 +1566,9 @@ def _finish_google_link(
     return _google_redirect(pending.origin, "/profile", google="connected")
 
 
+INVALID_VERIFICATION_LINK = "This link is invalid. Please resend and try again."
+
+
 @app.post("/auth/verify-email")
 def verify_email(
     payload: VerifyEmailRequest,
@@ -1575,7 +1578,7 @@ def verify_email(
 ) -> dict[str, str]:
     token = (payload.token or "").strip()
     if not token:
-        raise HTTPException(status_code=400, detail="Invalid or expired verification link.")
+        raise HTTPException(status_code=400, detail=INVALID_VERIFICATION_LINK)
 
     token_hash = _hash_email_verification_token(token)
     user = db.scalar(
@@ -1591,7 +1594,7 @@ def verify_email(
         or expires is None
         or expires < now
     ):
-        raise HTTPException(status_code=400, detail="Invalid or expired verification link.")
+        raise HTTPException(status_code=400, detail=INVALID_VERIFICATION_LINK)
 
     next_path = DEFAULT_NEXT_PATH
     if user.email_verified_at is None:
