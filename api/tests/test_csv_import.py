@@ -197,16 +197,6 @@ def test_import_reuses_prospect_by_email(auth_client, stripe_stub):
     assert order["prospect_id"] == prospect["id"]
 
 
-def test_guest_cannot_import(client, stripe_stub):
-    assert client.post("/auth/guest").status_code == 200
-    csv_text = (
-        "Name,Email,Cookies,Address\n"
-        "Jane Smith,jane@example.com,4,123 Main St\n"
-    )
-    resp = _upload(client, csv_text)
-    assert resp.status_code == 403
-
-
 def test_import_rejects_non_csv_filename(auth_client):
     resp = auth_client.post(
         "/gift-orders/import",

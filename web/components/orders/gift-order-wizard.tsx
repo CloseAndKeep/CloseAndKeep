@@ -49,7 +49,6 @@ export function GiftOrderWizard() {
   );
   const [address, setAddress] = useState<ShippingAddressValue>(linkPrefill.address);
   const [note, setNote] = useState(linkPrefill.note);
-  const [isGuest, setIsGuest] = useState(false);
   const [loadingProspects, setLoadingProspects] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [creatingProspect, setCreatingProspect] = useState(false);
@@ -64,21 +63,10 @@ export function GiftOrderWizard() {
       setLoadingProspects(true);
       setError(null);
       try {
-        const [data, me] = await Promise.all([
-          apiFetch<Prospect[]>("/prospects", { errorMessage: "Unable to load prospects." }),
-          apiFetch<{ role?: string; is_guest?: boolean }>("/auth/me", {
-            errorMessage: "Unable to load session.",
-          }).catch(() => null),
-        ]);
+        const data = await apiFetch<Prospect[]>("/prospects", {
+          errorMessage: "Unable to load prospects.",
+        });
         setProspects(data);
-
-        const guest = me ? me.role === "guest" || me.is_guest === true : false;
-        if (me) {
-          setIsGuest(guest);
-          if (guest) {
-            setAddressMode("known");
-          }
-        }
 
         const fromProspectId =
           prefillProspectId && data.some((p) => String(p.id) === prefillProspectId)
@@ -90,19 +78,19 @@ export function GiftOrderWizard() {
 
         if (fromProspectId) {
           setProspectId(fromProspectId);
-          if (linkPrefill.readyForReview && !guest) {
+          if (linkPrefill.readyForReview) {
             setStep(2);
           } else {
             setStep(1);
           }
         } else if (fromEmail) {
           setProspectId(String(fromEmail.id));
-          if (linkPrefill.readyForReview && !(guest && linkPrefill.addressMode === "request")) {
-            setStep(guest ? (isCompleteShippingAddress(linkPrefill.address) ? 2 : 1) : 2);
+          if (linkPrefill.readyForReview) {
+            setStep(2);
           } else if (linkPrefill.name || linkPrefill.note) {
             setStep(1);
           }
-        } else if (linkPrefill.readyForReview && linkPrefill.email && !guest) {
+        } else if (linkPrefill.readyForReview && linkPrefill.email) {
           // No matching prospect yet — Review still works; we create on submit.
           setProspectId("");
           setStep(2);
@@ -139,7 +127,7 @@ export function GiftOrderWizard() {
 
   const selectedPack = useMemo(() => cookiePacks.find((p) => p.id === giftId), [giftId]);
   const selectedPriceLabel = formatGiftPrice(priceById.get(giftId));
-  const requestAddress = !isGuest && addressMode === "request";
+  const requestAddress = addressMode === "request";
   const canSubmitWithoutProspect = Boolean(
     !prospectId && recipientName.trim() && recipientEmail.trim(),
   );
@@ -441,44 +429,42 @@ export function GiftOrderWizard() {
               />
             </div>
 
-            {!isGuest ? (
-              <fieldset>
-                <legend className="block text-sm font-medium text-espresso">Shipping address</legend>
-                <div className="mt-2 space-y-2">
-                  <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 px-4 py-3 text-sm has-[:checked]:border-wood has-[:checked]:bg-wood/5">
-                    <input
-                      type="radio"
-                      name="address-mode"
-                      className="mt-1"
-                      checked={addressMode === "known"}
-                      onChange={() => setAddressMode("known")}
-                    />
-                    <span>
-                      <span className="font-medium text-espresso">I know the address</span>
-                      <span className="mt-0.5 block text-xs text-stone-500">
-                        Enter company (if needed), street, city, state, and ZIP now and pay at checkout.
-                      </span>
+            <fieldset>
+              <legend className="block text-sm font-medium text-espresso">Shipping address</legend>
+              <div className="mt-2 space-y-2">
+                <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 px-4 py-3 text-sm has-[:checked]:border-wood has-[:checked]:bg-wood/5">
+                  <input
+                    type="radio"
+                    name="address-mode"
+                    className="mt-1"
+                    checked={addressMode === "known"}
+                    onChange={() => setAddressMode("known")}
+                  />
+                  <span>
+                    <span className="font-medium text-espresso">I know the address</span>
+                    <span className="mt-0.5 block text-xs text-stone-500">
+                      Enter company (if needed), street, city, state, and ZIP now and pay at checkout.
                     </span>
-                  </label>
-                  <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 px-4 py-3 text-sm has-[:checked]:border-wood has-[:checked]:bg-wood/5">
-                    <input
-                      type="radio"
-                      name="address-mode"
-                      className="mt-1"
-                      checked={addressMode === "request"}
-                      onChange={() => setAddressMode("request")}
-                    />
-                    <span>
-                      <span className="font-medium text-espresso">Ask recipient for address</span>
-                      <span className="mt-0.5 block text-xs text-stone-500">
-                        Authorize payment now. Email them a link, or share a redeem code we charge
-                        only after they submit an address.
-                      </span>
+                  </span>
+                </label>
+                <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 px-4 py-3 text-sm has-[:checked]:border-wood has-[:checked]:bg-wood/5">
+                  <input
+                    type="radio"
+                    name="address-mode"
+                    className="mt-1"
+                    checked={addressMode === "request"}
+                    onChange={() => setAddressMode("request")}
+                  />
+                  <span>
+                    <span className="font-medium text-espresso">Ask recipient for address</span>
+                    <span className="mt-0.5 block text-xs text-stone-500">
+                      Authorize payment now. Email them a link, or share a redeem code we charge
+                      only after they submit an address.
                     </span>
-                  </label>
-                </div>
-              </fieldset>
-            ) : null}
+                  </span>
+                </label>
+              </div>
+            </fieldset>
 
             {requestAddress ? (
               <div>

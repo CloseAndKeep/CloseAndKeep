@@ -42,11 +42,6 @@ def create_api_key(
     name: str,
     db: Session,
 ) -> tuple[ApiKeyModel, str]:
-    if owner.role == "guest":
-        raise HTTPException(
-            status_code=403,
-            detail="Guest accounts cannot create API keys. Sign up for a full account.",
-        )
     raw_key, key_prefix, key_hash = generate_api_key()
     record = ApiKeyModel(
         owner_user_id=owner.id,
@@ -93,7 +88,7 @@ def authenticate_api_key(raw_key: str, db: Session) -> UserModel | None:
         return None
 
     user = db.get(UserModel, record.owner_user_id)
-    if user is None or user.role == "guest":
+    if user is None:
         return None
 
     record.last_used_at = datetime.now(UTC)

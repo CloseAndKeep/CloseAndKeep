@@ -15,21 +15,17 @@ export default function FollowUpsPage() {
 
   useEffect(() => {
     let active = true;
-    async function gateGuests() {
+    async function checkSession() {
       try {
-        const data = await apiFetch<{ role?: string; is_guest?: boolean }>("/auth/me", {
+        await apiFetch("/auth/me", {
           errorMessage: "Not authenticated.",
         });
-        if (data.role === "guest" || data.is_guest) {
-          router.replace("/dashboard");
-          return;
-        }
         if (active) setAllowed(true);
       } catch {
         router.replace("/login?next=/follow-ups");
       }
     }
-    void gateGuests();
+    void checkSession();
     return () => {
       active = false;
     };

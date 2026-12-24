@@ -95,11 +95,6 @@ def resend_address_request(
     order = db.get(GiftOrderModel, order_id)
     if not order or order.owner_user_id != user.id:
         raise HTTPException(status_code=404, detail="Gift order not found.")
-    if user.role == "guest":
-        raise HTTPException(
-            status_code=403,
-            detail="Guest accounts cannot request a shipping address from the recipient.",
-        )
     if not is_expired_address_hold(order):
         raise HTTPException(
             status_code=400,

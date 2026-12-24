@@ -5,9 +5,18 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiFetch, fetchErrorMessage } from "@/lib/api";
 import { GoogleSignInSection } from "@/components/auth/google-sign-in-button";
+import { AccountDetailsFields } from "@/components/auth/account-details-fields";
+import { MagicLinkForm } from "@/components/auth/magic-link-form";
 import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
 import { googleSignInEnabled, startGoogleSignIn } from "@/lib/google-sign-in";
+import { passwordSignInEnabled } from "@/lib/sign-in-options";
+import { safeInternalPath } from "@/lib/utils";
+
+/** Read on click, not while rendering, so this page can stay static for search engines. */
+function getNextPath() {
+  return safeInternalPath(new URLSearchParams(window.location.search).get("next"));
+}
 
 export default function SignupPage() {
   const router = useRouter();
@@ -83,101 +92,80 @@ export default function SignupPage() {
 
         {googleSignInEnabled ? (
           <GoogleSignInSection
-            onClick={() => startGoogleSignIn("/dashboard")}
+            onClick={() => startGoogleSignIn(getNextPath())}
             disabled={loading}
           />
         ) : null}
 
-        <form className="mt-6 space-y-4" onSubmit={onSubmit}>
-          <div>
-            <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="name">
-              Name
-            </label>
-            <input
-              id="name"
-              type="text"
-              autoComplete="name"
-              className="field-input"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              required
-              maxLength={255}
+        {passwordSignInEnabled ? (
+          <form className="mt-6 space-y-4" onSubmit={onSubmit}>
+            <AccountDetailsFields
+              name={name}
+              company={company}
+              onNameChange={setName}
+              onCompanyChange={setCompany}
             />
-          </div>
 
-          <div>
-            <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="company">
-              Company
-            </label>
-            <input
-              id="company"
-              type="text"
-              autoComplete="organization"
-              className="field-input"
-              value={company}
-              onChange={(event) => setCompany(event.target.value)}
-              required
-              maxLength={255}
-            />
-          </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="email">
+                Email
+              </label>
+              <input
+                id="email"
+                type="email"
+                autoComplete="email"
+                className="field-input"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                required
+              />
+            </div>
 
-          <div>
-            <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="email">
-              Email
-            </label>
-            <input
-              id="email"
-              type="email"
-              autoComplete="email"
-              className="field-input"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              required
-            />
-          </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="password">
+                Password
+              </label>
+              <input
+                id="password"
+                type="password"
+                autoComplete="new-password"
+                className="field-input"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+                minLength={12}
+              />
+            </div>
 
-          <div>
-            <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="password">
-              Password
-            </label>
-            <input
-              id="password"
-              type="password"
-              autoComplete="new-password"
-              className="field-input"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              required
-              minLength={12}
-            />
-          </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="confirmPassword">
+                Confirm password
+              </label>
+              <input
+                id="confirmPassword"
+                type="password"
+                autoComplete="new-password"
+                className="field-input"
+                value={confirmPassword}
+                onChange={(event) => setConfirmPassword(event.target.value)}
+                required
+                minLength={12}
+              />
+            </div>
 
-          <div>
-            <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="confirmPassword">
-              Confirm password
-            </label>
-            <input
-              id="confirmPassword"
-              type="password"
-              autoComplete="new-password"
-              className="field-input"
-              value={confirmPassword}
-              onChange={(event) => setConfirmPassword(event.target.value)}
-              required
-              minLength={12}
-            />
-          </div>
+            {error ? (
+              <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+                {error}
+              </p>
+            ) : null}
 
-          {error ? (
-            <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
-              {error}
-            </p>
-          ) : null}
-
-          <Button type="submit" className="w-full" disabled={loading}>
-            {loading ? "Creating account..." : "Create account"}
-          </Button>
-        </form>
+            <Button type="submit" className="w-full" disabled={loading}>
+              {loading ? "Creating account..." : "Create account"}
+            </Button>
+          </form>
+        ) : (
+          <MagicLinkForm isSignup getNextPath={getNextPath} error={error} onError={setError} />
+        )}
 
         <p className="mt-4 text-sm text-stone-600">
           Already have an account?{" "}

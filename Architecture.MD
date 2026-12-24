@@ -11,7 +11,7 @@ This section reflects what is shipped today. Speculative options below remain us
 | Frontend | Next.js 14 (App Router) on Vercel; same-origin `/__cak_api` proxy to Render |
 | Backend | FastAPI on Render (`api/`), single uvicorn worker by default |
 | Database | Neon Postgres + Alembic (through `0011_address_request_expiry`) |
-| Auth | App-managed sessions (HttpOnly cookie); password or Google sign-in; `ADMIN_EMAILS` → admin role |
+| Auth | App-managed sessions (HttpOnly cookie); emailed link or Google sign-in (password forms hidden); `ADMIN_EMAILS` → admin role |
 | Billing | **One-time Stripe Checkout per gift order** (`mode: payment`). No subscriptions. |
 | Catalog | API `GIFT_CATALOG` + `GET /gifts`; web labels in `web/lib/gift-catalog.ts` |
 | Email | Resend (internal new-order notification) |
@@ -261,10 +261,11 @@ External Services
 ## Authentication Module
 
 Responsibilities (as shipped):
-- User signup / login / logout / guest
+- User signup / login / logout
+- One-time login links by email (`api/app/magic_link.py`)
 - Sign in with Google (see `docs/google-sign-in.md`)
 - Session management (DB-backed HttpOnly cookie)
-- Role management (`user` / `admin` via `ADMIN_EMAILS`; guest)
+- Role management (`user` / `admin` via `ADMIN_EMAILS`; `guest` only on rows from the removed guest mode)
 
 Deferred: password reset, profile settings.
 

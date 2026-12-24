@@ -6,6 +6,7 @@ import { GoogleAccountCard } from "@/components/auth/google-account-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { apiFetch, fetchErrorMessage } from "@/lib/api";
 import { googleSignInEnabled } from "@/lib/google-sign-in";
+import { passwordSignInEnabled } from "@/lib/sign-in-options";
 
 type MeResponse = {
   user_id: number;
@@ -13,7 +14,6 @@ type MeResponse = {
   name: string | null;
   company: string | null;
   role: string;
-  is_guest: boolean;
   has_avatar: boolean;
   has_password: boolean;
   google_connected: boolean;
@@ -406,7 +406,7 @@ export default function ProfilePage() {
         )}
       </div>
 
-      {!loading && me && !me.is_guest && (me.crm_connected || me.has_api_key) ? (
+      {!loading && me && (me.crm_connected || me.has_api_key) ? (
         <div className="mt-6 rounded-2xl border border-stone-200/90 bg-white/90 p-8 shadow-sm">
           <h2 className="font-display text-xl text-espresso">
             {me.crm_connected ? "Monthly billing & auto-order" : "Monthly billing"}
@@ -630,13 +630,16 @@ export default function ProfilePage() {
         </div>
       ) : null}
 
-      {!loading && me && !me.is_guest && (googleSignInEnabled || me.google_connected) ? (
+      {!loading && me && (googleSignInEnabled || me.google_connected) ? (
         <Suspense fallback={null}>
-          <GoogleAccountCard connected={me.google_connected} />
+          <GoogleAccountCard
+            connected={me.google_connected}
+            onDisconnected={() => setMe({ ...me, google_connected: false })}
+          />
         </Suspense>
       ) : null}
 
-      {!loading && me && !me.is_guest && me.has_password ? (
+      {!loading && me && passwordSignInEnabled && me.has_password ? (
         <div className="mt-6 rounded-2xl border border-stone-200/90 bg-white/90 p-8 shadow-sm">
           <h2 className="font-display text-xl text-espresso">Change password</h2>
           <p className="mt-1 text-sm text-stone-600">

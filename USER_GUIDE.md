@@ -8,9 +8,8 @@ CloseAndKeep helps sales teams send cookie gifts after a pitch, track prospects,
 
 ## Getting started
 
-1. Go to **Get started** → create an account (name, company, email, password — at least 12 characters with a letter and a number).
-   Or click **Sign in with Google** and skip the password.
-2. Verify your email from the link we send. With Google you usually skip this step; we only ask if your address is not Gmail or Google Workspace.
+1. Go to **Get started** and enter your name, company, and email, then click **Create account**. Or click **Sign in with Google**.
+2. Open the email we send and click **Verify email**, then click **Verify email** again on the page that opens. You are now logged in. The link works once and expires after 10 minutes. If you open it on a different device, enter your email again. With Google you usually skip this step; we only email you if your address is not Gmail or Google Workspace.
 3. You’ll land on the **Dashboard**.
 4. From the left nav you can use **Prospects**, **Orders**, **Analytics**, **Integrations**, **AI connections**, **Payments**, **API keys**, and **Profile**. Admins also see **Admin**.
 
@@ -19,6 +18,8 @@ The Dashboard shows open, won, and lost counts plus your overall win rate. It al
 **Analytics** (the button on the Dashboard, or **Analytics** in the nav) shows how often recipients open the address link or redeem page on **your own gifts**, how many of those gifts get an address, declines, expired holds, and recent address activity. You cannot see another account’s analytics. You can filter by all time, the last 30 days, or the last 7 days. These counts do not include IP addresses, device details, or location. Your order page also shows how many times that gift’s address page was opened.
 
 **Needs you today** lists unpaid checkouts to finish, gifts still waiting on a shipping address, and orders that just shipped so you can follow up.
+
+**Logging in later:** go to **Log in**, enter your email, and click **Continue with email**. We send you a link to log in. Or use Google. There is no password to remember. If you made a password before, your account is the same; just use your email.
 
 **Typical first gift (manual):**
 
@@ -32,8 +33,6 @@ The Dashboard shows open, won, and lost counts plus your overall win rate. It al
 We email **you** (the person who sent the gift), not the prospect, when the order **ships** and again when it is **delivered**.
 
 If you skipped the address and the recipient never sends one, the shipping link and card hold expire after about **7 days**. We email you that the link expired and the order was canceled. Place a new order if you still want to send cookies.
-
-Guest mode exists for a quick look, but guests can’t import CSVs or connect a CRM.
 
 ### Expired address holds
 
@@ -95,7 +94,7 @@ From Excel, use **File → Save As** and choose **CSV UTF-8 (Comma delimited) (*
 ### Limits & notes
 
 - Max about **100 data rows** and **256 KB** per file.
-- Must be signed in (not guest).
+- Must be signed in.
 - Default gift note when **Note: 150 char** is blank or missing: *“Enjoy these cookies — a small thank-you from us.”*
 - Gift note max **150 characters** (same as the website; matches Crumbl’s printed gift note). Longer notes reject that row.
 - CSV is for **importing gift orders only** (not exporting prospects/orders).
@@ -217,7 +216,7 @@ After you connect a CRM, billing and auto-order controls also appear on **Profil
 
 There is no OAuth “Connect” for a home-grown CRM. Use the API:
 
-1. Sign up at closeandkeep.com (not guest), verify email, then **API keys** → create a `cak_…` key (shown once).
+1. Sign up at closeandkeep.com, then **API keys** → create a `cak_…` key (shown once).
 2. HTTP examples live under footer **API** (`/developers`). For agents that call the API, download the **Advanced: API skill** zip from **Use with AI** or **API keys**. Full CRM button walkthrough: `docs/custom-crm-setup.md`.
 3. In your CRM, add a **Send cookies** button plus **Cookie note**, optional **company**, and street / city / state / ZIP fields. Do not require a deal-stage change. When the rep clicks the button, call:
    - `POST /prospects` with name + email
@@ -228,7 +227,7 @@ There is no OAuth “Connect” for a home-grown CRM. Use the API:
 
 To place orders from chat without pasting an API key:
 
-1. Sign up (not guest) and verify your email.
+1. Sign up.
 2. Open **Use with AI** (`/developers/ai`) and copy the MCP URL (today: `https://closeandkeep-api.onrender.com/mcp`).
 3. In Claude, ChatGPT, or Cursor, add that URL as a connector / MCP server, then **Connect** and **Allow** on CloseAndKeep.
 4. Ask the AI to send cookies. It drafts the gift, you confirm, then you get a Stripe pay link. Manage or disconnect under **AI connections**.
@@ -246,7 +245,7 @@ If your team will not Connect anything, use **AI Helper** instead:
 
 ## Profile
 
-Open **Profile** from the nav to manage your account, photo, password, and (if a CRM or API key is connected) monthly billing.
+Open **Profile** from the nav to manage your account, photo, and (if a CRM or API key is connected) monthly billing.
 
 ### Account details
 
@@ -266,19 +265,9 @@ Your profile shows:
 
 Your photo can appear in recipient emails (for example address-request messages) so the gift feels more personal. Without a photo, initials are shown on your Profile instead.
 
-Guests do not use this full Profile flow the same way as registered accounts.
-
 ### Google sign-in
 
-If you signed up with a password, click **Sign in with Google** in the **Google sign-in** section of Profile to connect your Google account. Its email can be different from your CloseAndKeep email. After that you can log in either way.
-
-### Change password
-
-If you signed up with Google, you have no password and this section is hidden.
-
-1. Scroll to **Change password** on Profile.
-2. Enter your current password and a new one.
-3. New password rules: at least **12 characters**, with at least **one letter** and **one number**, and different from the current password.
+In the **Google sign-in** section of Profile, click **Sign in with Google** to connect your Google account. Its email can be different from your CloseAndKeep email. After that you can log in either way. Click **Disconnect Google** to remove it. If you logged in more than 5 minutes ago, we ask you to log in again first. We email you about either change.
 
 ### Monthly billing & auto-order (CRM or API key)
 
@@ -299,7 +288,7 @@ Turn **Pay monthly** off anytime to go back to paying per order.
 
 ## Quick checklist for a new account
 
-1. Sign up and verify email
+1. Sign up with your email or Google
 2. On **Profile**: upload a photo (optional) so recipients see you on gift emails
 3. Add a prospect and send one test order
 4. (Optional) Import a small CSV to learn batch checkout

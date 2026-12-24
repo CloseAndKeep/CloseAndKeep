@@ -66,14 +66,10 @@ def _as_utc(value: datetime) -> datetime:
 
 
 def user_eligible_for_mcp(user: UserModel) -> bool:
-    if user.role == "guest":
-        return False
     return user.email_verified_at is not None
 
 
 def eligibility_error(user: UserModel) -> str | None:
-    if user.role == "guest":
-        return "Guest accounts cannot connect AI. Sign up for a full account and verify your email."
     if user.email_verified_at is None:
         return "Verify your email before connecting an AI."
     return None

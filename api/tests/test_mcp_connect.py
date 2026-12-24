@@ -277,32 +277,6 @@ def test_pkce_consent_token_and_tools(auth_client, client, stripe_stub):
     assert after.status_code == 401
 
 
-def test_guest_cannot_consent(client, make_client):
-    # Guest login
-    guest = client.post("/auth/guest")
-    assert guest.status_code == 200
-    reg = client.post(
-        "/oauth/register",
-        json={
-            "client_name": "X",
-            "redirect_uris": ["http://127.0.0.1:9/cb"],
-            "token_endpoint_auth_method": "none",
-        },
-    )
-    _, challenge = _pkce_pair()
-    resource = client.get("/.well-known/oauth-protected-resource").json()["resource"]
-    consent = client.post(
-        "/oauth/mcp/consent",
-        json={
-            "client_id": reg.json()["client_id"],
-            "redirect_uri": "http://127.0.0.1:9/cb",
-            "code_challenge": challenge,
-            "resource": resource,
-        },
-    )
-    assert consent.status_code == 403
-
-
 def test_api_key_can_call_mcp(auth_client, make_client, stripe_stub):
     created = auth_client.post("/api-keys", json={"name": "MCP key"})
     assert created.status_code == 201

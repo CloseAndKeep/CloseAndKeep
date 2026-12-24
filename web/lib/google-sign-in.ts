@@ -14,11 +14,11 @@ const errorMessages: Record<string, string> = {
   google_expired: "Google sign-in timed out or was opened in another tab. Try again.",
   google_failed: "Google sign-in did not work. Try again.",
   google_rate_limited: "Too many sign-in attempts. Wait a minute and try again.",
-  google_unavailable: "Google sign-in is not available right now. Use your email and password.",
+  google_unavailable: "Google sign-in is not available right now. Use your email instead.",
   google_use_password:
-    "You already have an account with this email. Log in with your password, then connect Google from your Profile.",
+    "You already have an account with this email. Log in with your email, then connect Google from your Profile.",
   google_other_account:
-    "This email's account is connected to a different Google account. Log in with that Google account or your password.",
+    "This email's account is connected to a different Google account. Log in with that Google account or your email.",
   google_in_use: "That Google account is already connected to another CloseAndKeep account.",
   google_already_connected: "Your account is already connected to a different Google account.",
 };
