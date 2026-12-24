@@ -1,16 +1,12 @@
 "use client";
 
-import { Suspense } from "react";
-import { FormEvent, useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import { apiFetch, ApiError, fetchErrorMessage } from "@/lib/api";
+import { useSearchParams } from "next/navigation";
 import { GoogleSignInSection } from "@/components/auth/google-sign-in-button";
 import { MagicLinkForm } from "@/components/auth/magic-link-form";
 import { BrandLogo } from "@/components/brand-logo";
-import { Button } from "@/components/ui/button";
 import { googleErrorMessage, googleSignInEnabled, startGoogleSignIn } from "@/lib/google-sign-in";
-import { passwordSignInEnabled } from "@/lib/sign-in-options";
 import { safeInternalPath } from "@/lib/utils";
 
 export default function LoginPage() {
@@ -22,43 +18,11 @@ export default function LoginPage() {
 }
 
 function LoginForm() {
-  const router = useRouter();
   const searchParams = useSearchParams();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(
     googleErrorMessage(searchParams.get("error")),
   );
-  const [loading, setLoading] = useState(false);
   const nextPath = safeInternalPath(searchParams.get("next"));
-
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError(null);
-    setLoading(true);
-
-    try {
-      await apiFetch("/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
-        errorMessage: "Login failed. Check your credentials.",
-      });
-      router.replace(nextPath);
-    } catch (submitError) {
-      if (
-        submitError instanceof ApiError &&
-        submitError.status === 403 &&
-        String(submitError.message).toLowerCase().includes("verification")
-      ) {
-        router.replace(`/check-email?email=${encodeURIComponent(email.trim())}`);
-        return;
-      }
-      setError(fetchErrorMessage(submitError, "Login failed."));
-    } finally {
-      setLoading(false);
-    }
-  }
 
   return (
     <main className="bg-cream px-4 py-16">
@@ -69,59 +33,10 @@ function LoginForm() {
         <h1 className="font-display text-3xl text-espresso">Login</h1>
 
         {googleSignInEnabled ? (
-          <GoogleSignInSection onClick={() => startGoogleSignIn(nextPath)} disabled={loading} />
+          <GoogleSignInSection onClick={() => startGoogleSignIn(nextPath)} />
         ) : null}
 
-        {passwordSignInEnabled ? (
-          <form className="mt-6 space-y-4" onSubmit={onSubmit}>
-            <div>
-              <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="email">
-                Email
-              </label>
-              <input
-                id="email"
-                type="email"
-                autoComplete="email"
-                className="field-input"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                required
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="password">
-                Password
-              </label>
-              <input
-                id="password"
-                type="password"
-                autoComplete="current-password"
-                className="field-input"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                required
-              />
-            </div>
-
-            {error ? (
-              <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
-                {error}
-              </p>
-            ) : null}
-
-            <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? "Signing in..." : "Sign in"}
-            </Button>
-          </form>
-        ) : (
-          <MagicLinkForm
-            getNextPath={() => nextPath}
-            error={error}
-            onError={setError}
-            disabled={loading}
-          />
-        )}
+        <MagicLinkForm getNextPath={() => nextPath} error={error} onError={setError} />
 
         <p className="mt-4 text-sm text-stone-600">
           Need an account?{" "}

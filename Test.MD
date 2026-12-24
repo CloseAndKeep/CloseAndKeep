@@ -64,19 +64,18 @@ Confirm signup/login, one-time Checkout, **prospect → gift** flows (including 
 **Unit**
 
 - [x] (U) Email format validation rejects invalid addresses
-- [x] (U) Password rules enforced when configured (length, complexity)
 - [x] (U) Duplicate email detection uses same normalization as persistence (e.g. lowercased)
 
 **Integration**
 
 - [x] (I) Valid signup creates user (or auth provider user) and DB row
-- [x] (I) Duplicate email returns 4xx without leaking which field failed
+- [x] (I) Signing up with an existing email logs in to that account without changing it
 - [x] (I) Invalid payload returns 4xx with field errors
 
 **End-to-end**
 
 - [ ] (E) User completes signup with valid data and lands in expected post-signup state
-- [ ] (E) User cannot sign up with duplicate email (message is safe and clear)
+- [ ] (E) Signing up with an existing email logs in to that account
 - [ ] (E) User is redirected or guided per product rules after signup
 
 ### 1.2 Login
@@ -88,13 +87,13 @@ Confirm signup/login, one-time Checkout, **prospect → gift** flows (including 
 **Integration**
 
 - [x] (I) Valid credentials return session/JWT and match user id
-- [x] (I) Invalid password returns generic failure
-- [x] (I) Unknown email returns same failure class as bad password (no enumeration)
+- [x] (I) Known and unknown emails get the same response (no enumeration)
+- [x] (I) Password routes are gone
 
 **End-to-end**
 
 - [ ] (E) User logs in and reaches dashboard (or intended landing)
-- [ ] (E) Wrong password shows safe error
+- [ ] (E) Expired link shows safe error
 - [ ] (E) Logged-in user hitting `/login` is redirected away if applicable
 
 ### 1.3 Logout
@@ -110,9 +109,9 @@ See `api/tests/test_google_sign_in.py`.
 - [x] (I) Missing, forged, or reused state is rejected
 - [x] (I) ID token with a bad signature, audience, issuer, expiry, or nonce is rejected
 - [x] (I) Existing account is linked by email only when Google controls the address
-- [x] (I) Linking an unverified account removes the password set before
+- [x] (I) Linking an unverified account removes the details entered before
 - [x] (I) Connecting from Profile works only in the same user's session
-- [x] (I) Verifying an email removes a Google login or password a stranger added first
+- [x] (I) Verifying an email removes a Google login a stranger added first
 - [x] (I) Connecting or disconnecting needs a recent login and sends an email
 - [ ] (E) User signs in with a real Google account and lands where they started
 
@@ -124,18 +123,9 @@ See `api/tests/test_magic_link.py`.
 - [x] (I) Used, expired, and unknown links are rejected
 - [x] (I) Response does not reveal whether an account exists
 - [x] (I) Emails to one address are rate-limited
-- [x] (I) Using a link on an unverified account removes the password set before
+- [x] (I) Using a link on an unverified account removes the details entered before
 - [x] (I) Link needs the email it was sent to
 - [ ] (E) User receives a real email and logs in
-
-### 1.6 Password reset
-
-**Deferred** — no reset tokens/emails/routes. Keep rows unchecked until the feature ships.
-
-- [ ] (I) Reset request creates token or provider flow with expiry
-- [ ] (I) Expired token cannot set password
-- [ ] (I) Used token cannot be reused
-- [ ] (E) User completes reset and logs in with new password
 
 ---
 
@@ -358,7 +348,6 @@ See `api/tests/test_magic_link.py`.
 
 ### 12.3 Auth / tokens / rate limits
 
-- [x] (I) Signup password complexity enforced
 - [x] (I) Duplicate signup does not enumerate emails
 - [x] (I) Address-request token expires after TTL
 - [x] (I) Auth / sensitive routes rate-limited (see `test_rate_limit.py`)

@@ -11,12 +11,12 @@ This section reflects what is shipped today. Speculative options below remain us
 | Frontend | Next.js 14 (App Router) on Vercel; same-origin `/__cak_api` proxy to Render |
 | Backend | FastAPI on Render (`api/`), single uvicorn worker by default |
 | Database | Neon Postgres + Alembic (through `0011_address_request_expiry`) |
-| Auth | App-managed sessions (HttpOnly cookie); emailed link or Google sign-in (password forms hidden); `ADMIN_EMAILS` → admin role |
+| Auth | App-managed sessions (HttpOnly cookie); emailed link or Google sign-in, no passwords; `ADMIN_EMAILS` → admin role |
 | Billing | **One-time Stripe Checkout per gift order** (`mode: payment`). No subscriptions. |
 | Catalog | API `GIFT_CATALOG` + `GET /gifts`; web labels in `web/lib/gift-catalog.ts` |
 | Email | Resend (internal new-order notification) |
 | Rate limits | In-process sliding window; optional `REDIS_URL` for shared counters |
-| Hardening | CSV size/row caps; Checkout amount vs catalog price check; fail-closed admin cancel of auth holds; address-request TTL; password letter+digit + min length; production `Secure` cookie default |
+| Hardening | CSV size/row caps; Checkout amount vs catalog price check; fail-closed admin cancel of auth holds; address-request TTL; production `Secure` cookie default |
 
 Primary money flow:
 
@@ -172,7 +172,7 @@ Access to create gift orders does **not** depend on a subscription status. Each 
 Provider (as shipped): **Resend** — internal new-order notification only.
 
 Future email types (deferred):
-- Account verification / password reset
+- Account verification
 - Gift shipped / delivered to the seller
 - Follow-up reminder to the salesperson
 - Payment failure notification
@@ -267,7 +267,7 @@ Responsibilities (as shipped):
 - Session management (DB-backed HttpOnly cookie)
 - Role management (`user` / `admin` via `ADMIN_EMAILS`; `guest` only on rows from the removed guest mode)
 
-Deferred: password reset, profile settings.
+Deferred: profile settings.
 
 **Locked for MVP:** app-managed sessions (not Clerk/Auth.js). See `DECISIONS.md`.
 
@@ -501,8 +501,8 @@ Recommended API style:
 Example endpoints (illustrative historical sketch — **as-built routes have no `/api` prefix**; see `api/README.md` and Architecture §0):
 
 ```text
-POST   /auth/signup
-POST   /auth/login
+POST   /auth/magic-link
+POST   /auth/magic-link/confirm
 GET    /auth/me
 
 GET    /dashboard/summary
@@ -540,7 +540,7 @@ Security priorities:
 - HTTPS everywhere
 - Secure authentication (HttpOnly session cookie; `Secure` default in production)
 - Role-based access control (`user` / `admin` via `ADMIN_EMAILS`)
-- Input validation (including password letter + digit + min length)
+- Input validation
 - Database access through backend only
 - Environment variables for secrets
 - Webhook signature validation

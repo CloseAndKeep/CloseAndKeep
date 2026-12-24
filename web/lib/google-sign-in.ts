@@ -15,7 +15,7 @@ const errorMessages: Record<string, string> = {
   google_failed: "Google sign-in did not work. Try again.",
   google_rate_limited: "Too many sign-in attempts. Wait a minute and try again.",
   google_unavailable: "Google sign-in is not available right now. Use your email instead.",
-  google_use_password:
+  google_use_email:
     "You already have an account with this email. Log in with your email, then connect Google from your Profile.",
   google_other_account:
     "This email's account is connected to a different Google account. Log in with that Google account or your email.",

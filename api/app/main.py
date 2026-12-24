@@ -8,7 +8,6 @@ import re
 
 logger = logging.getLogger(__name__)
 
-import bcrypt
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Response, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, RedirectResponse
@@ -118,40 +117,6 @@ from .stripe_payments import (
 from .web_urls import DEFAULT_NEXT_PATH, web_origin
 
 
-# bcrypt only uses the first 72 bytes of a password and modern versions raise
-# ValueError instead of silently truncating, so we truncate here before hashing
-# and verifying. Existing `$2b$` hashes produced by passlib remain compatible.
-_BCRYPT_MAX_PASSWORD_BYTES = 72
-
-
-def _password_bytes(password: str) -> bytes:
-    return password.encode("utf-8")[:_BCRYPT_MAX_PASSWORD_BYTES]
-
-
-def hash_password(password: str) -> str:
-    return bcrypt.hashpw(_password_bytes(password), bcrypt.gensalt()).decode("utf-8")
-
-
-def verify_password(password: str, password_hash: str | None) -> bool:
-    if not password_hash:
-        # Google-only accounts have no password.
-        return False
-    try:
-        return bcrypt.checkpw(_password_bytes(password), password_hash.encode("utf-8"))
-    except ValueError:
-        return False
-
-
-def validate_password_policy(value: str) -> str:
-    if len(value) < settings.password_min_length:
-        raise ValueError(
-            f"Password must be at least {settings.password_min_length} characters."
-        )
-    if not re.search(r"[A-Za-z]", value) or not re.search(r"\d", value):
-        raise ValueError("Password must include at least one letter and one number.")
-    return value
-
-
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     purge_expired_sessions()
@@ -191,11 +156,6 @@ from .mcp_routes import (  # noqa: E402
 app.include_router(mcp_router)
 
 
-class LoginRequest(BaseModel):
-    email: EmailStr
-    password: str
-
-
 class MagicLinkRequest(BaseModel):
     email: EmailStr
     name: str | None = Field(default=None, max_length=255)
@@ -215,41 +175,8 @@ class GoogleLinkRequest(BaseModel):
     origin: str | None = None
 
 
-class SignupRequest(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=1)
-    name: str = Field(min_length=1, max_length=255)
-    company: str = Field(min_length=1, max_length=255)
-
-    @field_validator("password")
-    @classmethod
-    def _password_policy(cls, value: str) -> str:
-        return validate_password_policy(value)
-
-    @field_validator("name", "company")
-    @classmethod
-    def _required_text(cls, value: str) -> str:
-        stripped = value.strip()
-        if not stripped:
-            raise ValueError("must not be blank")
-        return stripped
-
-
-class ChangePasswordRequest(BaseModel):
-    current_password: str = Field(min_length=1)
-    new_password: str = Field(min_length=1)
-
-    @field_validator("new_password")
-    @classmethod
-    def _password_policy(cls, value: str) -> str:
-        return validate_password_policy(value)
-
-
 class VerifyEmailRequest(BaseModel):
     token: str = Field(min_length=1, max_length=512)
-    # Accounts created with a password: enter it to keep it, or remove it.
-    password: str | None = None
-    remove_password: bool = False
 
 
 class ResendVerificationRequest(BaseModel):
@@ -1305,72 +1232,6 @@ def _start_user_session(
     _set_session_cookie(response, session.session_id)
 
 
-@app.post("/auth/login")
-def login(payload: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)) -> dict[str, str]:
-    email = _normalize_email(payload.email)
-    _enforce_auth_rate_limit(request, email=email)
-    user = db.scalar(select(UserModel).where(UserModel.email == email))
-    if not user or not verify_password(payload.password, user.password_hash):
-        raise HTTPException(status_code=401, detail="Invalid email or password.")
-
-    if not _user_email_verified(user):
-        raise HTTPException(
-            status_code=403,
-            detail="Email verification required. Check your inbox for a confirmation link.",
-        )
-
-    _start_user_session(user, request, response, db)
-    return {"message": "Logged in."}
-
-
-@app.post("/auth/signup")
-def signup(
-    payload: SignupRequest,
-    request: Request,
-    response: Response,
-    db: Session = Depends(get_db),
-) -> dict[str, str | bool]:
-    email = _normalize_email(payload.email)
-    _enforce_auth_rate_limit(request, email=email)
-    existing = db.scalar(select(UserModel).where(UserModel.email == email))
-    if existing:
-        # Same status/message shape as a generic failure — avoid email enumeration.
-        raise HTTPException(
-            status_code=400,
-            detail="Unable to create account with these credentials.",
-        )
-
-    role = "admin" if _is_admin_email(email) else "user"
-    user = UserModel(
-        email=email,
-        password_hash=hash_password(payload.password),
-        name=payload.name,
-        company=payload.company,
-        role=role,
-        email_verified_at=None,
-    )
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-    email_sent = _issue_email_verification(user, db)
-
-    # Drop any prior session; do not authenticate until email is verified.
-    previous_session_id = request.cookies.get(settings.session_cookie_name)
-    if get_session(previous_session_id):
-        delete_session(previous_session_id)
-        _clear_session_cookie(response)
-
-    return {
-        "message": (
-            "Check your email to verify your account."
-            if email_sent
-            else "Account created, but we could not send the verification email. Use Resend on the next screen."
-        ),
-        "verification_required": True,
-        "email_sent": email_sent,
-    }
-
-
 @app.post("/auth/magic-link")
 def request_magic_link(
     payload: MagicLinkRequest, request: Request, db: Session = Depends(get_db)
@@ -1669,21 +1530,11 @@ def verify_email(
 
     next_path = DEFAULT_NEXT_PATH
     if user.email_verified_at is None:
-        # Owning the inbox does not prove this person created the account. Keep a
-        # password only if they know it, and make them connect Google again.
-        password_hash = user.password_hash
-        if password_hash and not payload.remove_password:
-            if payload.password is None:
-                return {"status": "password_required"}
-            _enforce_auth_rate_limit(request, email=user.email)
-            if not verify_password(payload.password, password_hash):
-                raise HTTPException(status_code=403, detail="Incorrect password.")
-        else:
-            password_hash = None
+        # Owning the inbox does not prove this person created the account, so make
+        # them connect Google again.
         if user.google_sub is not None:
             next_path = "/profile?google=reconnect"
         claim_unverified_account(user, name=user.name, company=user.company)
-        user.password_hash = password_hash
     user.email_verification_token_hash = None
     user.email_verification_expires_at = None
     db.commit()
@@ -1772,7 +1623,6 @@ def _me_response(
         "company": user.company,
         "role": user.role,
         "email_verified": _user_email_verified(user),
-        "has_password": user.password_hash is not None,
         "google_connected": user.google_sub is not None,
         "has_avatar": bool(user.avatar_data),
         "billing_mode": user.billing_mode or BILLING_MODE_PER_ORDER,
@@ -1945,30 +1795,6 @@ def delete_my_avatar(
     db.commit()
     db.refresh(current_user)
     return _me_response(current_user, db)
-
-
-@app.post("/auth/me/password")
-def change_my_password(
-    payload: ChangePasswordRequest,
-    current_user: UserModel = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> dict[str, str]:
-    if current_user.password_hash is None:
-        raise HTTPException(
-            status_code=400,
-            detail="You sign in with Google, so there is no password to change.",
-        )
-    if not verify_password(payload.current_password, current_user.password_hash):
-        raise HTTPException(status_code=400, detail="Current password is incorrect.")
-    if payload.current_password == payload.new_password:
-        raise HTTPException(
-            status_code=400,
-            detail="New password must be different from the current password.",
-        )
-    current_user.password_hash = hash_password(payload.new_password)
-    db.add(current_user)
-    db.commit()
-    return {"message": "Password updated."}
 
 
 @app.get("/api-keys", response_model=list[ApiKeyResponse])

@@ -13,7 +13,6 @@ def claim_unverified_account(user: UserModel, *, name: str | None, company: str 
     Whoever created it never proved that, so remove every way they could get in, as
     https://firebase.google.com/docs/auth/web/email-link-auth#security_concerns does.
     """
-    user.password_hash = None
     user.google_sub = None
     user.name = name
     user.company = company

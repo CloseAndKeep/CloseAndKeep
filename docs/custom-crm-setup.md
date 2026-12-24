@@ -36,7 +36,7 @@ Fill in:
 | **Company** | Required |
 | **Email** | Use an inbox you can open now |
 
-Click **Create account**, or use **Sign in with Google** if you see it. (Older screenshots show password fields. You no longer need a password.)
+Click **Create account**, or use **Sign in with Google** if you see it. (Older screenshots show password fields. There are no passwords any more.)
 
 ### Step 3. Verify your email
 

@@ -298,56 +298,35 @@ def make_client():
         c.__exit__(None, None, None)
 
 
-def mark_email_verified(email: str) -> None:
-    """Mark a user verified in the DB (signup itself does not authenticate)."""
-    from datetime import UTC, datetime
-
+def signup(client, email: str, *, name: str = "Test User", company: str = "Acme Corp"):
+    """Log in with an emailed link, creating the account if it is new."""
+    from app import magic_link
     from app.db import SessionLocal
-    from app.models import UserModel
-    from sqlalchemy import select
 
-    normalized = email.strip().lower()
+    email = email.strip().lower()
     with SessionLocal() as db:
-        user = db.scalar(select(UserModel).where(UserModel.email == normalized))
-        assert user is not None, f"no user for {normalized}"
-        user.email_verified_at = datetime.now(UTC)
-        user.email_verification_token_hash = None
-        user.email_verification_expires_at = None
-        db.add(user)
-        db.commit()
-
-
-def signup(
-    client,
-    email: str,
-    password: str = "strong-pass-123",
-    *,
-    name: str = "Test User",
-    company: str = "Acme Corp",
-):
+        url = magic_link.create_link(
+            db, email=email, name=name, company=company, next_path=None, origin=None
+        )
     resp = client.post(
-        "/auth/signup",
-        json={"email": email, "password": password, "name": name, "company": company},
+        "/auth/magic-link/confirm",
+        json={"token": url.split("#token=", 1)[1], "email": email},
     )
     assert resp.status_code == 200, resp.text
-    # Hard gate: signup does not issue a session until the email is verified.
-    mark_email_verified(email)
-    login = client.post(
-        "/auth/login",
-        json={"email": email, "password": password},
-    )
-    assert login.status_code == 200, login.text
+    assert resp.json()["status"] == "ok"
     return client
 
 
-def signup_payload(
-    email: str,
-    password: str = "strong-pass-123",
-    *,
-    name: str = "Test User",
-    company: str = "Acme Corp",
-) -> dict:
-    return {"email": email, "password": password, "name": name, "company": company}
+def create_unverified_user(email: str, *, name: str = "Stranger") -> int:
+    """An account whose creator never proved they own the email."""
+    from app.db import SessionLocal
+    from app.models import UserModel
+
+    with SessionLocal() as db:
+        user = UserModel(email=email, name=name, company="Unknown", role="user")
+        db.add(user)
+        db.commit()
+        return user.id
 
 
 def create_prospect(client, *, name="Dana Buyer", email="dana@example.com", deal_status="open"):
@@ -386,7 +365,7 @@ def mark_order_paid_db(order_id: int) -> None:
 def admin_client(make_client):
     """A TestClient authenticated as an admin (email is in ADMIN_EMAILS)."""
     c = make_client()
-    signup(c, "admin@example.com", "admin-strong-pass-1")
+    signup(c, "admin@example.com")
     return c
 
 
@@ -396,7 +375,6 @@ def auth_client(client):
     signup(
         client,
         "seller@example.com",
-        "hunter2-correct-horse",
         name="Test Seller",
         company="CloseAndKeep Test",
     )

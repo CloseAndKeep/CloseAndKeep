@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from conftest import signup, signup_payload
+from conftest import create_unverified_user, signup
 from sqlalchemy import func, select, update
 
 from app.config import settings
@@ -57,7 +57,6 @@ def test_signup_creates_the_account_only_when_the_link_is_used(client, outbox):
     assert me["email"] == "rep@acme.com"
     assert (me["name"], me["company"]) == ("Riley Rep", "Acme")
     assert me["email_verified"] is True
-    assert me["has_password"] is False
 
 
 def test_new_email_on_login_is_asked_for_details_first(client, outbox):
@@ -81,7 +80,7 @@ def test_admin_allowlist_applies(client, outbox):
 
 
 def test_existing_user_logs_in_and_keeps_their_account(client, outbox, make_client):
-    signup(client, "rep@acme.com", "hunter2-correct-horse", name="Original")
+    signup(client, "rep@acme.com", name="Original")
     user_id = client.get("/auth/me").json()["user_id"]
     browser = make_client()
     # Details typed on the signup page do not overwrite an existing account.
@@ -90,7 +89,6 @@ def test_existing_user_logs_in_and_keeps_their_account(client, outbox, make_clie
     me = browser.get("/auth/me").json()
     assert me["user_id"] == user_id
     assert me["name"] == "Original"
-    assert me["has_password"] is True
 
 
 def test_returns_to_the_page_login_started_from(client, outbox):
@@ -183,18 +181,15 @@ def test_token_is_not_stored_in_plain_text(client, outbox):
     assert token not in (link.token_hash, link.next_path)
 
 
-def test_unverified_account_loses_its_old_password(client, outbox):
-    """Someone who signed up with another person's email must not keep access."""
-    payload = signup_payload("rep@acme.com", "attacker-pass-123", name="Attacker")
-    assert client.post("/auth/signup", json=payload).status_code == 200
+def test_unverified_account_goes_to_the_real_owner(client, outbox):
+    """Details from someone who used another person's email must not survive."""
+    user_id = create_unverified_user("rep@acme.com", name="Attacker")
     token = _request(client, outbox)
     assert _confirm(client, token).json()["status"] == "details_required"
     assert _confirm(client, token, **DETAILS).json()["status"] == "ok"
-    assert client.get("/auth/me").json()["name"] == "Riley Rep"
-    login = client.post(
-        "/auth/login", json={"email": "rep@acme.com", "password": "attacker-pass-123"}
-    )
-    assert login.status_code == 401
+    me = client.get("/auth/me").json()
+    assert me["user_id"] == user_id
+    assert (me["name"], me["company"]) == ("Riley Rep", "Acme")
 
 
 # --- Requesting --------------------------------------------------------------

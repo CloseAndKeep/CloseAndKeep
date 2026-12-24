@@ -12,7 +12,6 @@ export function MagicLinkForm({
   getNextPath,
   error,
   onError,
-  disabled,
 }: {
   /** Also ask for the name and company a new account needs. */
   isSignup?: boolean;
@@ -21,7 +20,6 @@ export function MagicLinkForm({
   /** Owned by the page, so its other sign-in options can show errors here too. */
   error: string | null;
   onError: (message: string | null) => void;
-  disabled?: boolean;
 }) {
   const [name, setName] = useState("");
   const [company, setCompany] = useState("");
@@ -104,7 +102,7 @@ export function MagicLinkForm({
         </p>
       ) : null}
 
-      <Button type="submit" className="w-full" disabled={disabled || loading}>
+      <Button type="submit" className="w-full" disabled={loading}>
         {loading ? "Sending..." : isSignup ? "Create account" : "Continue with email"}
       </Button>
     </form>
