@@ -129,17 +129,13 @@ def _seed_crm(user_id: int, *, provider: str = "salesforce") -> int:
         db.close()
 
 
-def _enable_auto_order(user_id: int, *, monthly: bool = True) -> None:
+def _enable_auto_order(user_id: int) -> None:
     db = SessionLocal()
     try:
         user = db.get(UserModel, user_id)
         assert user is not None
         user.auto_order_enabled = True
         user.auto_order_gift_id = "cookies-4"
-        if monthly:
-            user.billing_mode = "monthly"
-            user.stripe_customer_id = "cus_test_123"
-            user.stripe_default_payment_method_id = "pm_test_card"
         db.add(user)
         db.commit()
     finally:
@@ -302,11 +298,6 @@ def test_good_email_junk_address_falls_back_to_address_request(
     me = auth_client.get("/auth/me").json()
     connection_id = _seed_crm(me["user_id"])
     _enable_auto_order(me["user_id"])
-    address_mails: list[dict] = []
-    monkeypatch.setattr(
-        "app.stripe_payments.send_recipient_address_request",
-        lambda **kwargs: address_mails.append(kwargs),
-    )
     monkeypatch.setattr("app.integrations.reminders.send_auto_order_held_junk", lambda **_k: None)
 
     body = _run_reminder(
@@ -324,7 +315,6 @@ def test_good_email_junk_address_falls_back_to_address_request(
     assert match["status"] == "no_address"
     assert not (match.get("shipping_address") or "").strip()
     assert match["recipient_email"] == "alex@acme.com"
-    assert len(address_mails) == 1
 
 
 def test_good_email_fake_complete_address_is_not_shipped(

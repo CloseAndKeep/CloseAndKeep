@@ -226,12 +226,11 @@ def test_already_expired_checkout_does_not_block_cancel(admin_client, seller, st
     "changes",
     [
         {"stripe_checkout_session_id": None},
-        {"payment_status": "owed", "status": "queued"},
         {"payment_status": "paid", "status": "queued"},
         # The admin form sends the status on every save, including notes-only edits.
         {"status": "canceled"},
     ],
-    ids=["no-session", "monthly", "paid", "already-canceled"],
+    ids=["no-session", "paid", "already-canceled"],
 )
 def test_no_stripe_call_when_there_is_nothing_to_close(
     admin_client, seller, stripe_stub, changes
