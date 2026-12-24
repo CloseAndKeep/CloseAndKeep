@@ -508,6 +508,56 @@ TOOL_HANDLERS = {
 }
 
 
+def _is_whole_number(value: Any) -> bool:
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, float):
+        return value.is_integer()
+    try:
+        int(value)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+# JSON Schema type -> (check, wording used in the error message).
+_ARGUMENT_TYPES = {
+    "string": (lambda value: isinstance(value, str), "a string"),
+    "integer": (_is_whole_number, "a whole number"),
+    "boolean": (lambda value: isinstance(value, bool), "true or false"),
+}
+
+
+def _check_arguments(name: str, arguments: Any) -> None:
+    """Raise a 400 naming every argument that does not match the tool's inputSchema."""
+    if not isinstance(arguments, dict):
+        raise HTTPException(status_code=400, detail="arguments must be an object.")
+
+    schema = next(tool["inputSchema"] for tool in TOOL_DEFINITIONS if tool["name"] == name)
+    properties = schema["properties"]
+    # An explicit null means "not provided".
+    provided = {key: value for key, value in arguments.items() if value is not None}
+
+    problems = []
+    missing = [key for key in schema.get("required", []) if key not in provided]
+    if missing:
+        problems.append(f"Missing required field{'s' if len(missing) > 1 else ''}: {', '.join(missing)}.")
+    unknown = [key for key in provided if key not in properties]
+    if unknown:
+        problems.append(f"Unknown field{'s' if len(unknown) > 1 else ''}: {', '.join(unknown)}.")
+    for key, prop in properties.items():
+        if key not in provided:
+            continue
+        is_valid, expected = _ARGUMENT_TYPES[prop["type"]]
+        if "enum" in prop:
+            if provided[key] not in prop["enum"]:
+                problems.append(f"{key} must be one of: {', '.join(prop['enum'])}.")
+        elif not is_valid(provided[key]):
+            problems.append(f"{key} must be {expected}.")
+    if problems:
+        raise HTTPException(status_code=400, detail=" ".join(problems))
+
+
 def call_tool(
     name: str,
     arguments: dict[str, Any] | None,
@@ -517,7 +567,10 @@ def call_tool(
     handler = TOOL_HANDLERS.get(name)
     if handler is None:
         raise HTTPException(status_code=400, detail=f"Unknown tool: {name}")
-    return handler(auth, arguments or {}, db)
+    if arguments is None:
+        arguments = {}
+    _check_arguments(name, arguments)
+    return handler(auth, arguments, db)
 
 
 def tool_result_content(result: dict[str, Any]) -> list[dict[str, Any]]:

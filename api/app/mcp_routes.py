@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 from urllib.parse import parse_qs
 
@@ -37,9 +38,16 @@ from .mcp_oauth import (
 from .mcp_tools import TOOL_DEFINITIONS, call_tool, tool_result_content
 from .models import UserModel
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(tags=["mcp"])
 
 MCP_PROTOCOL_VERSION = "2025-03-26"
+TOOL_FAILURE_MESSAGE = (
+    "Something went wrong on the CloseAndKeep server and this tool may not have finished. "
+    "Before retrying, use list_prospects or list_gift_orders to check whether the change "
+    "was saved. If it keeps failing, contact CloseAndKeep support."
+)
 
 
 def get_db():
@@ -326,7 +334,7 @@ def _handle_mcp_message(message: dict, auth, db: Session) -> dict | None:
 
     if method == "tools/call":
         name = params.get("name")
-        arguments = params.get("arguments") or {}
+        arguments = params.get("arguments")
         try:
             result = call_tool(str(name), arguments, auth, db)
             return _jsonrpc_result(
@@ -345,11 +353,14 @@ def _handle_mcp_message(message: dict, auth, db: Session) -> dict | None:
                     "isError": True,
                 },
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception:  # noqa: BLE001
+            logger.exception("MCP tool %s failed", name)
+            # A failed flush or commit would otherwise break later messages in a batch.
+            db.rollback()
             return _jsonrpc_result(
                 req_id,
                 {
-                    "content": [{"type": "text", "text": f"Tool error: {exc}"}],
+                    "content": [{"type": "text", "text": TOOL_FAILURE_MESSAGE}],
                     "isError": True,
                 },
             )
