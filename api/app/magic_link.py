@@ -88,8 +88,6 @@ def use_link(
     company = link.company or company
 
     user = db.scalar(select(UserModel).where(UserModel.email == email))
-    if user is not None and user.role == "guest":
-        raise InvalidLinkError
     is_new = user is None or user.email_verified_at is None
     if is_new and not (name and company):
         raise DetailsRequiredError

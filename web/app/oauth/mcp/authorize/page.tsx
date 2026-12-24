@@ -9,7 +9,6 @@ import { safeInternalPath } from "@/lib/utils";
 type MeResponse = {
   email?: string;
   role?: string;
-  is_guest?: boolean;
   email_verified?: boolean;
 };
 
@@ -77,7 +76,7 @@ function AuthorizeInner() {
         const data = await apiFetch<MeResponse>("/auth/me");
         if (!active) return;
         setMe(data);
-        if (missing || data.role === "guest" || data.is_guest) return;
+        if (missing) return;
         const verified = await apiFetch<VerifiedClient>("/oauth/mcp/consent/check", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -107,7 +106,6 @@ function AuthorizeInner() {
   }, [missing, nextPath, oauth, router]);
 
   const label = client?.client_name ?? "your AI";
-  const isGuest = me?.role === "guest" || me?.is_guest === true;
 
   async function allow() {
     if (!oauth.client_id || !oauth.redirect_uri || !oauth.code_challenge) return;
@@ -167,13 +165,6 @@ function AuthorizeInner() {
           This Connect link is missing required OAuth parameters. Open Connect from Claude,
           ChatGPT, or Cursor again.
         </p>
-      ) : isGuest ? (
-        <div className="mt-8 space-y-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-4 text-sm text-amber-950">
-          <p>Guest accounts cannot connect an AI. Create a full account and verify your email.</p>
-          <Link href="/signup" className="font-medium text-wood-dark underline">
-            Sign up
-          </Link>
-        </div>
       ) : !client ? (
         <p className="mt-8 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
           {error ?? "Unable to verify the app asking to connect."}

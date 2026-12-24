@@ -89,12 +89,6 @@ def test_list_events_owner_scoped_with_prospect(auth_client, make_client):
     assert other.get("/integrations/events").json() == []
 
 
-def test_guest_cannot_list_events(client):
-    client.post("/auth/guest")
-    resp = client.get("/integrations/events")
-    assert resp.status_code == 403
-
-
 def test_refresh_failure_emails_once_and_flags_connection(auth_client, monkeypatch):
     me = auth_client.get("/auth/me").json()
     connection_id = _seed_connection(me["user_id"])

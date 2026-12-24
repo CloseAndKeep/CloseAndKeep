@@ -34,8 +34,6 @@ We email **you** (the person who sent the gift), not the prospect, when the orde
 
 If you skipped the address and the recipient never sends one, the shipping link and card hold expire after about **7 days**. We email you that the link expired and the order was canceled. Place a new order if you still want to send cookies.
 
-Guest mode exists for a quick look, but guests can’t import CSVs or connect a CRM.
-
 ### Expired address holds
 
 The **Dashboard** and **Orders** list show gifts whose shipping link expired before the recipient sent an address. **Resend** places a new card hold (or sends a new link on monthly billing) so you do not have to rebuild the order.
@@ -96,7 +94,7 @@ From Excel, use **File → Save As** and choose **CSV UTF-8 (Comma delimited) (*
 ### Limits & notes
 
 - Max about **100 data rows** and **256 KB** per file.
-- Must be signed in (not guest).
+- Must be signed in.
 - Default gift note when **Note: 150 char** is blank or missing: *“Enjoy these cookies — a small thank-you from us.”*
 - Gift note max **150 characters** (same as the website; matches Crumbl’s printed gift note). Longer notes reject that row.
 - CSV is for **importing gift orders only** (not exporting prospects/orders).
@@ -218,7 +216,7 @@ After you connect a CRM, billing and auto-order controls also appear on **Profil
 
 There is no OAuth “Connect” for a home-grown CRM. Use the API:
 
-1. Sign up at closeandkeep.com (not guest), then **API keys** → create a `cak_…` key (shown once).
+1. Sign up at closeandkeep.com, then **API keys** → create a `cak_…` key (shown once).
 2. HTTP examples live under footer **API** (`/developers`). For agents that call the API, download the **Advanced: API skill** zip from **Use with AI** or **API keys**. Full CRM button walkthrough: `docs/custom-crm-setup.md`.
 3. In your CRM, add a **Send cookies** button plus **Cookie note**, optional **company**, and street / city / state / ZIP fields. Do not require a deal-stage change. When the rep clicks the button, call:
    - `POST /prospects` with name + email
@@ -229,7 +227,7 @@ There is no OAuth “Connect” for a home-grown CRM. Use the API:
 
 To place orders from chat without pasting an API key:
 
-1. Sign up (not guest).
+1. Sign up.
 2. Open **Use with AI** (`/developers/ai`) and copy the MCP URL (today: `https://closeandkeep-api.onrender.com/mcp`).
 3. In Claude, ChatGPT, or Cursor, add that URL as a connector / MCP server, then **Connect** and **Allow** on CloseAndKeep.
 4. Ask the AI to send cookies. It drafts the gift, you confirm, then you get a Stripe pay link. Manage or disconnect under **AI connections**.
@@ -266,8 +264,6 @@ Your profile shows:
 3. To clear it, click **Remove**.
 
 Your photo can appear in recipient emails (for example address-request messages) so the gift feels more personal. Without a photo, initials are shown on your Profile instead.
-
-Guests do not use this full Profile flow the same way as registered accounts.
 
 ### Google sign-in
 

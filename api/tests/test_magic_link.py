@@ -116,10 +116,11 @@ def test_unsafe_origin_and_next_are_ignored(client, outbox):
     assert _confirm(client, token).json()["next_path"] == "/dashboard"
 
 
-def test_login_replaces_a_guest_session(client, outbox):
-    client.post("/auth/guest")
+def test_login_replaces_another_users_session(client, outbox):
+    signup(client, "previous@example.com")
+    previous_id = client.get("/auth/me").json()["user_id"]
     _confirm(client, _request(client, outbox, **DETAILS))
-    assert client.get("/auth/me").json()["is_guest"] is False
+    assert client.get("/auth/me").json()["user_id"] != previous_id
 
 
 # --- Link safety -------------------------------------------------------------

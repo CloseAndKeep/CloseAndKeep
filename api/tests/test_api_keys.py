@@ -86,13 +86,6 @@ def test_invalid_bearer_rejected(client):
     assert resp.status_code == 401
 
 
-def test_guest_cannot_create_api_key(client):
-    guest = client.post("/auth/guest")
-    assert guest.status_code == 200
-    resp = client.post("/api-keys", json={"name": "Nope"})
-    assert resp.status_code == 403
-
-
 def test_api_key_cannot_access_other_users_prospect(make_client, stripe_stub):
     owner_a = make_client()
     signup(owner_a, "owner-a@example.com")

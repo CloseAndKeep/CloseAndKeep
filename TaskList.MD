@@ -20,7 +20,7 @@ Deeper context: `README.md`, `Architecture.MD`, `SoftwareRequirements.MD`, `Test
 ## Current status (refreshed 2026-07-21)
 
 **Built and working:**
-- Backend (FastAPI) with app-managed sessions: signup, login, logout, guest, `/auth/me`, admin-role sync via `ADMIN_EMAILS`.
+- Backend (FastAPI) with app-managed sessions: signup, login, logout, `/auth/me`, admin-role sync via `ADMIN_EMAILS`.
 - Password policy (min length + letter/digit) and anti-enumeration on duplicate signup.
 - Postgres (Neon) schema + Alembic migrations through `0011_address_request_expiry`.
 - Prospects: list / create / get / **update (deal outcome)**, all user-scoped.

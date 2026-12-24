@@ -30,7 +30,6 @@ function LoginForm() {
     googleErrorMessage(searchParams.get("error")),
   );
   const [loading, setLoading] = useState(false);
-  const [guestLoading, setGuestLoading] = useState(false);
   const nextPath = safeInternalPath(searchParams.get("next"));
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -61,28 +60,6 @@ function LoginForm() {
     }
   }
 
-  async function continueAsGuest() {
-    setError(null);
-    setGuestLoading(true);
-    try {
-      await apiFetch("/auth/guest", {
-        method: "POST",
-        errorMessage: "Could not start a guest session.",
-      });
-      // Guests cannot use follow-ups; send them to the dashboard instead.
-      const guestNext = nextPath === "/follow-ups" || nextPath.startsWith("/follow-ups/")
-        ? "/dashboard"
-        : nextPath;
-      router.replace(guestNext);
-    } catch (guestError) {
-      setError(fetchErrorMessage(guestError, "Could not start a guest session."));
-    } finally {
-      setGuestLoading(false);
-    }
-  }
-
-  const busy = loading || guestLoading;
-
   return (
     <main className="bg-cream px-4 py-16">
       <div className="mx-auto w-full max-w-md rounded-2xl border border-stone-200 bg-white/90 p-8 shadow-sm">
@@ -95,7 +72,7 @@ function LoginForm() {
         </p>
 
         {googleSignInEnabled ? (
-          <GoogleSignInSection onClick={() => startGoogleSignIn(nextPath)} disabled={busy} />
+          <GoogleSignInSection onClick={() => startGoogleSignIn(nextPath)} disabled={loading} />
         ) : null}
 
         {passwordSignInEnabled ? (
@@ -136,7 +113,7 @@ function LoginForm() {
               </p>
             ) : null}
 
-            <Button type="submit" className="w-full" disabled={busy}>
+            <Button type="submit" className="w-full" disabled={loading}>
               {loading ? "Signing in..." : "Sign in"}
             </Button>
           </form>
@@ -145,35 +122,9 @@ function LoginForm() {
             getNextPath={() => nextPath}
             error={error}
             onError={setError}
-            disabled={busy}
+            disabled={loading}
           />
         )}
-
-        <div className="mt-5">
-          <div className="relative flex items-center gap-3">
-            <div className="h-px flex-1 bg-stone-200" />
-            <span className="text-xs uppercase tracking-wide text-stone-400">or</span>
-            <div className="h-px flex-1 bg-stone-200" />
-          </div>
-          <Button
-            type="button"
-            variant="secondary"
-            className="mt-4 w-full"
-            disabled={busy}
-            onClick={() => void continueAsGuest()}
-          >
-            {guestLoading ? "Starting guest session..." : "Continue as guest"}
-          </Button>
-          <p className="mt-2 text-xs text-stone-500">
-            Guest sessions are temporary: you must enter the shipping address yourself,
-            reminders and integrations are unavailable, and you can&apos;t restore this
-            session later.{" "}
-            <Link href="/signup" className="font-medium text-wood-dark hover:underline">
-              Create an account
-            </Link>{" "}
-            to keep your history.
-          </p>
-        </div>
 
         <p className="mt-4 text-sm text-stone-600">
           Need an account?{" "}

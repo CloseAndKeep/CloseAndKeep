@@ -38,7 +38,7 @@ class UserModel(Base):
     # Small profile photo stored in-DB (MVP; can move to object storage later).
     avatar_data: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     avatar_content_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    # Null until the user confirms their email (guests are exempt at the auth gate).
+    # Null until the user confirms their email.
     email_verified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

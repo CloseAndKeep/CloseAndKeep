@@ -12,7 +12,7 @@ API docs: [https://www.closeandkeep.com/developers](https://www.closeandkeep.com
 
 ## Part 1 — Create your CloseAndKeep account
 
-Do this in a browser. Do **not** use “Continue as guest.” Guest sessions cannot create API keys or keep your history.
+Do this in a browser.
 
 ### Step 1. Open the website
 
@@ -54,15 +54,13 @@ Go to **[https://www.closeandkeep.com/login](https://www.closeandkeep.com/login)
 
 Enter your email and click **Continue with email**, then open the link we send you. Or use Google.
 
-Skip **Continue as guest**. Guests cannot create API keys, and the session cannot be restored later.
-
 ### Step 5. You land on the Dashboard
 
 After a full signup, the left nav includes **Dashboard**, **Prospects**, **Orders**, **Follow-ups**, **Integrations**, **Payments**, **API keys**, and **Profile**.
 
 ![Dashboard](images/07-dashboard.png)
 
-*(The screenshot above is a guest preview of the same layout. On your real account you will not see “Guest session,” and **API keys** / **Integrations** appear in the left nav.)*
+*(The screenshot above is an older preview. It says “Guest session,” which no longer exists. On your account, **API keys** / **Integrations** appear in the left nav.)*
 
 Optional but useful: open **Profile**, click **Upload photo**, and add a JPEG/PNG/WebP (up to 2 MB). Recipients can see that photo on gift emails.
 

@@ -327,13 +327,11 @@ def test_admin_allowlist_applies(client, google):
     assert client.get("/auth/me").json()["role"] == "admin"
 
 
-def test_sign_in_replaces_a_guest_session(client, google):
-    client.post("/auth/guest")
-    guest_id = client.get("/auth/me").json()["user_id"]
+def test_sign_in_replaces_another_users_session(client, google):
+    signup(client, "previous@example.com")
+    previous_id = client.get("/auth/me").json()["user_id"]
     _sign_in(client, google)
-    assert client.get("/auth/me").json()["is_guest"] is False
-    with SessionLocal() as db:
-        assert db.get(UserModel, guest_id) is None
+    assert client.get("/auth/me").json()["user_id"] != previous_id
 
 
 def test_wrong_or_missing_state_is_rejected(client, google, make_client):
@@ -556,8 +554,6 @@ def test_connect_finishes_only_in_the_same_users_session(auth_client, google, ma
 
 def test_connect_requires_a_full_session(client, google, make_client):
     assert client.post("/auth/google/link", json={}).status_code == 401
-    client.post("/auth/guest")
-    assert client.post("/auth/google/link", json={}).status_code == 403
 
     owner = make_client()
     signup(owner, "keys@example.com")

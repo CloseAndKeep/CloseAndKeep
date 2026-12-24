@@ -305,18 +305,6 @@ def test_change_password_rejects_same_password(auth_client):
     assert "different" in resp.json()["detail"].lower()
 
 
-def test_change_password_forbidden_for_guest(client):
-    assert client.post("/auth/guest").status_code == 200
-    resp = client.post(
-        "/auth/me/password",
-        json={
-            "current_password": "anything-goes",
-            "new_password": "even-stronger-456",
-        },
-    )
-    assert resp.status_code == 403
-
-
 def test_change_password_requires_authentication(client):
     assert (
         client.post(
@@ -328,109 +316,6 @@ def test_change_password_requires_authentication(client):
         ).status_code
         == 401
     )
-
-
-# --- Guest sessions ----------------------------------------------------------
-
-
-def test_guest_login_creates_ephemeral_session(client):
-    resp = client.post("/auth/guest")
-    assert resp.status_code == 200, resp.text
-
-    me = client.get("/auth/me")
-    assert me.status_code == 200
-    body = me.json()
-    assert body["role"] == "guest"
-    assert body["is_guest"] is True
-    assert body["has_avatar"] is False
-    assert body["name"] is None
-    assert body["company"] is None
-    assert body["email"].startswith("guest-")
-    assert body["email"].endswith("@guest.example.com")
-
-
-def test_guest_logout_discards_empty_guest(client):
-    from app.db import SessionLocal
-    from app.models import ProspectModel, UserModel
-    from sqlalchemy import select
-
-    assert client.post("/auth/guest").status_code == 200
-    guest_id = client.get("/auth/me").json()["user_id"]
-
-    create = client.post(
-        "/prospects",
-        json={
-            "name": "Temp Prospect",
-            "email": "temp@acme.example",
-        },
-    )
-    assert create.status_code == 201, create.text
-
-    assert client.post("/auth/logout").status_code == 200
-    assert client.get("/auth/me").status_code == 401
-
-    # No gift order → empty guest (and cascaded prospects) can be removed.
-    with SessionLocal() as db:
-        assert db.get(UserModel, guest_id) is None
-        assert db.scalars(select(ProspectModel)).all() == []
-
-
-def test_guest_order_survives_logout_but_next_guest_cannot_see_it(client, stripe_stub):
-    from app.db import SessionLocal
-    from app.models import GiftOrderModel, UserModel
-    from sqlalchemy import select
-
-    assert client.post("/auth/guest").status_code == 200
-    guest_id = client.get("/auth/me").json()["user_id"]
-
-    prospect = client.post(
-        "/prospects",
-        json={
-            "name": "Ship Me",
-            "email": "ship@acme.example",
-        },
-    )
-    assert prospect.status_code == 201, prospect.text
-    prospect_id = prospect.json()["id"]
-
-    order = client.post(
-        "/gift-orders",
-        json={
-            "prospect_id": prospect_id,
-            "gift_id": "cookies-4",
-            "recipient_name": "Ship Me",
-            "shipping_address": "1 Main St",
-            "note": "Thanks for the demo",
-        },
-    )
-    assert order.status_code == 201, order.text
-    order_id = order.json()["id"]
-
-    assert client.post("/auth/logout").status_code == 200
-
-    # Order remains for fulfillment / admin shipping.
-    with SessionLocal() as db:
-        assert db.get(UserModel, guest_id) is not None
-        assert db.get(GiftOrderModel, order_id) is not None
-
-    # A new guest starts clean and cannot see the prior order.
-    assert client.post("/auth/guest").status_code == 200
-    listed = client.get("/gift-orders")
-    assert listed.status_code == 200
-    assert listed.json() == []
-    assert client.get(f"/gift-orders/{order_id}").status_code == 404
-
-
-def test_guest_cannot_password_login(client):
-    assert client.post("/auth/guest").status_code == 200
-    email = client.get("/auth/me").json()["email"]
-    client.post("/auth/logout")
-
-    resp = client.post(
-        "/auth/login",
-        json={"email": email, "password": "anything-at-all"},
-    )
-    assert resp.status_code == 401
 
 
 def test_login_rotates_session_cookie(client):
@@ -452,7 +337,6 @@ def test_signup_promotes_admin_email(client):
     signup(client, "admin@example.com", "admin-strong-pass-1")
     me = client.get("/auth/me").json()
     assert me["role"] == "admin"
-    assert me["is_guest"] is False
 
 
 def test_signup_does_not_promote_closeandkeep_domain_without_allowlist(client):
@@ -462,37 +346,11 @@ def test_signup_does_not_promote_closeandkeep_domain_without_allowlist(client):
     assert me["email"] == "ops@closeandkeep.com"
 
 
-def test_guest_then_signup_discards_empty_guest(client):
-    from app.db import SessionLocal
-    from app.models import UserModel
-
-    assert client.post("/auth/guest").status_code == 200
-    guest_id = client.get("/auth/me").json()["user_id"]
-
-    assert (
-        client.post(
-            "/auth/signup",
-            json=signup_payload("upgraded@example.com"),
-        ).status_code
-        == 200
-    )
-    # Signup clears the guest session but does not authenticate until verified.
+def test_signup_ends_the_existing_session(client):
+    signup(client, "previous@example.com")
+    assert client.post("/auth/signup", json=signup_payload("new@example.com")).status_code == 200
+    # Not logged in as either account until the new email is verified.
     assert client.get("/auth/me").status_code == 401
-
-    with SessionLocal() as db:
-        assert db.get(UserModel, guest_id) is None
-
-    mark_email_verified("upgraded@example.com")
-    assert (
-        client.post(
-            "/auth/login",
-            json={"email": "upgraded@example.com", "password": "strong-pass-123"},
-        ).status_code
-        == 200
-    )
-    me = client.get("/auth/me").json()
-    assert me["email"] == "upgraded@example.com"
-    assert me["role"] == "user"
 
 
 def test_verify_email_token_logs_user_in(client, monkeypatch):
@@ -607,16 +465,3 @@ def test_auth_endpoints_are_rate_limited(client, monkeypatch):
         json={"email": "spray-more@example.com", "password": "wrong-password"},
     )
     assert limited.status_code == 429
-
-
-def test_guest_login_is_rate_limited(client, monkeypatch):
-    from app.config import settings
-
-    monkeypatch.setattr(settings, "rate_limit_auth_ip", 2)
-    monkeypatch.setattr(settings, "rate_limit_auth_email", 100)
-
-    assert client.post("/auth/guest").status_code == 200
-    client.post("/auth/logout")
-    assert client.post("/auth/guest").status_code == 200
-    client.post("/auth/logout")
-    assert client.post("/auth/guest").status_code == 429

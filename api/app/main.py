@@ -75,11 +75,9 @@ from .notify_dead_letter import list_ops_notify_dead_letters
 from .order_email import send_orderer_gift_declined
 from .rate_limit import client_ip, limiter
 from .session_store import (
-    create_session,
     delete_session,
     get_session,
     purge_expired_sessions,
-    purge_orphaned_guests,
     refresh_session_if_needed,
     rotate_session,
 )
@@ -157,7 +155,6 @@ def validate_password_policy(value: str) -> str:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     purge_expired_sessions()
-    purge_orphaned_guests()
     yield
 
 
@@ -363,7 +360,7 @@ class GiftOrderCreateRequest(BaseModel):
     shipping_address: str | None = Field(default=None, max_length=1000)
     note: str = Field(min_length=1, max_length=GIFT_NOTE_MAX_LENGTH)
     # When true, authorize payment at checkout, then collect shipping via email
-    # link and/or redeem code. Guests cannot use this.
+    # link and/or redeem code.
     request_recipient_address: bool = False
     recipient_email: EmailStr | None = None
 
@@ -847,19 +844,15 @@ def get_db() -> Session:
         db.close()
 
 
-def _set_session_cookie(response: Response, session_id: str, *, persistent: bool = True) -> None:
-    # Guest sessions use a browser session cookie (no max_age) so closing the
-    # browser ends access; registered users get a durable TTL cookie.
-    cookie_kwargs: dict = {
-        "key": settings.session_cookie_name,
-        "value": session_id,
-        "httponly": True,
-        "secure": settings.session_cookie_secure,
-        "samesite": "lax",
-    }
-    if persistent:
-        cookie_kwargs["max_age"] = 60 * 60 * settings.session_ttl_hours
-    response.set_cookie(**cookie_kwargs)
+def _set_session_cookie(response: Response, session_id: str) -> None:
+    response.set_cookie(
+        key=settings.session_cookie_name,
+        value=session_id,
+        httponly=True,
+        secure=settings.session_cookie_secure,
+        samesite="lax",
+        max_age=60 * 60 * settings.session_ttl_hours,
+    )
 
 
 def _normalize_email(email: str) -> str:
@@ -909,7 +902,7 @@ def _issue_email_verification(user: UserModel, db: Session) -> bool:
 
 
 def _user_email_verified(user: UserModel) -> bool:
-    return user.role == "guest" or user.email_verified_at is not None
+    return user.email_verified_at is not None
 
 
 def _clear_session_cookie(response: Response) -> None:
@@ -1005,9 +998,6 @@ def _is_admin_email(email: str) -> bool:
 
 
 def _sync_admin_role(user: UserModel, db: Session) -> UserModel:
-    # Guest accounts stay guest — never promote/demote via ADMIN_EMAILS.
-    if user.role == "guest":
-        return user
     expected_role = "admin" if _is_admin_email(user.email) else "user"
     if user.role != expected_role:
         user.role = expected_role
@@ -1015,24 +1005,6 @@ def _sync_admin_role(user: UserModel, db: Session) -> UserModel:
         db.commit()
         db.refresh(user)
     return user
-
-
-def _discard_empty_guest(user: UserModel | None, db: Session) -> None:
-    """Drop a guest account only when it has no gift orders to fulfill.
-
-    Guests who placed orders are kept (their session is already cleared) so
-    admins can still ship. The next guest gets a new user id and cannot see
-    those orders via owner-scoped list endpoints.
-    """
-    if user is None or user.role != "guest":
-        return
-    has_order = db.scalar(
-        select(GiftOrderModel.id).where(GiftOrderModel.owner_user_id == user.id).limit(1)
-    )
-    if has_order:
-        return
-    db.delete(user)
-    db.commit()
 
 
 def _gift_order_response(
@@ -1174,7 +1146,7 @@ def get_current_user(request: Request, response: Response, db: Session = Depends
     request.state.auth_method = "session"
     request.state.authenticated_at = session.authenticated_at
     user = _sync_admin_role(user, db)
-    _set_session_cookie(response, session.session_id, persistent=user.role != "guest")
+    _set_session_cookie(response, session.session_id)
     return user
 
 
@@ -1329,13 +1301,8 @@ def _start_user_session(
     """Sign a verified user in, replacing any session the browser already has."""
     user = _sync_admin_role(user, db)
     previous_session_id = request.cookies.get(settings.session_cookie_name)
-    # Switching from guest → registered account: drop empty guests only.
-    previous = get_session(previous_session_id)
-    if previous and previous.user_id != user.id:
-        previous_user = db.get(UserModel, previous.user_id)
-        _discard_empty_guest(previous_user, db)
     session = rotate_session(previous_session_id, user.id)
-    _set_session_cookie(response, session.session_id, persistent=True)
+    _set_session_cookie(response, session.session_id)
 
 
 @app.post("/auth/login")
@@ -1343,7 +1310,7 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Sessi
     email = _normalize_email(payload.email)
     _enforce_auth_rate_limit(request, email=email)
     user = db.scalar(select(UserModel).where(UserModel.email == email))
-    if not user or user.role == "guest" or not verify_password(payload.password, user.password_hash):
+    if not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid email or password.")
 
     if not _user_email_verified(user):
@@ -1387,14 +1354,10 @@ def signup(
     db.refresh(user)
     email_sent = _issue_email_verification(user, db)
 
-    # Drop any prior guest session; do not authenticate until email is verified.
+    # Drop any prior session; do not authenticate until email is verified.
     previous_session_id = request.cookies.get(settings.session_cookie_name)
-    previous = get_session(previous_session_id)
-    if previous:
-        previous_user = db.get(UserModel, previous.user_id)
+    if get_session(previous_session_id):
         delete_session(previous_session_id)
-        if previous_user and previous_user.id != user.id:
-            _discard_empty_guest(previous_user, db)
         _clear_session_cookie(response)
 
     return {
@@ -1544,7 +1507,7 @@ def google_link_start(
     current_user: UserModel = Depends(get_current_user),
 ) -> dict[str, str]:
     """Start connecting Google to the signed-in account. Returns the Google URL."""
-    if current_user.role == "guest" or request.state.auth_method != "session":
+    if request.state.auth_method != "session":
         raise HTTPException(status_code=403, detail="Log in to connect Google.")
     if current_user.google_sub is not None:
         raise HTTPException(status_code=409, detail="Google is already connected.")
@@ -1573,7 +1536,7 @@ def google_disconnect(
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
     """Remove Google from the signed-in account. Email links always still work."""
-    if current_user.role == "guest" or request.state.auth_method != "session":
+    if request.state.auth_method != "session":
         raise HTTPException(status_code=403, detail="Log in to disconnect Google.")
     if current_user.google_sub is None:
         raise HTTPException(status_code=409, detail="Google is not connected.")
@@ -1698,12 +1661,7 @@ def verify_email(
     expires = user.email_verification_expires_at if user else None
     if expires is not None and expires.tzinfo is None:
         expires = expires.replace(tzinfo=UTC)
-    if (
-        not user
-        or user.role == "guest"
-        or expires is None
-        or expires < now
-    ):
+    if not user or expires is None or expires < now:
         raise HTTPException(status_code=400, detail="Invalid or expired verification link.")
 
     next_path = DEFAULT_NEXT_PATH
@@ -1742,7 +1700,7 @@ def resend_verification(
     _enforce_auth_rate_limit(request, email=email)
     user = db.scalar(select(UserModel).where(UserModel.email == email))
     email_sent = False
-    if user and user.role != "guest" and user.email_verified_at is None:
+    if user and user.email_verified_at is None:
         email_sent = _issue_email_verification(user, db)
         if not email_sent:
             # Account exists and needs verification, but mail failed — surface that
@@ -1761,45 +1719,9 @@ def resend_verification(
     }
 
 
-@app.post("/auth/guest")
-def guest_login(request: Request, response: Response, db: Session = Depends(get_db)) -> dict[str, str]:
-    """Start an ephemeral guest session.
-
-    Each guest gets a fresh user id (so they cannot see prior guest data).
-    Gift orders are retained after logout for fulfillment; empty guests are
-    cleaned up. Follow-ups are not offered to guests.
-    """
-    _enforce_auth_rate_limit(request)
-    previous_session_id = request.cookies.get(settings.session_cookie_name)
-    previous = get_session(previous_session_id)
-    if previous:
-        previous_user = db.get(UserModel, previous.user_id)
-        delete_session(previous_session_id)
-        _discard_empty_guest(previous_user, db)
-
-    now = datetime.now(UTC)
-    user = UserModel(
-        email=f"guest-{token_urlsafe(12).lower()}@guest.example.com",
-        password_hash=hash_password(token_urlsafe(32)),
-        role="guest",
-        email_verified_at=now,
-    )
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-
-    session = create_session(user.id)
-    _set_session_cookie(response, session.session_id, persistent=False)
-    return {"message": "Continuing as guest."}
-
-
 @app.post("/auth/logout")
-def logout(request: Request, response: Response, db: Session = Depends(get_db)) -> dict[str, str]:
-    session_id = request.cookies.get(settings.session_cookie_name)
-    record = get_session(session_id)
-    user = db.get(UserModel, record.user_id) if record else None
-    delete_session(session_id)
-    _discard_empty_guest(user, db)
+def logout(request: Request, response: Response) -> dict[str, str]:
+    delete_session(request.cookies.get(settings.session_cookie_name))
     _clear_session_cookie(response)
     return {"message": "Logged out."}
 
@@ -1846,7 +1768,6 @@ def _me_response(
         "name": user.name,
         "company": user.company,
         "role": user.role,
-        "is_guest": user.role == "guest",
         "email_verified": _user_email_verified(user),
         "has_password": user.password_hash is not None,
         "google_connected": user.google_sub is not None,
@@ -1884,12 +1805,6 @@ def update_billing_prefs(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, str | int | bool | None]:
-    if current_user.role == "guest":
-        raise HTTPException(
-            status_code=403,
-            detail="Guest accounts cannot change billing preferences.",
-        )
-
     oauth_crm = _user_has_oauth_crm_connection(current_user.id, db)
     monthly_ok = oauth_crm or _user_has_active_api_key(current_user.id, db)
     wants_monthly = (
@@ -1958,11 +1873,6 @@ def setup_billing_payment_method(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
-    if current_user.role == "guest":
-        raise HTTPException(
-            status_code=403,
-            detail="Guest accounts cannot save a payment method.",
-        )
     if not _user_eligible_for_monthly_billing(current_user.id, db):
         raise HTTPException(
             status_code=400,
@@ -1977,11 +1887,6 @@ def pay_monthly_balance(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    if current_user.role == "guest":
-        raise HTTPException(
-            status_code=403,
-            detail="Guest accounts cannot pay a monthly balance.",
-        )
     # Allow payoff even after switching back to per_order while owed orders remain.
     return charge_owed_balance(current_user, db, notify_on_failure=False)
 
@@ -2045,11 +1950,6 @@ def change_my_password(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
-    if current_user.role == "guest":
-        raise HTTPException(
-            status_code=403,
-            detail="Guest accounts cannot change a password.",
-        )
     if current_user.password_hash is None:
         raise HTTPException(
             status_code=400,
@@ -2073,11 +1973,6 @@ def get_api_keys(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[ApiKeyResponse]:
-    if current_user.role == "guest":
-        raise HTTPException(
-            status_code=403,
-            detail="Guest accounts cannot manage API keys.",
-        )
     return [_api_key_response(record) for record in list_api_keys(current_user, db)]
 
 
@@ -2100,11 +1995,6 @@ def delete_api_key(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ApiKeyResponse:
-    if current_user.role == "guest":
-        raise HTTPException(
-            status_code=403,
-            detail="Guest accounts cannot manage API keys.",
-        )
     record = revoke_api_key(owner=current_user, key_id=key_id, db=db)
     return _api_key_response(record)
 
@@ -2371,11 +2261,6 @@ def create_gift_order(
     )
 
     if payload.request_recipient_address:
-        if current_user.role == "guest":
-            raise HTTPException(
-                status_code=403,
-                detail="Guest accounts cannot request a shipping address from the recipient.",
-            )
         token, expires_at = _mint_address_request_token()
         redeem_code = _mint_redeem_code(db)
         order = GiftOrderModel(
@@ -2553,15 +2438,9 @@ async def import_gift_orders_csv(
     Columns: Name, Email, Cookies (4 or 12), Note: 150 char (optional), Address
     (optional). Blank comments use the default gift note. Rows without an
     address request shipping from the recipient via email after payment is
-    authorized. Guests cannot import.
+    authorized.
     """
     _enforce_order_create_rate_limit(request, current_user)
-    if current_user.role == "guest":
-        raise HTTPException(
-            status_code=403,
-            detail="Guest accounts cannot import orders. Please create an account.",
-        )
-
     filename = (file.filename or "").strip().lower()
     raw = await file.read()
     if not raw:
@@ -3264,14 +3143,6 @@ def _integration_response(
     )
 
 
-def _require_registered_user(user: UserModel) -> None:
-    if user.role == "guest":
-        raise HTTPException(
-            status_code=403,
-            detail="Integrations are not available for guest accounts.",
-        )
-
-
 def _integration_event_response(
     event: CrmReminderEventModel, prospect_name: str | None = None
 ) -> IntegrationEventResponse:
@@ -3294,7 +3165,6 @@ def list_integrations(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[IntegrationConnectionResponse]:
-    _require_registered_user(current_user)
     rows = db.scalars(
         select(IntegrationConnectionModel).where(
             IntegrationConnectionModel.owner_user_id == current_user.id
@@ -3314,7 +3184,6 @@ def list_integration_events(
     limit: int = Query(default=20, ge=1, le=50),
 ) -> list[IntegrationEventResponse]:
     """Last N CRM journal events (stage hits + token expiry). Supports retryable filter."""
-    _require_registered_user(current_user)
     rows = list_crm_reminder_events(
         db,
         owner_user_id=current_user.id,
@@ -3342,7 +3211,6 @@ def retry_integration_event(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    _require_registered_user(current_user)
     event = db.get(CrmReminderEventModel, event_id)
     if not event or event.owner_user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Integration event not found.")
@@ -3353,7 +3221,6 @@ def retry_integration_event(
 def salesforce_connect(
     current_user: UserModel = Depends(get_current_user),
 ) -> SalesforceConnectResponse:
-    _require_registered_user(current_user)
     if not sf.salesforce_configured():
         raise HTTPException(
             status_code=503,
@@ -3400,7 +3267,6 @@ def update_integration(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> IntegrationConnectionResponse:
-    _require_registered_user(current_user)
     row = db.get(IntegrationConnectionModel, connection_id)
     if not row or row.owner_user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Integration not found.")
@@ -3427,7 +3293,6 @@ def disconnect_integration(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> IntegrationConnectionResponse:
-    _require_registered_user(current_user)
     row = db.get(IntegrationConnectionModel, connection_id)
     if not row or row.owner_user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Integration not found.")
@@ -3497,7 +3362,6 @@ def salesforce_sync(
     db: Session = Depends(get_db),
 ) -> dict:
     """Poll Salesforce for recent Demo Completed opportunities (near-immediate fallback)."""
-    _require_registered_user(current_user)
     connection = db.scalar(
         select(IntegrationConnectionModel).where(
             IntegrationConnectionModel.owner_user_id == current_user.id,
@@ -3521,7 +3385,6 @@ def salesforce_check_setup(
     db: Session = Depends(get_db),
 ) -> IntegrationCheckSetupResponse:
     """Inspect Salesforce Opportunity metadata for Cookie_* fields and the trigger stage."""
-    _require_registered_user(current_user)
     if not sf.salesforce_configured():
         raise HTTPException(
             status_code=503,
@@ -3553,7 +3416,6 @@ def salesforce_check_setup(
 def hubspot_connect(
     current_user: UserModel = Depends(get_current_user),
 ) -> HubSpotConnectResponse:
-    _require_registered_user(current_user)
     if not hs.hubspot_configured():
         raise HTTPException(
             status_code=503,
@@ -3652,7 +3514,6 @@ def hubspot_sync(
     db: Session = Depends(get_db),
 ) -> dict:
     """Poll HubSpot for recent Demo Completed deals (near-immediate fallback)."""
-    _require_registered_user(current_user)
     connection = db.scalar(
         select(IntegrationConnectionModel).where(
             IntegrationConnectionModel.owner_user_id == current_user.id,
@@ -3676,7 +3537,6 @@ def hubspot_check_setup(
     db: Session = Depends(get_db),
 ) -> IntegrationCheckSetupResponse:
     """Inspect HubSpot deal metadata for cookie_* properties and the trigger stage."""
-    _require_registered_user(current_user)
     if not hs.hubspot_configured():
         raise HTTPException(
             status_code=503,

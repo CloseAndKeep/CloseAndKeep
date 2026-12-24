@@ -261,11 +261,11 @@ External Services
 ## Authentication Module
 
 Responsibilities (as shipped):
-- User signup / login / logout / guest
+- User signup / login / logout
 - One-time login links by email (`api/app/magic_link.py`)
 - Sign in with Google (see `docs/google-sign-in.md`)
 - Session management (DB-backed HttpOnly cookie)
-- Role management (`user` / `admin` via `ADMIN_EMAILS`; guest)
+- Role management (`user` / `admin` via `ADMIN_EMAILS`; `guest` only on rows from the removed guest mode)
 
 Deferred: password reset, profile settings.
 

@@ -11,7 +11,7 @@ description: >-
 
 ## Setup (once)
 
-1. Seller creates a **verified** account at https://www.closeandkeep.com (not guest).
+1. Seller creates a **verified** account at https://www.closeandkeep.com.
 2. Dashboard → **API keys** → create a key labeled for this host (e.g. `Cursor AI`). Key starts with `cak_` and is shown **once**.
 3. Store only as secret `CLOSEANDKEEP_API_KEY` (or host equivalent). Never commit it. Never paste it into the chat. Never put it in a shared/public GPT.
 4. Prefer **per-order** payment (Pay monthly off) while ordering through an AI. If Pay monthly is on, every create can accrue spend without a Checkout click — warn and confirm every time.
@@ -111,7 +111,7 @@ Optional: `GET /gifts` for live prices.
 | Status | Meaning | What to tell the seller |
 |--------|---------|-------------------------|
 | 401 | Missing/invalid/revoked key | Recreate key under API keys; update the secret. |
-| 403 | Email not verified (or guest) | Verify email / use a full account — guests cannot use API keys. |
+| 403 | Email not verified | Verify email. |
 | 404 on gift-orders | Bad `prospect_id` or not owned | Recreate/reuse prospect; check id. |
 | 422 / 400 | Validation (blank note, bad pack, incomplete address) | Fix fields; note ≤150; address fields together or address-request. |
 | 429 | Rate limited | Wait for `Retry-After`; do not hammer create. |

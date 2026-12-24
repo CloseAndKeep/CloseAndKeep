@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from conftest import create_prospect, make_order_payload
+from conftest import make_order_payload
 
 
 def _request_payload(prospect_id: int, **overrides) -> dict:
@@ -40,14 +40,6 @@ def _authorize_order(auth_client, order_id: int, stripe_stub, monkeypatch):
             },
         }
         sp.fulfill_order_from_checkout_session(session, db)
-
-
-def test_guest_cannot_request_recipient_address(client, stripe_stub):
-    assert client.post("/auth/guest").status_code == 200
-    prospect = create_prospect(client, email="guest-prospect@example.com")
-    resp = client.post("/gift-orders", json=_request_payload(prospect["id"]))
-    assert resp.status_code == 403
-    assert "guest" in resp.json()["detail"].lower()
 
 
 def test_request_address_starts_manual_capture_checkout(
