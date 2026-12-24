@@ -1,4 +1,4 @@
-"""Recipient address-request flow: authorize → email link → capture on address."""
+"""Recipient address-request flow: email link or redeem code → address or decline."""
 
 from __future__ import annotations
 
@@ -18,28 +18,21 @@ def _request_payload(prospect_id: int, **overrides) -> dict:
     return payload
 
 
-def _authorize_order(auth_client, order_id: int, stripe_stub, monkeypatch):
-    """Simulate Stripe checkout.session.completed for a manual-capture order."""
+def _token_for(order_id: int) -> str:
+    from app.db import SessionLocal
+    from app.models import GiftOrderModel
+
+    with SessionLocal() as db:
+        return db.get(GiftOrderModel, order_id).address_request_token
+
+
+def _send_address_request(order_id: int) -> None:
     import app.stripe_payments as sp
     from app.db import SessionLocal
     from app.models import GiftOrderModel
 
     with SessionLocal() as db:
-        order = db.get(GiftOrderModel, order_id)
-        session = {
-            "id": order.stripe_checkout_session_id or "cs_test_created",
-            "mode": "payment",
-            "status": "complete",
-            "payment_status": "unpaid",
-            "payment_intent": "pi_test_123",
-            "amount_total": 100,
-            "currency": "usd",
-            "metadata": {
-                "gift_order_id": str(order_id),
-                "defer_capture": "true",
-            },
-        }
-        sp.fulfill_order_from_checkout_session(session, db)
+        sp.send_address_request_for_order(db.get(GiftOrderModel, order_id), db)
 
 
 def test_guest_cannot_request_recipient_address(client, stripe_stub):
@@ -50,16 +43,9 @@ def test_guest_cannot_request_recipient_address(client, stripe_stub):
     assert "guest" in resp.json()["detail"].lower()
 
 
-def test_request_address_starts_manual_capture_checkout(
-    auth_client, prospect_id, stripe_stub, monkeypatch
+def test_request_address_creates_unpaid_order_without_checkout(
+    auth_client, prospect_id, stripe_stub
 ):
-    recipient_mail: dict = {}
-    import app.stripe_payments as sp
-
-    monkeypatch.setattr(
-        sp, "send_recipient_address_request", lambda **kw: recipient_mail.update(kw)
-    )
-
     resp = auth_client.post("/gift-orders", json=_request_payload(prospect_id))
     assert resp.status_code == 201, resp.text
     order = resp.json()
@@ -68,17 +54,11 @@ def test_request_address_starts_manual_capture_checkout(
     assert order["payment_status"] == "pending"
     assert order["shipping_address"] is None
     assert order["recipient_email"] == "dana@example.com"
-    assert order["checkout_url"] == stripe_stub.created_session["url"]
-    assert recipient_mail == {}  # email only after authorization
-
-    params = stripe_stub.session_create_calls[0]
-    assert params["payment_intent_data"] == {"capture_method": "manual"}
-    assert params["metadata"]["defer_capture"] == "true"
-    assert params["success_url"].endswith("/orders?payment=success")
-    assert params["cancel_url"].endswith("/orders?payment=cancel")
+    assert order["checkout_url"] is None
+    assert stripe_stub.session_create_calls == []
 
 
-def test_authorization_sends_recipient_email(
+def test_address_request_email_has_links_and_sender(
     auth_client, prospect_id, stripe_stub, monkeypatch
 ):
     recipient_mail: dict = {}
@@ -91,11 +71,8 @@ def test_authorization_sends_recipient_email(
     order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
     assert order["redeem_code"]
     assert order["redeem_code"].startswith("CK-")
-    _authorize_order(auth_client, order["id"], stripe_stub, monkeypatch)
+    _send_address_request(order["id"])
 
-    refreshed = auth_client.get(f"/gift-orders/{order['id']}").json()
-    assert refreshed["payment_status"] == "authorized"
-    assert refreshed["status"] == "no_address"
     assert recipient_mail["recipient_email"] == "dana@example.com"
     assert "/ship/" in recipient_mail["address_form_url"]
     assert recipient_mail["redeem_code"] == order["redeem_code"]
@@ -106,7 +83,7 @@ def test_authorization_sends_recipient_email(
     assert recipient_mail.get("sender_avatar_data") in (None, b"")
 
 
-def test_authorization_includes_buyer_avatar_in_address_email(
+def test_address_request_email_includes_buyer_avatar(
     auth_client, prospect_id, stripe_stub, monkeypatch
 ):
     from app.db import SessionLocal
@@ -133,7 +110,7 @@ def test_authorization_includes_buyer_avatar_in_address_email(
     )
 
     order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    _authorize_order(auth_client, order["id"], stripe_stub, monkeypatch)
+    _send_address_request(order["id"])
 
     assert recipient_mail["sender_avatar_data"] == tiny_png
     assert recipient_mail["sender_avatar_content_type"] == "image/png"
@@ -158,14 +135,9 @@ def test_request_address_without_email_skips_send_but_mints_redeem_code(
     assert order["redeem_code"]
     assert order["status"] == "no_address"
 
-    params = stripe_stub.session_create_calls[0]
-    assert params["payment_intent_data"] == {"capture_method": "manual"}
-    assert params["metadata"]["defer_capture"] == "true"
-
-    _authorize_order(auth_client, order["id"], stripe_stub, monkeypatch)
+    _send_address_request(order["id"])
     assert recipient_mail == {}
     refreshed = auth_client.get(f"/gift-orders/{order['id']}").json()
-    assert refreshed["payment_status"] == "authorized"
     assert refreshed["redeem_code"] == order["redeem_code"]
 
 
@@ -176,51 +148,20 @@ def test_normal_order_still_requires_shipping_address(auth_client, prospect_id, 
     assert resp.status_code == 422
 
 
-def test_cannot_checkout_again_after_authorization(
-    auth_client, prospect_id, stripe_stub, monkeypatch
-):
-    import app.stripe_payments as sp
-
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
-
+def test_no_address_order_cannot_be_checked_out(auth_client, prospect_id, stripe_stub):
     order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    _authorize_order(auth_client, order["id"], stripe_stub, monkeypatch)
 
     resp = auth_client.post(f"/gift-orders/{order['id']}/checkout")
     assert resp.status_code == 400
-    assert "authorized" in resp.json()["detail"].lower()
+    assert "shipping address" in resp.json()["detail"].lower()
+    assert stripe_stub.session_create_calls == []
 
 
-def test_recipient_submit_captures_payment_and_emails(
-    auth_client, prospect_id, stripe_stub, monkeypatch
+def test_recipient_submit_records_address_and_waits_for_payment(
+    auth_client, prospect_id, stripe_stub
 ):
-    import app.fulfillment as fulfillment
-    import app.stripe_payments as sp
-    from app.db import SessionLocal
-    from app.models import GiftOrderModel
-
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
-    orderer_mail: dict = {}
-    monkeypatch.setattr(
-        sp, "send_orderer_receipt", lambda **kw: orderer_mail.update(kw)
-    )
-    ops_mails: list[dict] = []
-    monkeypatch.setattr(
-        fulfillment,
-        "send_new_order_notification",
-        lambda **kw: ops_mails.append(dict(kw)) or True,
-    )
-
     order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    _authorize_order(auth_client, order["id"], stripe_stub, monkeypatch)
-    assert orderer_mail == {}  # no receipt on authorize-only
-    assert len(ops_mails) == 1
-    assert ops_mails[0]["order_id"] == order["id"]
-    assert ops_mails[0]["shipping_address"] == ""
-    assert ops_mails[0]["status"] == "no_address"
-
-    with SessionLocal() as db:
-        token = db.get(GiftOrderModel, order["id"]).address_request_token
+    token = _token_for(order["id"])
     assert token
 
     submit = auth_client.post(
@@ -233,56 +174,16 @@ def test_recipient_submit_captures_payment_and_emails(
     assert submit.status_code == 200, submit.text
     assert submit.json()["already_submitted"] is True
 
-    assert len(stripe_stub.payment_intent_capture_calls) == 1
-    assert stripe_stub.payment_intent_capture_calls[0]["id"] == "pi_test_123"
-
     refreshed = auth_client.get(f"/gift-orders/{order['id']}").json()
-    assert refreshed["status"] == "queued"
+    assert refreshed["status"] == "pending_payment"
     assert refreshed["shipping_address"] == "456 Oak Ave\nAustin, TX 78701"
-    assert refreshed["payment_status"] == "paid"
-
-    assert orderer_mail["order_id"] == order["id"]
-    assert "456 Oak Ave" in (orderer_mail.get("shipping_address") or "")
-    assert orderer_mail["gift_label"]
-    assert len(ops_mails) == 2  # authorize (no address) + capture (with address)
-    assert ops_mails[1]["order_id"] == order["id"]
-    assert "456 Oak Ave" in ops_mails[1]["shipping_address"]
-
-
-def test_submit_before_authorization_rejected(
-    auth_client, prospect_id, stripe_stub, monkeypatch
-):
-    import app.stripe_payments as sp
-    from app.db import SessionLocal
-    from app.models import GiftOrderModel
-
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
-
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    with SessionLocal() as db:
-        token = db.get(GiftOrderModel, order["id"]).address_request_token
-
-    resp = auth_client.post(
-        f"/public/address-requests/{token}",
-        json={"shipping_address": "123 Main"},
-    )
-    assert resp.status_code == 400
-    assert len(stripe_stub.payment_intent_capture_calls) == 0
-
-
-def test_normal_checkout_does_not_use_manual_capture(auth_client, prospect_id, stripe_stub):
-    auth_client.post("/gift-orders", json=make_order_payload(prospect_id))
-    params = stripe_stub.session_create_calls[0]
-    assert "payment_intent_data" not in params
-    assert params["metadata"]["defer_capture"] == "false"
+    assert refreshed["payment_status"] == "pending"
+    assert _token_for(order["id"]) is None
 
 
 def test_admin_can_filter_no_address_orders(
-    auth_client, admin_client, prospect_id, stripe_stub, monkeypatch
+    auth_client, admin_client, prospect_id, stripe_stub
 ):
-    import app.stripe_payments as sp
-
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
     order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
 
     listed = admin_client.get("/admin/gift-orders?status=no_address")
@@ -291,15 +192,9 @@ def test_admin_can_filter_no_address_orders(
     assert order["id"] in ids
 
 
-def test_public_get_address_request(auth_client, prospect_id, stripe_stub, monkeypatch):
-    import app.stripe_payments as sp
-    from app.db import SessionLocal
-    from app.models import GiftOrderModel
-
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
+def test_public_get_address_request(auth_client, prospect_id, stripe_stub):
     order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    with SessionLocal() as db:
-        token = db.get(GiftOrderModel, order["id"]).address_request_token
+    token = _token_for(order["id"])
 
     # Public GET does not require auth.
     auth_client.post("/auth/logout")
@@ -322,22 +217,9 @@ def test_public_address_request_unknown_token_404(client):
     )
 
 
-def test_resubmit_address_is_idempotent(
-    auth_client, prospect_id, stripe_stub, monkeypatch
-):
-    import app.stripe_payments as sp
-    import app.fulfillment as fulfillment
-    from app.db import SessionLocal
-    from app.models import GiftOrderModel
-
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
-    monkeypatch.setattr(sp, "send_orderer_receipt", lambda **kw: None)
-    monkeypatch.setattr(fulfillment, "send_new_order_notification", lambda **kw: None)
-
+def test_resubmit_address_is_idempotent(auth_client, prospect_id, stripe_stub):
     order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    _authorize_order(auth_client, order["id"], stripe_stub, monkeypatch)
-    with SessionLocal() as db:
-        token = db.get(GiftOrderModel, order["id"]).address_request_token
+    token = _token_for(order["id"])
 
     first = auth_client.post(
         f"/public/address-requests/{token}",
@@ -345,119 +227,49 @@ def test_resubmit_address_is_idempotent(
     )
     assert first.status_code == 200
     assert first.json()["already_submitted"] is True
-    assert len(stripe_stub.payment_intent_capture_calls) == 1
 
     second = auth_client.post(
         f"/public/address-requests/{token}",
         json={"shipping_address": "999 Different St"},
     )
-    # Token is cleared after successful capture so the link cannot re-expose PII.
+    # Token is cleared after a submit so the link cannot re-expose PII.
     assert second.status_code == 404
-    assert len(stripe_stub.payment_intent_capture_calls) == 1
     refreshed = auth_client.get(f"/gift-orders/{order['id']}").json()
     assert refreshed["shipping_address"] == "456 Oak Ave"
 
 
-def test_capture_failure_clears_address_so_link_stays_usable(
-    auth_client, prospect_id, stripe_stub, monkeypatch
+def test_admin_cancel_clears_address_links(
+    auth_client, admin_client, prospect_id, stripe_stub
 ):
-    import app.main as main
-    import app.stripe_payments as sp
-    from app.db import SessionLocal
-    from app.models import GiftOrderModel
-    from fastapi import HTTPException
-
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
-
-    def _boom(order, db):
-        raise HTTPException(status_code=502, detail="Unable to capture payment.")
-
-    # main imports capture_authorized_order by name — patch the binding there.
-    monkeypatch.setattr(main, "capture_authorized_order", _boom)
-
     order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    _authorize_order(auth_client, order["id"], stripe_stub, monkeypatch)
-    with SessionLocal() as db:
-        token = db.get(GiftOrderModel, order["id"]).address_request_token
-
-    resp = auth_client.post(
-        f"/public/address-requests/{token}",
-        json={"shipping_address": "456 Oak Ave"},
-    )
-    assert resp.status_code == 502
-
-    with SessionLocal() as db:
-        refreshed = db.get(GiftOrderModel, order["id"])
-        assert refreshed.shipping_address is None
-        assert refreshed.status == "no_address"
-        assert refreshed.payment_status == "authorized"
-
-
-def test_admin_cancel_releases_authorized_payment(
-    auth_client, admin_client, prospect_id, stripe_stub, monkeypatch
-):
-    import app.stripe_payments as sp
-    from app.db import SessionLocal
-    from app.models import GiftOrderModel
-
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    _authorize_order(auth_client, order["id"], stripe_stub, monkeypatch)
-
-    with SessionLocal() as db:
-        row = db.get(GiftOrderModel, order["id"])
-        assert row.payment_status == "authorized"
-        assert row.stripe_payment_intent_id == "pi_test_123"
+    code = order["redeem_code"]
 
     resp = admin_client.patch(
         f"/admin/gift-orders/{order['id']}",
         json={"status": "canceled"},
     )
     assert resp.status_code == 200, resp.text
-    body = resp.json()
-    assert body["status"] == "canceled"
-    assert body["payment_status"] == "canceled"
-    assert len(stripe_stub.payment_intent_cancel_calls) == 1
-    assert stripe_stub.payment_intent_cancel_calls[0]["id"] == "pi_test_123"
+    assert resp.json()["status"] == "canceled"
+    assert _token_for(order["id"]) is None
+    assert auth_client.get(f"/public/redeem/{code}").status_code == 404
 
 
 def test_blank_shipping_address_on_public_submit_rejected(
-    auth_client, prospect_id, stripe_stub, monkeypatch
+    auth_client, prospect_id, stripe_stub
 ):
-    import app.stripe_payments as sp
-    from app.db import SessionLocal
-    from app.models import GiftOrderModel
-
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
     order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    _authorize_order(auth_client, order["id"], stripe_stub, monkeypatch)
-    with SessionLocal() as db:
-        token = db.get(GiftOrderModel, order["id"]).address_request_token
+    token = _token_for(order["id"])
 
     resp = auth_client.post(
         f"/public/address-requests/{token}",
         json={"shipping_address": "   "},
     )
     assert resp.status_code == 422
-    assert len(stripe_stub.payment_intent_capture_calls) == 0
 
 
-def test_recipient_submit_accepts_structured_address(
-    auth_client, prospect_id, stripe_stub, monkeypatch
-):
-    import app.fulfillment as fulfillment
-    import app.stripe_payments as sp
-    from app.db import SessionLocal
-    from app.models import GiftOrderModel
-
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
-    monkeypatch.setattr(sp, "send_orderer_receipt", lambda **kw: None)
-    monkeypatch.setattr(fulfillment, "send_new_order_notification", lambda **kw: None)
-
+def test_recipient_submit_accepts_structured_address(auth_client, prospect_id, stripe_stub):
     order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    _authorize_order(auth_client, order["id"], stripe_stub, monkeypatch)
-    with SessionLocal() as db:
-        token = db.get(GiftOrderModel, order["id"]).address_request_token
+    token = _token_for(order["id"])
     assert token
 
     submit = auth_client.post(
@@ -479,26 +291,12 @@ def test_recipient_submit_accepts_structured_address(
     assert refreshed["shipping_state"] == "TX"
     assert refreshed["shipping_postal_code"] == "78701"
     assert refreshed["shipping_address"] == "Acme Corp\n456 Oak Ave\nAustin, TX 78701"
-    assert refreshed["status"] == "queued"
+    assert refreshed["status"] == "pending_payment"
 
 
-def test_public_redeem_by_code_submits_address(
-    auth_client, prospect_id, stripe_stub, monkeypatch
-):
-    import app.stripe_payments as sp
-    import app.fulfillment as fulfillment
-
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
-    monkeypatch.setattr(fulfillment, "send_new_order_notification", lambda **kw: None)
-    orderer_mail: dict = {}
-    monkeypatch.setattr(
-        sp, "send_orderer_receipt", lambda **kw: orderer_mail.update(kw)
-    )
-
+def test_public_redeem_by_code_submits_address(auth_client, prospect_id, stripe_stub):
     order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
     code = order["redeem_code"]
-    _authorize_order(auth_client, order["id"], stripe_stub, monkeypatch)
-    assert orderer_mail == {}  # no receipt on authorize-only
 
     auth_client.post("/auth/logout")
     assert auth_client.get(f"/public/redeem/{code.lower()}").status_code == 200
@@ -508,7 +306,6 @@ def test_public_redeem_by_code_submits_address(
     )
     assert resp.status_code == 200, resp.text
     assert resp.json()["already_submitted"] is True
-    assert orderer_mail["order_id"] == order["id"]
 
     assert auth_client.get(f"/public/redeem/{code}").status_code == 404
 
@@ -517,15 +314,11 @@ def test_public_redeem_unknown_code_404(client):
     assert client.get("/public/redeem/CK-00000").status_code == 404
 
 
-def test_decline_redeem_cancels_authorization(
-    auth_client, prospect_id, stripe_stub, monkeypatch
-):
-    import app.stripe_payments as sp
+def test_decline_redeem_cancels_order(auth_client, prospect_id, stripe_stub, monkeypatch):
     import app.main as main
     from app.db import SessionLocal
     from app.models import GiftOrderModel
 
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
     declined_mail: dict = {}
     monkeypatch.setattr(
         main, "send_orderer_gift_declined", lambda **kw: declined_mail.update(kw)
@@ -533,7 +326,6 @@ def test_decline_redeem_cancels_authorization(
 
     order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
     code = order["redeem_code"]
-    _authorize_order(auth_client, order["id"], stripe_stub, monkeypatch)
 
     resp = auth_client.post(f"/public/redeem/{code}/decline")
     assert resp.status_code == 200, resp.text
@@ -555,18 +347,15 @@ def test_address_request_followup_after_72_hours(
     from datetime import UTC, datetime, timedelta
 
     import app.jobs.address_request_followups as followups
-    import app.stripe_payments as sp
     from app.db import SessionLocal
     from app.models import GiftOrderModel
 
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
     followup_mail: dict = {}
     monkeypatch.setattr(
         followups, "send_recipient_address_followup", lambda **kw: followup_mail.update(kw)
     )
 
     order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    _authorize_order(auth_client, order["id"], stripe_stub, monkeypatch)
 
     with SessionLocal() as db:
         row = db.get(GiftOrderModel, order["id"])
@@ -592,17 +381,23 @@ def test_address_request_followup_after_72_hours(
 def test_address_request_followup_skips_before_window(
     auth_client, prospect_id, stripe_stub, monkeypatch
 ):
-    import app.jobs.address_request_followups as followups
-    import app.stripe_payments as sp
+    from datetime import UTC, datetime
 
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
+    import app.jobs.address_request_followups as followups
+    from app.db import SessionLocal
+    from app.models import GiftOrderModel
+
     followup_mail: dict = {}
     monkeypatch.setattr(
         followups, "send_recipient_address_followup", lambda **kw: followup_mail.update(kw)
     )
 
     order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    _authorize_order(auth_client, order["id"], stripe_stub, monkeypatch)
+    with SessionLocal() as db:
+        row = db.get(GiftOrderModel, order["id"])
+        row.address_request_sent_at = datetime.now(UTC)
+        db.add(row)
+        db.commit()
 
     result = auth_client.post("/internal/jobs/address-request-followups")
     assert result.status_code == 200
@@ -616,18 +411,15 @@ def test_address_request_followup_skips_expired_link(
     from datetime import UTC, datetime, timedelta
 
     import app.jobs.address_request_followups as followups
-    import app.stripe_payments as sp
     from app.db import SessionLocal
     from app.models import GiftOrderModel
 
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
     followup_mail: dict = {}
     monkeypatch.setattr(
         followups, "send_recipient_address_followup", lambda **kw: followup_mail.update(kw)
     )
 
     order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    _authorize_order(auth_client, order["id"], stripe_stub, monkeypatch)
 
     with SessionLocal() as db:
         row = db.get(GiftOrderModel, order["id"])
@@ -642,23 +434,13 @@ def test_address_request_followup_skips_expired_link(
     assert followup_mail == {}
 
 
-def test_expired_public_token_emails_seller_once(
-    auth_client, prospect_id, stripe_stub, monkeypatch
-):
+def test_expired_public_token_cancels_order(auth_client, prospect_id, stripe_stub):
     from datetime import UTC, datetime, timedelta
 
-    import app.stripe_payments as sp
     from app.db import SessionLocal
     from app.models import GiftOrderModel
 
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
-    seller_mails: list[dict] = []
-    monkeypatch.setattr(
-        sp, "send_seller_address_hold_expired", lambda **kw: seller_mails.append(dict(kw))
-    )
-
     order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    _authorize_order(auth_client, order["id"], stripe_stub, monkeypatch)
 
     with SessionLocal() as db:
         row = db.get(GiftOrderModel, order["id"])
@@ -668,12 +450,6 @@ def test_expired_public_token_emails_seller_once(
         db.commit()
 
     assert auth_client.get(f"/public/address-requests/{token}").status_code == 404
-    assert len(seller_mails) == 1
-    assert seller_mails[0]["order_id"] == order["id"]
-    assert seller_mails[0]["seller_email"] == "seller@example.com"
-    assert seller_mails[0]["recipient_name"] == "Dana Buyer"
-    assert seller_mails[0]["gift_label"] == "4 cookies"
-    assert seller_mails[0]["order_url"].endswith(f"/orders/{order['id']}")
 
     with SessionLocal() as db:
         row = db.get(GiftOrderModel, order["id"])
@@ -681,33 +457,24 @@ def test_expired_public_token_emails_seller_once(
         assert row.payment_status == "canceled"
         assert row.address_request_token is None
 
-    # Hitting the dead link again must not re-send.
     assert auth_client.get(f"/public/address-requests/{token}").status_code == 404
-    assert len(seller_mails) == 1
 
 
-def test_followups_cron_expires_hold_emails_seller_not_recipient(
+def test_followups_cron_expires_link_without_emailing_recipient(
     auth_client, prospect_id, stripe_stub, monkeypatch
 ):
     from datetime import UTC, datetime, timedelta
 
     import app.jobs.address_request_followups as followups
-    import app.stripe_payments as sp
     from app.db import SessionLocal
     from app.models import GiftOrderModel
 
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
     followup_mail: dict = {}
     monkeypatch.setattr(
         followups, "send_recipient_address_followup", lambda **kw: followup_mail.update(kw)
     )
-    seller_mails: list[dict] = []
-    monkeypatch.setattr(
-        sp, "send_seller_address_hold_expired", lambda **kw: seller_mails.append(dict(kw))
-    )
 
     order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    _authorize_order(auth_client, order["id"], stripe_stub, monkeypatch)
 
     with SessionLocal() as db:
         row = db.get(GiftOrderModel, order["id"])
@@ -721,100 +488,13 @@ def test_followups_cron_expires_hold_emails_seller_not_recipient(
     body = result.json()
     assert body["sent"] == 0
     assert body["expired"] == 1
-    assert body["expired_notified"] == 1
     assert followup_mail == {}
-    assert len(seller_mails) == 1
-    assert seller_mails[0]["seller_email"] == "seller@example.com"
-    assert seller_mails[0]["order_id"] == order["id"]
 
     with SessionLocal() as db:
         row = db.get(GiftOrderModel, order["id"])
         assert row.status == "canceled"
         assert row.payment_status == "canceled"
         assert row.address_request_token is None
-
-
-def test_seller_expiry_email_failure_keeps_order_canceled(
-    auth_client, prospect_id, stripe_stub, monkeypatch
-):
-    from datetime import UTC, datetime, timedelta
-
-    import app.stripe_payments as sp
-    from app.db import SessionLocal
-    from app.models import GiftOrderModel
-
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
-
-    def _boom(**_kw):
-        raise RuntimeError("resend down")
-
-    monkeypatch.setattr(sp, "send_seller_address_hold_expired", _boom)
-
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    _authorize_order(auth_client, order["id"], stripe_stub, monkeypatch)
-
-    with SessionLocal() as db:
-        row = db.get(GiftOrderModel, order["id"])
-        token = row.address_request_token
-        row.address_request_expires_at = datetime.now(UTC) - timedelta(minutes=1)
-        db.add(row)
-        db.commit()
-
-    assert auth_client.get(f"/public/address-requests/{token}").status_code == 404
-    with SessionLocal() as db:
-        row = db.get(GiftOrderModel, order["id"])
-        assert row.status == "canceled"
-        assert row.payment_status == "canceled"
-
-
-def test_second_expire_path_does_not_resend_seller_email(
-    auth_client, prospect_id, stripe_stub, monkeypatch
-):
-    from datetime import UTC, datetime, timedelta
-
-    import stripe
-
-    import app.stripe_payments as sp
-    from app.db import SessionLocal
-    from app.models import GiftOrderModel
-
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
-    seller_mails: list[dict] = []
-    monkeypatch.setattr(
-        sp, "send_seller_address_hold_expired", lambda **kw: seller_mails.append(dict(kw))
-    )
-
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    _authorize_order(auth_client, order["id"], stripe_stub, monkeypatch)
-
-    with SessionLocal() as db:
-        row = db.get(GiftOrderModel, order["id"])
-        token = row.address_request_token
-        row.address_request_expires_at = datetime.now(UTC) - timedelta(minutes=1)
-        db.add(row)
-        db.commit()
-
-    assert auth_client.get(f"/public/address-requests/{token}").status_code == 404
-    assert len(seller_mails) == 1
-
-    event = {
-        "type": "payment_intent.canceled",
-        "data": {"object": {"id": "pi_test_123", "status": "canceled"}},
-    }
-    monkeypatch.setattr(
-        stripe.Webhook,
-        "construct_event",
-        staticmethod(lambda payload, sig, secret: event),
-    )
-    assert (
-        auth_client.post(
-            "/billing/webhook",
-            content=b"{}",
-            headers={"Stripe-Signature": "t=1,v1=validsig"},
-        ).status_code
-        == 200
-    )
-    assert len(seller_mails) == 1
 
 
 def test_address_request_followup_requires_secret_in_production(client, monkeypatch):

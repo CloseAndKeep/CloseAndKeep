@@ -207,7 +207,7 @@ class GiftOrderModel(Base):
     recipient_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     note: Mapped[str] = mapped_column(String(1000), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending_payment")
-    # pending | authorized | paid | canceled
+    # pending | paid | canceled
     payment_status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
     tracking_number: Mapped[str | None] = mapped_column(String(255), nullable=True)
     admin_notes: Mapped[str | None] = mapped_column(String(2000), nullable=True)

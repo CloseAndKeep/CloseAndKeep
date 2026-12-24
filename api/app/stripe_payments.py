@@ -14,11 +14,7 @@ from sqlalchemy.orm import Session
 
 from .config import GIFT_CATALOG, settings, stripe_price_for_gift
 from .models import GiftOrderModel, ProspectModel, UserModel
-from .order_email import (
-    send_orderer_receipt,
-    send_recipient_address_request,
-    send_seller_address_hold_expired,
-)
+from .order_email import send_orderer_receipt, send_recipient_address_request
 
 logger = logging.getLogger(__name__)
 
@@ -129,30 +125,6 @@ def _gift_label(gift_id: str) -> str:
     return gift_id
 
 
-def _payment_intent_id_from_session(session: object) -> str | None:
-    pi = _field(session, "payment_intent")
-    if isinstance(pi, str) and pi:
-        return pi
-    if pi is not None:
-        pi_id = _field(pi, "id")
-        if isinstance(pi_id, str) and pi_id:
-            return pi_id
-    return None
-
-
-def _session_defers_capture(session: object, order: GiftOrderModel) -> bool:
-    """True when this checkout only authorized funds (manual capture)."""
-    metadata = _field(session, "metadata", {}) or {}
-    if _field(metadata, "defer_capture") == "true":
-        return True
-    # Fallback: address-request / redeem orders always use authorize-then-capture.
-    return (
-        order.status == "no_address"
-        and not (order.shipping_address or "").strip()
-        and bool(order.address_request_token or order.redeem_code)
-    )
-
-
 def mark_order_paid(
     order: GiftOrderModel,
     db: Session,
@@ -190,7 +162,7 @@ def mark_order_paid(
 
 
 def send_address_request_for_order(order: GiftOrderModel, db: Session) -> GiftOrderModel:
-    """Email the recipient an address-request link (once) after the hold is authorized."""
+    """Email the recipient an address-request link (once)."""
     if (
         not order.address_request_token
         or not order.redeem_code
@@ -220,161 +192,13 @@ def send_address_request_for_order(order: GiftOrderModel, db: Session) -> GiftOr
     return order
 
 
-def mark_order_authorized(
-    order: GiftOrderModel,
-    db: Session,
-    *,
-    payment_intent_id: str | None = None,
-    notify_ops: bool = True,
-) -> GiftOrderModel:
-    """Record a successful card authorization (funds held, not captured yet)."""
-    if order.payment_status == "paid":
-        return order
-    # Stripe keeps the Checkout Session "complete" after a hold is released, so a page
-    # view or repeated webhook can land here for a canceled order. Don't bring it back.
-    if "canceled" in {order.status, order.payment_status}:
-        if payment_intent_id and payment_intent_id != order.stripe_payment_intent_id:
-            logger.warning(
-                "Checkout completed for canceled order_id=%s; hold not recorded pi=%s",
-                order.id,
-                payment_intent_id,
-            )
-        return order
-
-    already_authorized = order.payment_status == "authorized"
-    if payment_intent_id:
-        order.stripe_payment_intent_id = payment_intent_id
-    order.payment_status = "authorized"
-    # Stay on no_address until the recipient submits a ship-to.
-    if order.status != "no_address" and not (order.shipping_address or "").strip():
-        order.status = "no_address"
-    db.add(order)
-    db.commit()
-    db.refresh(order)
-
-    # Email the recipient only after authorization succeeds (and only once).
-    order = send_address_request_for_order(order, db)
-
-    # Ops still needs a heads-up when money is held but we have no address yet.
-    if notify_ops and not already_authorized:
-        prospect = db.get(ProspectModel, order.prospect_id)
-        owner = db.get(UserModel, order.owner_user_id)
-        if prospect is not None and owner is not None:
-            from .fulfillment import dispatch_queued_fulfillment
-
-            dispatch_queued_fulfillment(
-                order, prospect=prospect, owner=owner, db=db
-            )
-    return order
-
-
-def capture_authorized_order(order: GiftOrderModel, db: Session) -> GiftOrderModel:
-    """Capture a previously authorized PaymentIntent and queue the order."""
-    if order.payment_status == "paid":
-        return order
-    if order.payment_status != "authorized":
-        raise HTTPException(
-            status_code=400,
-            detail="Payment has not been authorized for this order yet.",
-        )
-    if not (order.shipping_address or "").strip():
-        raise HTTPException(
-            status_code=400,
-            detail="A shipping address is required before capturing payment.",
-        )
-
-    ensure_stripe_configured()
-
-    pi_id = order.stripe_payment_intent_id
-    if not pi_id and order.stripe_checkout_session_id:
-        session = stripe.checkout.Session.retrieve(order.stripe_checkout_session_id)
-        pi_id = _payment_intent_id_from_session(session)
-        if pi_id:
-            order.stripe_payment_intent_id = pi_id
-            db.add(order)
-            db.commit()
-
-    if not pi_id:
-        raise HTTPException(
-            status_code=503,
-            detail="Unable to capture payment: missing Stripe payment intent.",
-        )
-
-    try:
-        intent = stripe.PaymentIntent.retrieve(pi_id)
-        status = _field(intent, "status")
-        if status == "canceled":
-            expire_authorization_for_payment_intent(intent, db)
-            db.refresh(order)
-            raise HTTPException(
-                status_code=400,
-                detail="The card authorization has expired. Ask the sender to place a new order.",
-            )
-        assert_payment_intent_amount_matches(order, intent)
-        if status == "requires_capture":
-            stripe.PaymentIntent.capture(pi_id)
-        elif status == "succeeded":
-            pass
-        else:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Payment cannot be captured (status: {status}).",
-            )
-    except HTTPException:
-        raise
-    except stripe.error.StripeError as exc:
-        logger.exception("Stripe capture failed for order_id=%s", order.id)
-        raise HTTPException(status_code=502, detail="Unable to capture payment.") from exc
-
-    return mark_order_paid(order, db)
-
-
-def cancel_payment_authorization(order: GiftOrderModel) -> None:
-    """Release an uncaptured authorization when an order is canceled.
-
-    Raises HTTPException if Stripe cannot cancel a still-open hold so local
-    state never diverges from an active card authorization.
-    """
-    if order.payment_status != "authorized" or not order.stripe_payment_intent_id:
-        return
-    try:
-        ensure_stripe_configured()
-        intent = stripe.PaymentIntent.retrieve(order.stripe_payment_intent_id)
-        status = _field(intent, "status")
-        if status == "requires_capture":
-            stripe.PaymentIntent.cancel(order.stripe_payment_intent_id)
-        elif status in {"canceled", "succeeded"}:
-            # Already terminal on Stripe — safe to mirror locally.
-            return
-        else:
-            raise HTTPException(
-                status_code=502,
-                detail=(
-                    f"Unable to cancel payment authorization "
-                    f"(Stripe status: {status}). Try again shortly."
-                ),
-            )
-    except HTTPException:
-        raise
-    except stripe.error.StripeError as exc:
-        logger.exception(
-            "Failed to cancel authorization for order_id=%s pi=%s",
-            order.id,
-            order.stripe_payment_intent_id,
-        )
-        raise HTTPException(
-            status_code=502,
-            detail="Unable to cancel payment authorization with Stripe.",
-        ) from exc
-
-
 def close_checkout_before_cancel(order: GiftOrderModel, db: Session) -> None:
     """Make sure an unpaid order can't still be paid for once it is canceled.
 
-    Call before canceling. If the seller finished checkout first, a card hold is
-    recorded on the order (``authorized``) for the caller to release. A charge is
-    recorded as paid and stops the cancel, because we never refund automatically.
-    Raises HTTPException if Stripe can't confirm the checkout is closed.
+    Call before canceling. If the seller already paid, the charge is recorded as
+    paid and stops the cancel, because we never refund automatically. A payment
+    that is still processing stops it too. Raises HTTPException if Stripe can't
+    confirm the checkout is closed.
     """
     session_id = order.stripe_checkout_session_id
     if order.payment_status != "pending" or order.status == "canceled" or not session_id:
@@ -400,7 +224,8 @@ def close_checkout_before_cancel(order: GiftOrderModel, db: Session) -> None:
                 status_code=502,
                 detail="Unable to close the Stripe checkout for this order. Try again shortly.",
             )
-        if _field(session, "payment_status") == "paid":
+        payment_status = _field(session, "payment_status")
+        if payment_status == "paid":
             db.refresh(order)
             sync_order_payment_from_stripe(order, db)
             raise HTTPException(
@@ -410,10 +235,11 @@ def close_checkout_before_cancel(order: GiftOrderModel, db: Session) -> None:
                     "No refund was made."
                 ),
             )
-        pi_id = _payment_intent_id_from_session(session)
-        if pi_id:
-            order.stripe_payment_intent_id = pi_id
-            order.payment_status = "authorized"
+        if payment_status == "unpaid":
+            raise HTTPException(
+                status_code=502,
+                detail="The payment for this order is still processing. Try again shortly.",
+            )
     except stripe.error.StripeError as exc:
         logger.exception(
             "Failed to close checkout for order_id=%s session=%s", order.id, session_id
@@ -441,103 +267,6 @@ def _replace_shared_checkout(session_id: str, canceled: GiftOrderModel, db: Sess
     except (HTTPException, stripe.error.StripeError):
         # Not fatal: Pay on each remaining order still starts a new checkout.
         logger.exception("Failed to replace shared checkout session=%s", session_id)
-
-
-def expire_address_request_hold(order: GiftOrderModel, db: Session) -> bool:
-    """Cancel an expired deferred-address hold and clear the public links.
-
-    Approach B (no schema): returns True only when this call transitions
-    ``no_address`` + ``authorized`` → ``canceled``. Later expire
-    paths see an already-canceled order and skip the seller email.
-    """
-    active_hold = (
-        order.status == "no_address" and order.payment_status == "authorized"
-    )
-    order.address_request_token = None
-    order.address_request_expires_at = None
-    order.redeem_code = None
-    if order.payment_status == "authorized":
-        # Best-effort release; ignore Stripe failures so the link still dies.
-        try:
-            cancel_payment_authorization(order)
-        except HTTPException:
-            pass
-        order.payment_status = "canceled"
-        if order.status == "no_address":
-            order.status = "canceled"
-    db.add(order)
-    db.commit()
-    return active_hold
-
-
-def notify_seller_address_hold_expired(order: GiftOrderModel, db: Session) -> None:
-    """Email the AE after a deferred-address hold is canceled. Never the prospect.
-
-    Email failure is logged and does not raise, so cancel stays committed.
-    """
-    owner = db.get(UserModel, order.owner_user_id)
-    seller_email = (owner.email if owner else "") or ""
-    if not seller_email.strip():
-        logger.warning(
-            "No seller email for order_id=%s; skipping hold-expiry notice.",
-            order.id,
-        )
-        return
-    try:
-        send_seller_address_hold_expired(
-            order_id=order.id,
-            seller_email=seller_email,
-            recipient_name=order.recipient_name,
-            gift_label=_gift_label(order.gift_id),
-            order_url=f"{settings.web_base_url.rstrip('/')}/orders/{order.id}",
-        )
-    except Exception:
-        logger.exception(
-            "Seller address-hold expiry email failed for order_id=%s", order.id
-        )
-
-
-def expire_authorization_for_payment_intent(
-    payment_intent: dict | object,
-    db: Session,
-) -> None:
-    """Reconcile local orders when Stripe cancels/expires an auth hold."""
-    pi_id = _field(payment_intent, "id")
-    if not isinstance(pi_id, str) or not pi_id:
-        return
-    status = _field(payment_intent, "status")
-    if status != "canceled":
-        return
-
-    orders = list(
-        db.scalars(
-            select(GiftOrderModel).where(GiftOrderModel.stripe_payment_intent_id == pi_id)
-        ).all()
-    )
-    if not orders:
-        return
-
-    to_notify: list[GiftOrderModel] = []
-    for order in orders:
-        if order.payment_status not in {"authorized", "pending"}:
-            continue
-        # Approach B: only the no_address authorized → canceled transition emails.
-        should_notify = (
-            order.status == "no_address" and order.payment_status == "authorized"
-        )
-        order.payment_status = "canceled"
-        if order.status == "no_address":
-            order.status = "canceled"
-        # Invalidate the ship / redeem links so PII is no longer fetchable.
-        order.address_request_token = None
-        order.address_request_expires_at = None
-        order.redeem_code = None
-        db.add(order)
-        if should_notify:
-            to_notify.append(order)
-    db.commit()
-    for order in to_notify:
-        notify_seller_address_hold_expired(order, db)
 
 
 def _expected_amount_for_orders(orders: list[GiftOrderModel]) -> tuple[int, str]:
@@ -577,7 +306,7 @@ def _expected_amount_for_orders(orders: list[GiftOrderModel]) -> tuple[int, str]
 
 
 def assert_checkout_amount_matches_catalog(session: object, orders: list[GiftOrderModel]) -> None:
-    """Reject fulfillment when charged/authorized amount exceeds catalog prices.
+    """Reject fulfillment when the charged amount exceeds catalog prices.
 
     Promotion codes may reduce ``amount_total`` below the catalog sum; amounts
     above the catalog sum are treated as tampering and block fulfillment.
@@ -625,26 +354,6 @@ def assert_checkout_amount_matches_catalog(session: object, orders: list[GiftOrd
         )
 
 
-def assert_payment_intent_amount_matches(order: GiftOrderModel, intent: object) -> None:
-    """Verify a PaymentIntent amount does not exceed the order's catalog price."""
-    amount = _field(intent, "amount")
-    currency = _field(intent, "currency")
-    if amount is None:
-        raise HTTPException(status_code=400, detail="PaymentIntent is missing amount.")
-    expected_total, expected_currency = _expected_amount_for_orders([order])
-    if currency and str(currency).lower() != expected_currency:
-        raise HTTPException(status_code=400, detail="Payment currency does not match catalog.")
-    try:
-        charged = int(amount)  # type: ignore[arg-type]
-    except (TypeError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail="Invalid PaymentIntent amount.") from exc
-    if charged < 0 or charged > expected_total:
-        raise HTTPException(
-            status_code=400,
-            detail="Payment amount does not match gift catalog prices.",
-        )
-
-
 def _orders_sharing_checkout_session(
     session_id: str | None, db: Session
 ) -> list[GiftOrderModel]:
@@ -689,58 +398,24 @@ def sync_order_payment_from_stripe(order: GiftOrderModel, db: Session) -> GiftOr
         return order
 
     ensure_stripe_configured()
-    session = stripe.checkout.Session.retrieve(
-        order.stripe_checkout_session_id,
-        expand=["payment_intent"],
-    )
-
-    if _field(session, "payment_status") == "paid":
-        # Batch checkouts share one session — mark every linked order paid.
-        siblings = _orders_sharing_checkout_session(order.stripe_checkout_session_id, db)
-        targets = siblings or [order]
-        try:
-            assert_checkout_amount_matches_catalog(session, targets)
-        except HTTPException:
-            logger.exception(
-                "Refusing to sync paid status for session_id=%s due to amount mismatch",
-                order.stripe_checkout_session_id,
-            )
-            return order
-        for sibling in targets:
-            mark_order_paid(sibling, db)
-        db.refresh(order)
+    session = stripe.checkout.Session.retrieve(order.stripe_checkout_session_id)
+    if _field(session, "payment_status") != "paid":
         return order
 
-    if order.payment_status == "authorized":
+    # Batch checkouts share one session — mark every linked order paid.
+    siblings = _orders_sharing_checkout_session(order.stripe_checkout_session_id, db)
+    targets = siblings or [order]
+    try:
+        assert_checkout_amount_matches_catalog(session, targets)
+    except HTTPException:
+        logger.exception(
+            "Refusing to sync paid status for session_id=%s due to amount mismatch",
+            order.stripe_checkout_session_id,
+        )
         return order
-
-    if _session_defers_capture(session, order):
-        try:
-            assert_checkout_amount_matches_catalog(session, [order])
-        except HTTPException:
-            logger.exception(
-                "Refusing to authorize order_id=%s due to amount mismatch",
-                order.id,
-            )
-            return order
-        pi = _field(session, "payment_intent")
-        pi_status = _field(pi, "status") if pi is not None and not isinstance(pi, str) else None
-        if isinstance(pi, str):
-            try:
-                intent = stripe.PaymentIntent.retrieve(pi)
-                pi_status = _field(intent, "status")
-            except stripe.error.StripeError:
-                pi_status = None
-        # "complete" only means checkout was finished; it stays that way after the hold is
-        # released. Trust it only when there is no payment to check (nothing to charge).
-        no_payment = pi is None and _field(session, "status") == "complete"
-        if pi_status in {"requires_capture", "succeeded"} or no_payment:
-            return mark_order_authorized(
-                order,
-                db,
-                payment_intent_id=_payment_intent_id_from_session(session),
-            )
-
+    for sibling in targets:
+        mark_order_paid(sibling, db)
+    db.refresh(order)
     return order
 
 
@@ -849,68 +524,6 @@ def _closeandkeep_host_pair(base: str) -> set[str]:
     return set()
 
 
-def create_checkout_session_for_order(
-    order: GiftOrderModel,
-    current_user: UserModel,
-    db: Session,
-    *,
-    origin: str | None = None,
-) -> str:
-    if order.payment_status == "paid":
-        raise HTTPException(status_code=400, detail="This order is already paid.")
-    if order.payment_status == "authorized":
-        raise HTTPException(
-            status_code=400,
-            detail="Payment is already authorized. Waiting for the recipient's shipping address.",
-        )
-
-    defer_capture = (
-        order.status == "no_address"
-        and bool(order.address_request_token or order.redeem_code)
-        and not (order.shipping_address or "").strip()
-    )
-
-    if defer_capture:
-        if order.status != "no_address":
-            raise HTTPException(status_code=400, detail="This order cannot be paid.")
-        ensure_stripe_configured()
-
-        reusable_url = _reuse_open_checkout_session(order)
-        if reusable_url:
-            return reusable_url
-
-        price_id = resolve_stripe_price_id(order.gift_id)
-        customer_id = _ensure_stripe_customer(current_user, db)
-        success_url, cancel_url = orders_list_return_urls(origin)
-        session_params: dict = {
-            "mode": "payment",
-            "line_items": [{"price": price_id, "quantity": 1}],
-            "success_url": success_url,
-            "cancel_url": cancel_url,
-            "metadata": {
-                "gift_order_id": str(order.id),
-                "gift_order_ids": str(order.id),
-                "user_id": str(current_user.id),
-                "defer_capture": "true",
-            },
-            "customer": customer_id,
-            "allow_promotion_codes": True,
-            # Authorize now; capture only after the recipient submits an address.
-            "payment_intent_data": {"capture_method": "manual"},
-        }
-        session = stripe.checkout.Session.create(**session_params)
-        order.stripe_checkout_session_id = session["id"]
-        order.stripe_price_id = price_id
-        db.add(order)
-        db.commit()
-        db.refresh(order)
-        return session["url"]
-
-    return create_checkout_session_for_orders(
-        [order], current_user, db, origin=origin
-    )
-
-
 def create_checkout_session_for_orders(
     orders: list[GiftOrderModel],
     current_user: UserModel,
@@ -920,9 +533,8 @@ def create_checkout_session_for_orders(
 ) -> str:
     """One Checkout Session covering one or more known-address orders.
 
-    Used by CSV import so the buyer enters their card once for every row that
-    already has a shipping address. Address-request orders must stay on their
-    own authorize-then-capture sessions and must not be passed here.
+    CSV import passes every row that already has a shipping address, so the
+    buyer enters their card once.
     """
     if not orders:
         raise HTTPException(status_code=400, detail="No orders to check out.")
@@ -930,11 +542,6 @@ def create_checkout_session_for_orders(
     for order in orders:
         if order.payment_status == "paid":
             raise HTTPException(status_code=400, detail="This order is already paid.")
-        if order.payment_status == "authorized":
-            raise HTTPException(
-                status_code=400,
-                detail="Payment is already authorized. Waiting for the recipient's shipping address.",
-            )
         if not (order.shipping_address or "").strip():
             raise HTTPException(
                 status_code=400,
@@ -979,7 +586,6 @@ def create_checkout_session_for_orders(
             "gift_order_id": str(orders[0].id),
             "gift_order_ids": metadata_ids,
             "user_id": str(current_user.id),
-            "defer_capture": "false",
         },
         "customer": customer_id,
         "allow_promotion_codes": True,
@@ -1026,78 +632,29 @@ def fulfill_order_from_checkout_session(session: dict, db: Session) -> None:
         )
         return
 
-    metadata = _field(session, "metadata", {}) or {}
-    pi_id = _payment_intent_id_from_session(session)
-    defer = _field(metadata, "defer_capture") == "true"
-    payment_status = _field(session, "payment_status")
+    if _field(session, "payment_status") != "paid":
+        # Defense in depth: do not queue fulfillment on incomplete payment.
+        return
 
-    # CSV / multi-order Checkout: one ops email listing every address (or
-    # missing-address marker) instead of one email per line item.
+    # CSV / multi-order Checkout: one ops email listing every address instead
+    # of one email per line item.
     batch_notify = len(orders) > 1
     paid_for_ops: list[tuple[GiftOrderModel, ProspectModel]] = []
-    authorized_for_ops: list[tuple[GiftOrderModel, ProspectModel]] = []
     owner_for_batch: UserModel | None = None
 
     for order in orders:
-        use_defer = defer or _session_defers_capture(session, order)
-        if use_defer:
-            # Manual capture: Checkout reports unpaid until capture. If the
-            # session is already paid, treat it as a completed charge.
-            if payment_status == "paid":
-                already_queued = order.status in {
-                    "queued",
-                    "ordered",
-                    "shipped",
-                    "delivered",
-                }
-                mark_order_paid(order, db, notify_ops=not batch_notify)
-                if batch_notify and not already_queued:
-                    prospect = db.get(ProspectModel, order.prospect_id)
-                    owner = db.get(UserModel, order.owner_user_id)
-                    if prospect is not None and owner is not None:
-                        owner_for_batch = owner
-                        paid_for_ops.append((order, prospect))
-                continue
-            if payment_status not in ("unpaid", "no_payment_required"):
-                continue
-            pi = _field(session, "payment_intent")
-            if pi is not None and not isinstance(pi, str):
-                pi_status = _field(pi, "status")
-                if pi_status and pi_status not in ("requires_capture", "succeeded"):
-                    continue
-            # Funds are held; ops still gets a "no address yet" email.
-            already_authorized = order.payment_status == "authorized"
-            mark_order_authorized(
-                order, db, payment_intent_id=pi_id, notify_ops=not batch_notify
-            )
-            if batch_notify and not already_authorized:
-                prospect = db.get(ProspectModel, order.prospect_id)
-                owner = db.get(UserModel, order.owner_user_id)
-                if prospect is not None and owner is not None:
-                    owner_for_batch = owner
-                    authorized_for_ops.append((order, prospect))
-        else:
-            if payment_status != "paid":
-                # Defense in depth: do not queue fulfillment on incomplete payment.
-                continue
-            already_queued = order.status in {
-                "queued",
-                "ordered",
-                "shipped",
-                "delivered",
-            }
-            mark_order_paid(order, db, notify_ops=not batch_notify)
-            if batch_notify and not already_queued:
-                prospect = db.get(ProspectModel, order.prospect_id)
-                owner = db.get(UserModel, order.owner_user_id)
-                if prospect is not None and owner is not None:
-                    owner_for_batch = owner
-                    paid_for_ops.append((order, prospect))
+        already_queued = order.status in {"queued", "ordered", "shipped", "delivered"}
+        mark_order_paid(order, db, notify_ops=not batch_notify)
+        if batch_notify and not already_queued:
+            prospect = db.get(ProspectModel, order.prospect_id)
+            owner = db.get(UserModel, order.owner_user_id)
+            if prospect is not None and owner is not None:
+                owner_for_batch = owner
+                paid_for_ops.append((order, prospect))
 
-    batch_items = paid_for_ops or authorized_for_ops
-    if batch_notify and batch_items and owner_for_batch is not None:
+    if batch_notify and paid_for_ops and owner_for_batch is not None:
         from .fulfillment import dispatch_queued_fulfillment_batch
 
         dispatch_queued_fulfillment_batch(
-            batch_items, owner=owner_for_batch, db=db
+            paid_for_ops, owner=owner_for_batch, db=db
         )

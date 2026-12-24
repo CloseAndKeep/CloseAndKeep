@@ -34,7 +34,7 @@ from ..shipping_address import (
 )
 from ..stripe_payments import (
     AUTO_ORDER_GIFT_IDS,
-    create_checkout_session_for_order,
+    create_checkout_session_for_orders,
     _gift_label,
 )
 from .contact_quality import (
@@ -68,7 +68,6 @@ DEFAULT_TRIGGER_STAGE = "Demo Completed"
 DEFAULT_REGIFT_WINDOW_DAYS = 90
 REGIFT_SKIP_STATUS = "skipped_regift"
 RETRYABLE_EVENT_STATUSES = frozenset({"error", "held", "held_junk"})
-_SUCCESSFUL_PAYMENT_STATUSES = frozenset({"paid", "authorized"})
 _SUCCESSFUL_ORDER_STATUSES = frozenset({"queued", "shipped", "delivered"})
 _PLACEHOLDER_EMAIL_SUFFIXES = ("@unknown.salesforce", "@unknown.hubspot")
 
@@ -124,7 +123,7 @@ def find_recent_successful_gift(
             GiftOrderModel.owner_user_id == owner_user_id,
             GiftOrderModel.requested_at >= cutoff,
             or_(
-                GiftOrderModel.payment_status.in_(_SUCCESSFUL_PAYMENT_STATUSES),
+                GiftOrderModel.payment_status == "paid",
                 GiftOrderModel.status.in_(_SUCCESSFUL_ORDER_STATUSES),
             ),
             or_(*identity),
@@ -423,21 +422,23 @@ def _create_auto_order(
 
     order_url = f"{settings.web_base_url.rstrip('/')}/orders/{order.id}"
 
-    try:
-        checkout_url = create_checkout_session_for_order(order, owner, db)
-    except Exception:
-        logger.exception("Auto-order checkout failed order_id=%s", order.id)
-        db.delete(order)
-        db.commit()
-        return {"status": "error", "reason": "checkout_failed"}
+    checkout_url: str | None = None
+    if has_address:
+        try:
+            checkout_url = create_checkout_session_for_orders([order], owner, db)
+        except Exception:
+            logger.exception("Auto-order checkout failed order_id=%s", order.id)
+            db.delete(order)
+            db.commit()
+            return {"status": "error", "reason": "checkout_failed"}
 
-    send_auto_order_checkout(
-        to_email=owner.email,
-        prospect_name=prospect.name,
-        gift_label=_gift_label(gift_id),
-        checkout_url=checkout_url,
-        order_url=order_url,
-    )
+        send_auto_order_checkout(
+            to_email=owner.email,
+            prospect_name=prospect.name,
+            gift_label=_gift_label(gift_id),
+            checkout_url=checkout_url,
+            order_url=order_url,
+        )
     return {
         "status": "auto_ordered",
         "order_id": order.id,

@@ -1,4 +1,4 @@
-"""Dashboard aggregates. Gifted = money authorized or fulfillment underway."""
+"""Dashboard aggregates. Gifted = paid, waiting on the recipient, or fulfillment underway."""
 
 from __future__ import annotations
 
@@ -9,14 +9,13 @@ from sqlalchemy.orm import Session
 
 from .models import GiftOrderModel, ProspectModel
 
-GIFTED_PAYMENT_STATUSES = frozenset({"authorized", "paid"})
 GIFTED_ORDER_STATUSES = frozenset({"queued", "shipped", "delivered", "no_address"})
 
 
 def gifted_order_filter():
     """True when an order progressed past an unpaid draft."""
     return or_(
-        GiftOrderModel.payment_status.in_(GIFTED_PAYMENT_STATUSES),
+        GiftOrderModel.payment_status == "paid",
         GiftOrderModel.status.in_(GIFTED_ORDER_STATUSES),
     )
 
@@ -71,7 +70,6 @@ def summarize_dashboard(db: Session, owner_user_id: int) -> dict[str, int]:
 
 NEEDS_ATTENTION_LIMIT = 8
 _SHIPPED_LOOKBACK_DAYS = 7
-_UNPAID_STATUSES = frozenset({"pending_payment", "no_address"})
 
 
 def _attention_item(order: GiftOrderModel) -> dict:
@@ -104,7 +102,7 @@ def list_needs_attention(
         .where(
             owner,
             GiftOrderModel.payment_status == "pending",
-            GiftOrderModel.status.in_(_UNPAID_STATUSES),
+            GiftOrderModel.status == "pending_payment",
         )
         .order_by(GiftOrderModel.requested_at.desc())
         .limit(limit)
@@ -115,7 +113,6 @@ def list_needs_attention(
         .where(
             owner,
             GiftOrderModel.status == "no_address",
-            GiftOrderModel.payment_status == "authorized",
             or_(
                 GiftOrderModel.address_request_expires_at.is_(None),
                 GiftOrderModel.address_request_expires_at > now,

@@ -247,19 +247,11 @@ def test_admin_cannot_set_shipping_on_canceled_order(admin_client, make_client, 
     assert "canceled" in resp.json()["detail"].lower()
 
 
-def test_admin_adding_address_to_authorized_order_captures(
-    admin_client, make_client, stripe_stub, monkeypatch
+def test_admin_adding_address_to_waiting_order_moves_it_to_pending_payment(
+    admin_client, make_client, stripe_stub
 ):
-    import app.stripe_payments as sp
     from app.db import SessionLocal
     from app.models import GiftOrderModel
-
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
-    monkeypatch.setattr(sp, "send_orderer_receipt", lambda **kw: None)
-    monkeypatch.setattr(
-        "app.fulfillment.send_new_order_notification",
-        lambda **kw: None,
-    )
 
     owner = signup(make_client(), "owner-addr@example.com")
     prospect = create_prospect(owner, email="wait@example.com")
@@ -278,29 +270,6 @@ def test_admin_adding_address_to_authorized_order_captures(
     order = created.json()
     assert order["status"] == "no_address"
 
-    with SessionLocal() as db:
-        row = db.get(GiftOrderModel, order["id"])
-        sp.fulfill_order_from_checkout_session(
-            {
-                "id": row.stripe_checkout_session_id or "cs_test_created",
-                "mode": "payment",
-                "status": "complete",
-                "payment_status": "unpaid",
-                "payment_intent": "pi_test_admin_addr",
-                "amount_total": 100,
-                "currency": "usd",
-                "metadata": {
-                    "gift_order_id": str(order["id"]),
-                    "defer_capture": "true",
-                },
-            },
-            db,
-        )
-
-    authorized = admin_client.get(f"/admin/gift-orders/{order['id']}").json()
-    assert authorized["payment_status"] == "authorized"
-    assert authorized["status"] == "no_address"
-
     resp = admin_client.patch(
         f"/admin/gift-orders/{order['id']}",
         json=_shipping_payload(),
@@ -308,9 +277,8 @@ def test_admin_adding_address_to_authorized_order_captures(
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["shipping_street"] == "456 Oak Ave"
-    assert body["status"] == "queued"
-    assert body["payment_status"] == "paid"
-    assert stripe_stub.payment_intent_capture_calls
+    assert body["status"] == "pending_payment"
+    assert body["payment_status"] == "pending"
 
     with SessionLocal() as db:
         row = db.get(GiftOrderModel, order["id"])

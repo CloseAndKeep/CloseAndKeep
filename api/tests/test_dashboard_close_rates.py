@@ -59,9 +59,9 @@ def test_paid_order_counts_prospect_as_gifted(auth_client, stripe_stub):
     assert summary["ungifted_lost"] == 1
 
 
-def test_authorized_and_fulfillment_statuses_count_as_gifted(auth_client, stripe_stub):
+def test_waiting_and_fulfillment_statuses_count_as_gifted(auth_client, stripe_stub):
     cases = [
-        ("auth@example.com", "authorized", "no_address"),
+        ("waiting@example.com", "pending", "no_address"),
         ("shipped@example.com", "pending", "shipped"),
         ("delivered@example.com", "canceled", "delivered"),
     ]
