@@ -4,9 +4,15 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ExpiredAddressRequests } from "@/components/dashboard/expired-address-requests";
-import { CheckoutCanceledNotice } from "@/components/orders/checkout-notices";
+import {
+  CheckoutCanceledNotice,
+  ORDERS_CONFIRMING_MESSAGE,
+  PaymentStateBadge,
+  type PaymentState,
+} from "@/components/orders/checkout-notices";
 import { PageHeader } from "@/components/ui/page-header";
 import { apiFetch } from "@/lib/api";
+import { fulfillReturningCheckout } from "@/lib/checkout-return";
 import { labelForGiftId } from "@/lib/gift-catalog";
 
 type GiftOrder = {
@@ -17,7 +23,7 @@ type GiftOrder = {
   shipping_address: string;
   note: string;
   status: string;
-  payment_status: string;
+  payment_state: PaymentState;
   requested_at: string;
 };
 
@@ -30,6 +36,9 @@ type Prospect = {
 export default function OrdersPage() {
   const searchParams = useSearchParams();
   const paymentNotice = searchParams.get("payment");
+  const checkoutSessionId = searchParams.get("session_id");
+  // Whether the Checkout the seller returned from charged for orders or only saved the card.
+  const [checkoutCharged, setCheckoutCharged] = useState<boolean | null>(null);
   const [orders, setOrders] = useState<GiftOrder[]>([]);
   const [prospects, setProspects] = useState<Prospect[]>([]);
   const [loading, setLoading] = useState(true);
@@ -37,27 +46,36 @@ export default function OrdersPage() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
 
   useEffect(() => {
+    let active = true;
+
     async function loadData() {
       setLoading(true);
       setError(null);
       try {
+        if (paymentNotice === "success" && checkoutSessionId) {
+          const charged = await fulfillReturningCheckout(checkoutSessionId);
+          if (!active) return;
+          setCheckoutCharged(charged);
+        }
         const [ordersData, prospectsData] = await Promise.all([
           apiFetch<GiftOrder[]>("/gift-orders", { errorMessage: "Unable to load orders." }),
           apiFetch<Prospect[]>("/prospects", { errorMessage: "Unable to load prospects." }),
         ]);
+        if (!active) return;
         setOrders(ordersData);
         setProspects(prospectsData);
       } catch (loadError) {
-        const message =
-          loadError instanceof Error ? loadError.message : "Unable to load orders.";
-        setError(message);
-      } finally {
-        setLoading(false);
+        if (!active) return;
+        setError(loadError instanceof Error ? loadError.message : "Unable to load orders.");
       }
+      setLoading(false);
     }
 
     void loadData();
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [paymentNotice, checkoutSessionId]);
 
   const prospectMap = useMemo(
     () => new Map(prospects.map((prospect) => [prospect.id, prospect])),
@@ -98,12 +116,19 @@ export default function OrdersPage() {
         }
       />
 
-      {paymentNotice === "success" ? (
+      {paymentNotice === "success" && !loading ? (
         <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          Payment received.
+          {checkoutCharged === false
+            ? "Card saved. We will charge it when each recipient sends their address."
+            : "Payment received."}
         </p>
       ) : null}
       {paymentNotice === "cancel" ? <CheckoutCanceledNotice /> : null}
+      {paymentNotice === "confirming" ? (
+        <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          {ORDERS_CONFIRMING_MESSAGE}
+        </p>
+      ) : null}
       {error ? (
         <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
           {error}
@@ -172,7 +197,8 @@ export default function OrdersPage() {
                     <>
                       <p className="font-medium text-espresso">No orders yet</p>
                       <p className="mt-1 text-sm text-stone-500">
-                        Send cookies after a pitch — pay once at checkout.
+                        Send cookies after a pitch. Your first checkout saves your card for
+                        later orders.
                       </p>
                       <Link
                         href="/orders/new"
@@ -209,15 +235,7 @@ export default function OrdersPage() {
                   </td>
                   <td className="px-4 py-3 text-stone-600 hidden md:table-cell">{order.recipient_name}</td>
                   <td className="px-4 py-3">
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${
-                        order.payment_status === "paid"
-                          ? "bg-emerald-100 text-emerald-800"
-                          : "bg-amber-100 text-amber-900"
-                      }`}
-                    >
-                      {order.payment_status}
-                    </span>
+                    <PaymentStateBadge state={order.payment_state} />
                   </td>
                   <td className="px-4 py-3">
                     <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-700 capitalize">

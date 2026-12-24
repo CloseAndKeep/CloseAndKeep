@@ -1,7 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
+import {
+  CARD_DECLINED_MESSAGE,
+  CHARGED_TO_CARD_MESSAGE,
+  type PaymentState,
+} from "@/components/orders/checkout-notices";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { ApiError, apiFetch } from "@/lib/api";
@@ -14,7 +20,11 @@ type CreatedOrder = {
   recipient_email: string | null;
   shipping_address: string | null;
   status: string;
+  payment_state: PaymentState;
 };
+
+/** Where a failed import goes when it kept orders, so they aren't imported twice. */
+const ORDERS_CONFIRMING_PATH = "/orders?payment=confirming";
 
 type ImportError = {
   row: number;
@@ -50,6 +60,7 @@ function workbookError(filename: string): string {
 }
 
 export default function ImportOrdersPage() {
+  const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const [file, setFile] = useState<File | null>(null);
@@ -68,6 +79,36 @@ export default function ImportOrdersPage() {
     () => (created ?? []).filter((order) => !order.shipping_address),
     [created],
   );
+  const withAddressStates = new Set(withAddress.map((order) => order.payment_state));
+  const withAddressMessage = withAddressStates.has("declined")
+    ? CARD_DECLINED_MESSAGE
+    : withAddressStates.has("needs_checkout")
+      ? withAddress.length === 1
+        ? "1 order with an address is paid at checkout."
+        : `${withAddress.length} orders with an address are paid together at checkout.`
+      : withAddressStates.has("confirming")
+        ? "We're confirming your payment with Stripe."
+        : CHARGED_TO_CARD_MESSAGE;
+  const emailedCount = needsAddress.filter((order) => order.recipient_email).length;
+  const codeCount = needsAddress.length - emailedCount;
+  const needsAddressMessage = needsAddress.some((order) => order.payment_state === "needs_checkout")
+    ? needsAddress.length === 1
+      ? "1 order needs an address. Once you complete checkout, we will collect the address and send the gift."
+      : `${needsAddress.length} orders need an address. Once you complete checkout, we will collect the addresses and send the gifts.`
+    : [
+        needsAddress.length === 1
+          ? "1 order needs an address."
+          : `${needsAddress.length} orders need an address.`,
+        emailedCount === 1 ? "We emailed 1 recipient." : null,
+        emailedCount > 1 ? `We emailed ${emailedCount} recipients.` : null,
+        codeCount === 1 ? "1 order has a redeem code to share." : null,
+        codeCount > 1 ? `${codeCount} orders have redeem codes to share.` : null,
+        needsAddress.length === 1
+          ? "We will charge your card on file when the recipient sends their address."
+          : "We will charge your card on file when each recipient sends their address.",
+      ]
+        .filter(Boolean)
+        .join(" ");
 
   function chooseFile(next: File | null) {
     setCreated(null);
@@ -140,23 +181,22 @@ export default function ImportOrdersPage() {
       setBatchCheckoutUrl(data.batch_checkout_url ?? null);
       setFile(null);
     } catch (uploadError) {
-      if (uploadError instanceof ApiError) {
-        const detail = uploadError.detail;
-        if (typeof detail === "object" && detail !== null && "errors" in detail) {
-          const validation = detail as { message?: string; errors?: ImportError[] };
-          setRowErrors(validation.errors ?? []);
-          setError(validation.message ?? uploadError.message);
-          return;
-        }
+      const apiError = uploadError instanceof ApiError ? uploadError : null;
+      if (Array.isArray(apiError?.detailField("order_ids"))) {
+        // The error kept orders: leave with the button disabled so they aren't imported twice.
+        setFile(null);
+        router.push(ORDERS_CONFIRMING_PATH);
+        return;
       }
+      const rowErrors = apiError?.detailField("errors");
+      setRowErrors(Array.isArray(rowErrors) ? (rowErrors as ImportError[]) : []);
       setError(uploadError instanceof Error ? uploadError.message : "Unable to import CSV.");
-    } finally {
-      setUploading(false);
-      // Clearing the control lets the next pick register, including a Google
-      // Sheets re-download that kept the same filename.
-      if (inputRef.current) {
-        inputRef.current.value = "";
-      }
+    }
+    setUploading(false);
+    // Clearing the control lets the next pick register, including a Google
+    // Sheets re-download that kept the same filename.
+    if (inputRef.current) {
+      inputRef.current.value = "";
     }
   }
 
@@ -242,7 +282,8 @@ Bob Jones,bob@example.com,12,,,,,,,`}</pre>
         >
           <h2 className="text-base font-semibold text-espresso">Upload</h2>
           <p className="mt-1 text-sm text-stone-600">
-            Rows with an address are charged together in one Stripe checkout. {CSV_SAVE_HINT}
+            Rows with an address are charged together, to your card on file or in one Stripe
+            checkout. {CSV_SAVE_HINT}
           </p>
           <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
             <input
@@ -294,18 +335,11 @@ Bob Jones,bob@example.com,12,,,,,,,`}</pre>
               Created {created.length} order{created.length === 1 ? "" : "s"}
             </h2>
 
-            {batchCheckoutUrl && withAddress.length > 0 ? (
+            {withAddress.length > 0 ? (
               <div className="mt-4 rounded-xl border border-emerald-200/80 bg-white px-4 py-4">
-                <p className="text-sm text-stone-600">
-                  {withAddress.length} order{withAddress.length === 1 ? "" : "s"} with an address 
-                  pay once for all of them.
-                </p>
-                <a
-                  href={batchCheckoutUrl}
-                  className="mt-3 inline-flex rounded-full bg-wood px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-wood-dark"
-                >
-                  Pay {withAddress.length} order{withAddress.length === 1 ? "" : "s"} together
-                </a>
+                {withAddressMessage ? (
+                  <p className="text-sm text-stone-600">{withAddressMessage}</p>
+                ) : null}
                 <ul className="mt-4 divide-y divide-stone-100 border-t border-stone-100">
                   {withAddress.map((order) => (
                     <li key={order.id} className="flex items-center justify-between gap-3 py-2">
@@ -333,11 +367,7 @@ Bob Jones,bob@example.com,12,,,,,,,`}</pre>
 
             {needsAddress.length > 0 ? (
               <div className="mt-4">
-                <p className="text-sm text-stone-600">
-                  {needsAddress.length === 1
-                    ? "1 order needs an address."
-                    : `${needsAddress.length} orders need an address.`}
-                </p>
+                <p className="text-sm text-stone-600">{needsAddressMessage}</p>
                 <ul className="mt-3 divide-y divide-emerald-100/80 overflow-hidden rounded-xl border border-emerald-200/70 bg-white">
                   {needsAddress.map((order) => (
                     <li
@@ -366,6 +396,15 @@ Bob Jones,bob@example.com,12,,,,,,,`}</pre>
                   ))}
                 </ul>
               </div>
+            ) : null}
+
+            {batchCheckoutUrl ? (
+              <a
+                href={batchCheckoutUrl}
+                className="mt-4 inline-flex rounded-full bg-wood px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-wood-dark"
+              >
+                Complete checkout
+              </a>
             ) : null}
           </section>
         ) : null}

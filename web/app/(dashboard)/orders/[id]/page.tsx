@@ -2,16 +2,23 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import {
-  CheckoutCanceledNotice,
+  CARD_DECLINED_MESSAGE,
+  CHARGED_TO_CARD_MESSAGE,
+  CHARGE_WHEN_ADDRESS_ARRIVES_MESSAGE,
+  CHECKOUT_WHEN_ADDRESS_ARRIVES_MESSAGE,
+  CONFIRMING_PAYMENT_MESSAGE,
   ORDER_NOT_PLACED_MESSAGE,
+  PaymentStateBadge,
+  type PaymentState,
 } from "@/components/orders/checkout-notices";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import { labelForGiftId } from "@/lib/gift-catalog";
 import { formatGiftPrice, useGiftPrices } from "@/lib/gifts";
+import { useReloadOnPageRestore } from "@/lib/page-restore";
 
 type GiftOrder = {
   id: number;
@@ -23,7 +30,6 @@ type GiftOrder = {
   redeem_code?: string | null;
   note: string;
   status: string;
-  payment_status: string;
   tracking_number: string | null;
   requested_at: string;
   address_requested?: boolean;
@@ -32,7 +38,14 @@ type GiftOrder = {
   address_link_last_opened_at?: string | null;
   address_submitted_at?: string | null;
   address_declined_at?: string | null;
+  payment_state: PaymentState;
 };
+
+// How often the page checks whether Stripe has confirmed a saved-card charge: every 5 seconds,
+// then every 30 after 2 minutes, since an unsent charge can stay confirming for about 10 minutes.
+const CONFIRMING_POLL_MS = 5000;
+const CONFIRMING_SLOW_POLL_MS = 30000;
+const CONFIRMING_SLOW_AFTER_MS = 120000;
 
 type Prospect = {
   id: number;
@@ -42,15 +55,32 @@ type Prospect = {
 
 export default function OrderDetailPage() {
   const params = useParams<{ id: string }>();
-  const router = useRouter();
   const searchParams = useSearchParams();
-  const paymentNotice = searchParams.get("payment");
+  // The order form sends the seller here after charging the card on file.
+  const justCharged = searchParams.get("payment") === "charged";
   const [order, setOrder] = useState<GiftOrder | null>(null);
   const [prospect, setProspect] = useState<Prospect | null>(null);
   const [loading, setLoading] = useState(true);
   const [payLoading, setPayLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Which line the waiting panel shows; /auth/me reads it without calling Stripe.
+  const [hasSavedCard, setHasSavedCard] = useState<boolean | null>(null);
   const { byId: priceById } = useGiftPrices();
+  useReloadOnPageRestore();
+
+  useEffect(() => {
+    let active = true;
+    apiFetch<{ has_saved_card: boolean }>("/auth/me", { errorMessage: "Unable to load your profile." })
+      .then((me) => {
+        if (active) setHasSavedCard(me.has_saved_card);
+      })
+      .catch(() => {
+        // Without it the waiting panel leaves out the line about payment.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const loadOrder = useCallback(async () => {
     setLoading(true);
@@ -79,16 +109,49 @@ export default function OrderDetailPage() {
   }, [params.id]);
 
   useEffect(() => {
-    if (paymentNotice === "success") {
-      router.replace("/orders?payment=success");
-    }
-  }, [paymentNotice, router]);
-
-  useEffect(() => {
     if (params.id) {
       void loadOrder();
     }
   }, [params.id, loadOrder]);
+
+  const orderId = order?.id;
+  const paymentState = order?.payment_state;
+  useEffect(() => {
+    if (paymentState !== "confirming") return;
+    const startedAt = Date.now();
+    let timer: number | undefined;
+    let active = true;
+    // Checks only while the tab is visible; showing it again resumes them.
+    function scheduleCheck() {
+      window.clearTimeout(timer);
+      if (document.hidden) return;
+      const delay =
+        Date.now() - startedAt < CONFIRMING_SLOW_AFTER_MS
+          ? CONFIRMING_POLL_MS
+          : CONFIRMING_SLOW_POLL_MS;
+      timer = window.setTimeout(async () => {
+        try {
+          const next = await apiFetch<GiftOrder>(`/gift-orders/${orderId}`, {
+            errorMessage: "Unable to load order.",
+          });
+          if (!active) return;
+          setOrder(next);
+          // The state moved on, so an earlier "we're confirming" error no longer applies.
+          if (next.payment_state !== paymentState) setError(null);
+        } catch {
+          // Keep showing the last state; the next check tries again.
+        }
+        if (active) scheduleCheck();
+      }, delay);
+    }
+    scheduleCheck();
+    document.addEventListener("visibilitychange", scheduleCheck);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", scheduleCheck);
+    };
+  }, [orderId, paymentState]);
 
   async function completePayment() {
     if (!order) return;
@@ -109,8 +172,12 @@ export default function OrderDetailPage() {
     } catch (payError) {
       const message =
         payError instanceof Error ? payError.message : "Unable to start checkout.";
-      setError(message);
       setPayLoading(false);
+      if (payError instanceof ApiError && (payError.status === 400 || payError.status === 409)) {
+        // Already paid, or a charge is being confirmed: show the order's current state too.
+        await loadOrder();
+      }
+      setError(message);
     }
   }
 
@@ -135,9 +202,8 @@ export default function OrderDetailPage() {
   }
 
   const priceLabel = formatGiftPrice(priceById.get(order.gift_id));
-  const awaitingAddress = order.status === "no_address";
   const needsCheckout =
-    order.payment_status === "pending" && !awaitingAddress;
+    order.payment_state === "needs_checkout" || order.payment_state === "declined";
 
   return (
     <>
@@ -146,18 +212,16 @@ export default function OrderDetailPage() {
         description={`Submitted ${new Date(order.requested_at).toLocaleString()}`}
       />
 
-      {paymentNotice === "success" && order.payment_status === "paid" ? (
+      {justCharged && order.payment_state === "paid" ? (
         <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          Payment received. Your order is queued for fulfillment.
+          {CHARGED_TO_CARD_MESSAGE}
         </p>
       ) : null}
-      {paymentNotice === "success" && needsCheckout ? (
+      {order.payment_state === "confirming" ? (
         <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          Payment is processing. Refresh in a moment if status does not update.
+          {CONFIRMING_PAYMENT_MESSAGE}
         </p>
       ) : null}
-      {/* The checkout panel below already carries this message; do not show it twice. */}
-      {paymentNotice === "cancel" && !needsCheckout ? <CheckoutCanceledNotice /> : null}
       {error ? (
         <p className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           {error}
@@ -168,8 +232,15 @@ export default function OrderDetailPage() {
         <div className="mb-6 rounded-2xl border border-amber-200/90 bg-amber-50/60 p-6">
           <h2 className="font-medium text-espresso">Payment required</h2>
           <p className="mt-2 text-sm text-stone-600">
-            {ORDER_NOT_PLACED_MESSAGE}
+            {order.payment_state === "declined" ? CARD_DECLINED_MESSAGE : ORDER_NOT_PLACED_MESSAGE}
           </p>
+          {order.status === "no_address" ? (
+            <p className="mt-2 text-sm text-stone-600">
+              {order.recipient_email
+                ? "After checkout, we will email the recipient for their address."
+                : "After checkout, you will get a redeem code to share with the recipient."}
+            </p>
+          ) : null}
           <Button
             type="button"
             variant="primary"
@@ -177,12 +248,12 @@ export default function OrderDetailPage() {
             disabled={payLoading}
             onClick={completePayment}
           >
-            {payLoading ? "Redirecting..." : "Complete checkout"}
+            {payLoading ? "Submitting..." : "Complete checkout"}
           </Button>
         </div>
       ) : null}
 
-      {awaitingAddress ? (
+      {order.payment_state === "awaiting_address" ? (
         <div className="mb-6 rounded-2xl border border-orange-200/90 bg-orange-50/60 p-6">
           <h2 className="font-medium text-espresso">Waiting for shipping address</h2>
           <p className="mt-2 text-sm text-stone-600">
@@ -205,6 +276,13 @@ export default function OrderDetailPage() {
               <span className="font-mono font-semibold text-espresso">{order.redeem_code}</span>.
             </p>
           ) : null}
+          {hasSavedCard !== null ? (
+            <p className="mt-2 text-sm text-stone-600">
+              {hasSavedCard
+                ? CHARGE_WHEN_ADDRESS_ARRIVES_MESSAGE
+                : CHECKOUT_WHEN_ADDRESS_ARRIVES_MESSAGE}
+            </p>
+          ) : null}
         </div>
       ) : null}
 
@@ -225,15 +303,7 @@ export default function OrderDetailPage() {
             <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-700 capitalize">
               {order.status.replace("_", " ")}
             </span>
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${
-                order.payment_status === "paid"
-                  ? "bg-emerald-100 text-emerald-800"
-                  : "bg-amber-100 text-amber-900"
-              }`}
-            >
-              Payment: {order.payment_status}
-            </span>
+            <PaymentStateBadge state={order.payment_state} />
           </p>
           <p className="mt-4 text-sm text-stone-600">Cookies: {labelForGiftId(order.gift_id)}</p>
           {priceLabel ? (

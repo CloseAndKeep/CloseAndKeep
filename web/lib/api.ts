@@ -60,6 +60,13 @@ export class ApiError extends Error {
     this.status = status;
     this.detail = detail;
   }
+
+  /** A field of an object `detail`, such as the `order_id` of an order the error kept. */
+  detailField(name: string): unknown {
+    return this.detail && typeof this.detail === "object"
+      ? (this.detail as Record<string, unknown>)[name]
+      : undefined;
+  }
 }
 
 export type ApiFetchOptions = RequestInit & {
