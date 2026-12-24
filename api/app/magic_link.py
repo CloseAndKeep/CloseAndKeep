@@ -42,6 +42,7 @@ def create_link(
     company: str | None,
     next_path: str | None,
     origin: str | None,
+    is_signup: bool = False,
 ) -> str:
     """Save a new link and return its URL. Only a hash of the token is stored."""
     now = datetime.now(UTC)
@@ -59,7 +60,9 @@ def create_link(
     )
     db.commit()
     # After "#", so browsers never send the token to a server in a page address.
-    return f"{web_origin(origin)}{LINK_PATH}#token={token}"
+    # "signup" only changes the wording on the page.
+    signup = "&signup=1" if is_signup else ""
+    return f"{web_origin(origin)}{LINK_PATH}#token={token}{signup}"
 
 
 def use_link(

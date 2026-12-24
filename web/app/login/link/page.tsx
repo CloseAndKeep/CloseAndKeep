@@ -21,6 +21,7 @@ export default function LoginLinkPage() {
   const [token, setToken] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [askEmail, setAskEmail] = useState(false);
+  const [isSignup, setIsSignup] = useState(false);
   const [name, setName] = useState("");
   const [company, setCompany] = useState("");
   const [needsDetails, setNeedsDetails] = useState(false);
@@ -29,9 +30,11 @@ export default function LoginLinkPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    const linkToken = new URLSearchParams(window.location.hash.slice(1)).get("token");
+    const params = new URLSearchParams(window.location.hash.slice(1));
+    const linkToken = params.get("token");
     if (!linkToken) return;
     setToken(linkToken);
+    setIsSignup(params.has("signup"));
     // Hide the token from the address bar and history.
     window.history.replaceState(null, "", window.location.pathname);
     const remembered = rememberedLoginEmail();
@@ -83,17 +86,19 @@ export default function LoginLinkPage() {
           <BrandLogo priority />
         </div>
         <h1 className="font-display text-3xl text-espresso">
-          {expired ? "Link expired" : needsDetails ? "Finish your account" : "Log in"}
+          {expired ? "Link expired" : needsDetails ? "Finish your account" : isSignup ? "Verify your email" : "Log in"}
         </h1>
         <p className="mt-2 text-sm text-stone-600">
           {expired
-            ? "This login link has expired or was already used."
+            ? "This link has expired or was already used."
             : needsDetails
               ? "Your email is confirmed. Tell us who you are to create your account."
               : askEmail
                 ? "Enter the email this link was sent to."
                 : token
-                  ? `Click below to finish logging in as ${email}.`
+                  ? isSignup
+                    ? `Click below to verify ${email} and open your account.`
+                    : `Click below to finish logging in as ${email}.`
                   : "Open the link in your email to log in."}
         </p>
 
@@ -136,7 +141,7 @@ export default function LoginLinkPage() {
               </p>
             ) : null}
             <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? "Logging in..." : needsDetails ? "Create account" : "Log in"}
+              {loading ? "One moment..." : needsDetails ? "Create account" : isSignup ? "Verify email" : "Log in"}
             </Button>
           </form>
         )}

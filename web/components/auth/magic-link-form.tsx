@@ -105,7 +105,7 @@ export function MagicLinkForm({
       ) : null}
 
       <Button type="submit" className="w-full" disabled={disabled || loading}>
-        {loading ? "Sending..." : isSignup ? "Email me a signup link" : "Email me a login link"}
+        {loading ? "Sending..." : isSignup ? "Create account" : "Continue with email"}
       </Button>
     </form>
   );

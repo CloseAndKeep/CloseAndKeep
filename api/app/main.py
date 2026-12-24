@@ -1424,16 +1424,24 @@ def request_magic_link(
         limiter.check(
             key, limit=limit, window_seconds=settings.rate_limit_magic_link_email_window_seconds
         )
+    name = (payload.name or "").strip() or None
+    company = (payload.company or "").strip() or None
+    # Only the signup page sends these. Whether an account exists must not matter here.
+    is_signup = bool(name and company)
     url = magic_link.create_link(
         db,
         email=email,
-        name=(payload.name or "").strip() or None,
-        company=(payload.company or "").strip() or None,
+        name=name,
+        company=company,
         next_path=payload.next,
         origin=payload.origin,
+        is_signup=is_signup,
     )
     if not send_magic_link(
-        to_email=email, link_url=url, ttl_minutes=magic_link.LINK_TTL_MINUTES
+        to_email=email,
+        link_url=url,
+        ttl_minutes=magic_link.LINK_TTL_MINUTES,
+        is_signup=is_signup,
     ):
         raise HTTPException(
             status_code=503, detail="We could not send the email right now. Try again."

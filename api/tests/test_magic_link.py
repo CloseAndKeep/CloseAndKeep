@@ -112,7 +112,7 @@ def test_unsafe_origin_and_next_are_ignored(client, outbox):
     assert resp.status_code == 200
     url = outbox[-1]["link_url"]
     assert url.startswith(f"{WEB}/login/link#token=")
-    token = url.split("token=")[1]
+    token = url.split("token=")[1].split("&")[0]
     assert _confirm(client, token).json()["next_path"] == "/dashboard"
 
 
@@ -230,14 +230,34 @@ def test_one_sender_cannot_use_up_another_persons_links(client, outbox, monkeypa
     _request(client, outbox, email="else@acme.com")
 
 
-def test_email_contains_the_link_and_expiry(monkeypatch):
+def test_signup_and_login_links_are_worded_differently(client, outbox):
+    _request(client, outbox, **DETAILS)
+    assert outbox[-1]["is_signup"] is True
+    assert outbox[-1]["link_url"].endswith("&signup=1")
+    _request(client, outbox)
+    assert outbox[-1]["is_signup"] is False
+    assert "signup" not in outbox[-1]["link_url"]
+
+
+@pytest.mark.parametrize(
+    ("is_signup", "subject", "button"),
+    [
+        (True, "Verify your Close & Keep email", "Verify email</a>"),
+        (False, "Your Close & Keep login link", "Log in</a>"),
+    ],
+)
+def test_email_contains_the_link_and_expiry(monkeypatch, is_signup, subject, button):
     from app import auth_email
 
     sent: dict = {}
     monkeypatch.setattr(auth_email, "_send", lambda **kw: sent.update(kw) or True)
     url = f"{WEB}/login/link#token=abc"
-    assert auth_email.send_magic_link(to_email="rep@acme.com", link_url=url, ttl_minutes=10)
+    assert auth_email.send_magic_link(
+        to_email="rep@acme.com", link_url=url, ttl_minutes=10, is_signup=is_signup
+    )
     assert sent["to"] == "rep@acme.com"
+    assert sent["subject"] == subject
+    assert button in sent["html_body"]
     for body in (sent["text_body"], sent["html_body"]):
         assert url in body
         assert "10 minutes" in body

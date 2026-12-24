@@ -36,12 +36,12 @@ Fill in:
 | **Company** | Required |
 | **Email** | Use an inbox you can open now |
 
-Click **Email me a signup link**, or use **Sign in with Google** if you see it. (Older screenshots show password fields. You no longer need a password.)
+Click **Create account**, or use **Sign in with Google** if you see it. (Older screenshots show password fields. You no longer need a password.)
 
-### Step 3. Open the link in your email
+### Step 3. Verify your email
 
 1. Open the message from CloseAndKeep.
-2. Click **Log in**, then **Log in** again on the page that opens.
+2. Click **Verify email**, then **Verify email** again on the page that opens. You are now logged in.
 3. If nothing arrives, check spam, then click **Send it again or change the email**.
 
 The link works once and expires after 10 minutes. On a different device, enter your email again.
@@ -52,7 +52,7 @@ Go to **[https://www.closeandkeep.com/login](https://www.closeandkeep.com/login)
 
 ![Login page](images/03-login.png)
 
-Enter your email and click **Email me a login link**, or use Google.
+Enter your email and click **Continue with email**, then open the link we send you. Or use Google.
 
 Skip **Continue as guest**. Guests cannot create API keys, and the session cannot be restored later.
 
