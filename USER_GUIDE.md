@@ -9,7 +9,8 @@ CloseAndKeep helps sales teams send cookie gifts after a pitch, track prospects,
 ## Getting started
 
 1. Go to **Get started** → create an account (name, company, email, password — at least 12 characters with a letter and a number).
-2. Verify your email from the link we send.
+   Or click **Sign in with Google** and skip the password.
+2. Verify your email from the link we send. With Google you usually skip this step; we only ask if your address is not Gmail or Google Workspace.
 3. You’ll land on the **Dashboard**.
 4. From the left nav you can use **Prospects**, **Orders**, **Analytics**, **Integrations**, **AI connections**, **Payments**, **API keys**, and **Profile**. Admins also see **Admin**.
 
@@ -253,8 +254,8 @@ Your profile shows:
 
 | Field | Notes |
 |-------|--------|
-| **Name** | From signup (display only on Profile today) |
-| **Email** | From signup (display only on Profile today) |
+| **Name** | From signup or your Google account (display only on Profile today) |
+| **Email** | From signup or your Google account (display only on Profile today) |
 | **Company** | Shown when you entered one at signup |
 
 ### Profile photo
@@ -267,7 +268,13 @@ Your photo can appear in recipient emails (for example address-request messages)
 
 Guests do not use this full Profile flow the same way as registered accounts.
 
+### Google sign-in
+
+If you signed up with a password, click **Sign in with Google** in the **Google sign-in** section of Profile to connect your Google account. Its email can be different from your CloseAndKeep email. After that you can log in either way.
+
 ### Change password
+
+If you signed up with Google, you have no password and this section is hidden.
 
 1. Scroll to **Change password** on Profile.
 2. Enter your current password and a new one.

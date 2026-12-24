@@ -21,5 +21,9 @@ export function safeInternalPath(
   if (path.includes("://") || path.includes("\\")) {
     return fallback;
   }
+  // Browsers drop tabs and line breaks from URLs, so "/\t/evil.com" becomes "//evil.com".
+  if (/[\x00-\x20\x7f]/.test(path)) {
+    return fallback;
+  }
   return path;
 }

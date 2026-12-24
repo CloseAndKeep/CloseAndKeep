@@ -105,6 +105,9 @@ class Settings(BaseModel):
     email_verification_ttl_hours: int = int(
         os.getenv("EMAIL_VERIFICATION_TTL_HOURS", "24")
     )
+    # Sign in with Google (OAuth client of type "Web application").
+    google_client_id: str = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+    google_client_secret: str = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
     # Salesforce Connected App + cookie-reminder webhooks.
     salesforce_client_id: str = os.getenv("SALESFORCE_CLIENT_ID", "").strip()
     salesforce_client_secret: str = os.getenv("SALESFORCE_CLIENT_SECRET", "").strip()
