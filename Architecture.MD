@@ -10,7 +10,7 @@ This section reflects what is shipped today. Speculative options below remain us
 |-------|--------|
 | Frontend | Next.js 14 (App Router) on Vercel; same-origin `/__cak_api` proxy to Render |
 | Backend | FastAPI on Render (`api/`), single uvicorn worker by default |
-| Database | Neon Postgres + Alembic (through `0031_drop_monthly_billing`) |
+| Database | Neon Postgres + Alembic (through `0032_saved_card_charge_state`) |
 | Auth | App-managed sessions (HttpOnly cookie); `ADMIN_EMAILS` → admin role |
 | Billing | **Saved card, charged per order.** The first Stripe Checkout saves the seller's card (`setup_future_usage: off_session`, or `mode: setup` when nothing can be charged yet); later orders charge it off-session. No subscriptions or monthly billing. |
 | Catalog | API `GIFT_CATALOG` + `GET /gifts`; web labels in `web/lib/gift-catalog.ts` |
@@ -166,7 +166,7 @@ Provider:
 Stripe components used in MVP:
 - Stripe Checkout Sessions (`mode: payment` with `setup_future_usage: off_session`, or `mode: setup`)
 - PaymentIntents (off-session charges of the card on file)
-- Stripe Webhooks (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_method.automatically_updated`)
+- Stripe Webhooks (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_method.automatically_updated`)
 
 Not used in MVP: Stripe Billing subscriptions, Customer Portal, invoice subscription lifecycle.
 
@@ -285,12 +285,14 @@ Responsibilities:
 - Receive Stripe webhook events
 - Store Stripe customer ID and card on file (payment method ID) on user
 - Store checkout session / payment intent IDs on orders
-- Verify `amount_total` against catalog prices before marking paid
+- Fulfill exactly a Checkout's line items: match them and `amount_subtotal` to the orders the session was created for before marking paid
+- Mark orders while a saved-card charge awaits Stripe, and compute each order's `payment_state`
 - Expire an open Checkout Session before cancel (fail closed if Stripe can't)
 
 Important Stripe webhook events (MVP):
 - `checkout.session.completed`
 - `checkout.session.async_payment_succeeded`
+- `checkout.session.async_payment_failed` (tell the seller once; the orders stay unpaid)
 - `payment_intent.succeeded`, `payment_intent.payment_failed` (settle saved-card charges)
 - `payment_method.automatically_updated` (a card brand change: forget the card, email the seller)
 

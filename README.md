@@ -94,7 +94,7 @@ The MVP focuses on:
 - Backend: FastAPI, Python
 - Database: Neon Postgres (Alembic through `0011_address_request_expiry`)
 - Auth: secure server-managed sessions (`SESSION_COOKIE_SECURE` defaults true in production)
-- Payments: Stripe Checkout saves the card, **each gift order is charged to it** (no subscriptions); reject Checkout amounts that exceed catalog prices on fulfill
+- Payments: Stripe Checkout saves the card, **each gift order is charged to it** (no subscriptions); fulfillment pays exactly a Checkout's line items at catalog price (before discounts)
 - Admin: `ADMIN_EMAILS` allowlist grants the admin role; admins fulfill orders at `/admin`
 - Rate limits: in-process by default; optional Redis via `REDIS_URL`
 

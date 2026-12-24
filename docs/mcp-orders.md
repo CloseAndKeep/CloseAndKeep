@@ -107,7 +107,7 @@ Reuse existing HTTP handlers; do not invent a second order model.
 | `create_prospect` | `POST /prospects` | Returns the existing prospect if the email matches |
 | `draft_gift_order` | In-memory / short-lived DB draft | Returns draft id + summary; **does not** create a gift order |
 | `confirm_gift_order` | `POST /gift-orders` | Requires `draft_id` issued to this user/token; creates order; charges the card on file or returns `checkout_url` |
-| `get_gift_order` | `GET /gift-orders/{id}` | Status; checks Stripe and saves a new payment, so it is not read-only |
+| `get_gift_order` | `GET /gift-orders/{id}` | `status` and `payment_state` (`paid`, `confirming`, `declined`, `needs_checkout`, `awaiting_address`, `canceled`); checks Stripe and saves a new payment, so it is not read-only |
 | `list_gift_orders` | `GET /gift-orders` | Match by email/name when id unknown |
 
 **Confirm gate (locked — server-side, not prompt-only):**

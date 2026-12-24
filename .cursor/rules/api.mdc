@@ -13,7 +13,7 @@ alwaysApply: false
 - Gift ids: `app/config.py` `GIFT_CATALOG`. Routes: `app/main.py`. Payments: `app/stripe_payments.py`.
 - Sessions are DB-backed (`sessions` table), HttpOnly cookie. Admin role from `ADMIN_EMAILS` allowlist only (no domain catch-all).
 - Billing: every order goes through `place_orders`: charge the card on file off-session, or one Checkout that saves the card (`mode: payment` + `setup_future_usage: off_session`, or `mode: setup`). Each Stripe call names its doc section in a comment. Deferred address: `no_address` → `/public/address-requests/{token}` → card on file charged (`charge_after_address`); an expired link cancels the order.
-- Reject Checkout `amount_total` **above** catalog sum (below catalog allowed). Cancel of an unpaid order fails closed if its open Checkout Session can't be expired (502, local state unchanged).
+- Fulfill only a Checkout's line-item orders (metadata `line_item_order_ids`), with line items and `amount_subtotal` matching catalog prices exactly (promotion codes lower only `amount_total`). Cancel of an unpaid order fails closed if its open Checkout Session can't be expired (502, local state unchanged).
 - Pointers: `api/README.md`, `api/.env.example`, `DECISIONS.md`.
 
 ## Preferences

@@ -66,10 +66,10 @@ See `.env.example` for the full list. Important knobs:
 **Gift orders**
 
 - `POST /gift-orders` — create; charges the card on file, or returns a Checkout URL
-- `GET /gift-orders`, `GET /gift-orders/{id}`
+- `GET /gift-orders`, `GET /gift-orders/{id}` — every order response has `payment_state`: `paid`, `confirming`, `declined`, `needs_checkout`, `awaiting_address` or `canceled`
 - `GET /gift-orders/expired-address-requests` — orders canceled when their address link expired
 - `POST /gift-orders/{id}/resend-address` — email a new address link
-- `POST /gift-orders/{id}/checkout` — open (or reopen) Checkout for an unpaid order
+- `POST /gift-orders/{id}/checkout` — Complete checkout: places the unpaid order again (charges the card on file or sends the address request, `checkout_url: null`), or opens Checkout after a decline or with no card. Returns the order with `checkout_url`. 409 while a saved-card charge is being confirmed
 - `GET /gift-orders/import/template`, `GET /gift-orders/import/example`
 - `POST /gift-orders/import` — CSV batch (size/row capped)
 
@@ -79,10 +79,12 @@ See `.env.example` for the full list. Important knobs:
 
 **Billing**
 
-- `GET /auth/me` — includes `saved_card` (`{brand, last4}` or `null`)
+- `GET /auth/me` — includes `has_saved_card` (from our DB; no Stripe call)
+- `GET /auth/me/payment-method` — `{brand, last4}` of the card on file from Stripe, or `null` (502 if Stripe can't be reached)
 - `POST /auth/me/payment-method/setup` — Checkout in setup mode to add or replace the card on file
 - `DELETE /auth/me/payment-method` — remove (detach) the card on file
-- `POST /billing/webhook` — Stripe events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_method.automatically_updated`. Configure the Stripe Dashboard endpoint to send all five.
+- `POST /billing/checkout-sessions/{session_id}/fulfill` — the Checkout landing page fulfills the seller's own session before rendering; returns `{charged}` (true for a payment, false when it only saved the card)
+- `POST /billing/webhook` — Stripe events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_method.automatically_updated`. Configure the Stripe Dashboard endpoint to send all six.
 
 **API keys**
 
@@ -111,11 +113,11 @@ See `.env.example` for the full list. Important knobs:
 
 ## Payments behavior (as built)
 
-- One path for every order (form, CSV import, MCP, CRM auto-order): `place_orders` in `app/stripe_payments.py`.
-- **No card on file:** one Checkout Session covers every order placed together. With address-known orders it is `mode: payment` with those orders as line items and `payment_intent_data.setup_future_usage: off_session`; with none it is `mode: setup`. Either way it saves the card. `custom_text.submit.message` links `/terms#saved-card`.
-- **Card on file:** address-known orders are charged with one PaymentIntent (`off_session: true`, `confirm: true`, idempotency key from the order ids and payment method). A decline sends the seller to Checkout for those orders. `payment_intent.succeeded` / `payment_intent.payment_failed` settle the charge through the same functions, so a lost response (connection error) is settled by the webhook and nothing happens twice.
-- Fulfillment (`fulfill_checkout`) retrieves the session from Stripe, so the webhook and the order page can both call it safely. It saves the card on file (detaching the one it replaces), marks the line items paid, and emails recipients waiting on an address.
-- Before marking paid, reject Checkout amounts that **exceed** catalog Stripe prices (below catalog allowed for promos)
+- One path for every order (form, CSV import, MCP, CRM auto-order, Complete checkout): `place_orders` in `app/stripe_payments.py`.
+- **No card on file:** one Checkout Session covers every order placed together. With address-known orders it is `mode: payment` with those orders as line items and `payment_intent_data.setup_future_usage: off_session`; with none it is `mode: setup`. Either way it saves the card. Metadata lists the line-item orders (`line_item_order_ids`) and the orders waiting on an address (`waiting_order_ids`). `custom_text.submit.message` links `/terms#saved-card`.
+- **Card on file:** address-known orders are charged first with one PaymentIntent (`off_session: true`, `confirm: true`, idempotency key from the order ids, payment method, amount, currency and step); recipients waiting on an address are emailed after. While Stripe hasn't settled the charge the orders are marked in flight and can't be paid again or canceled. A decline sends the seller to Checkout for those orders. Errors where Stripe didn't run the charge (rate limit 503; authentication, permission, idempotency, customer lookup 502) fail placement with nothing created. `payment_intent.succeeded` / `payment_intent.payment_failed` settle the charge through the same functions, so a lost response (connection error) is settled by the webhook and nothing happens twice.
+- Fulfillment (`fulfill_checkout`) retrieves the session from Stripe with its line items, so the webhook, the landing page and the order page can all call it safely. It requires the line items and `amount_subtotal` (before discounts) to match the session's line-item orders exactly, marks only those paid, saves the card on file (detaching the one it replaces), and emails recipients waiting on an address, who then leave the session.
+- A payment recorded on a canceled order keeps it canceled, sends no receipt or fulfillment, and emails ops to refund it.
 - Deferred address: the order waits on `no_address` until the recipient submits, then the card on file is charged. If that fails (or there is no card), the order stays `pending_payment` and the seller gets one email linking to it. A link that expires (~7 days) cancels the order.
 - A `payment_method.automatically_updated` event that changes the card brand clears the card on file and emails the seller once to add it again, so the next order goes through Checkout (Stripe: a new brand needs a new agreement before off-session charges).
 - Cancel of an unpaid order **fails closed** if Stripe cannot expire its open Checkout Session (local state unchanged, HTTP 502).
@@ -135,7 +137,7 @@ One amount-off coupon cannot leave 1¢ on both packs. Prefer **Apply to specific
 6. Restrict if the Dashboard offers it: **Limit to a specific customer** (pick your existing Stripe Customer — there is no free-text email field), **Eligible for first-time order only**, and a low redemption limit.
 7. Create any **live / customer** coupon as a **separate** coupon + promotion code. Never reuse `TEST1C` in live mode.
 
-Webhooks already accept totals below catalog. See `DECISIONS.md` (promo / test codes row).
+Fulfillment checks `amount_subtotal` (before discounts), so promotion codes fulfill. See `DECISIONS.md` (promo / test codes row).
 
 ## Notes
 

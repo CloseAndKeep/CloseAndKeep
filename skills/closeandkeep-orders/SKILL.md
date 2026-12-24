@@ -93,14 +93,14 @@ Without address (email recipient for `/ship` link):
 ### 3) Tell the seller what happened
 
 - If the response has a `checkout_url`, give them that Stripe link to pay and save their card. Do not open or complete Checkout yourself.
-- If `checkout_url` is null, the seller's card on file paid (`payment_status: "paid"`), or, for an address request, the recipient was emailed and the card is charged when they reply.
+- If `checkout_url` is null, the seller's card on file paid (`payment_state: "paid"`), the charge is being confirmed (`"confirming"`), or, for an address request, the recipient was emailed and the card is charged when they reply (`"awaiting_address"`).
 - Save/report the order `id` so they can ask for status later.
 - Do not retry a successful create.
 
 ### Status
 
 - Prefer `GET /gift-orders/{id}` when the id is known.
-- Otherwise `GET /gift-orders` and match by recipient name/email; report `payment_status` and `status` only for the matches the seller asked about.
+- Otherwise `GET /gift-orders` and match by recipient name/email; report `payment_state` and `status` only for the matches the seller asked about. `payment_state` is one of `paid`, `confirming` (the card charge is being confirmed), `declined` (the seller pays at Complete checkout), `needs_checkout`, `awaiting_address` (the card is charged when the recipient replies) or `canceled`.
 
 Optional: `GET /gifts` for live prices.
 

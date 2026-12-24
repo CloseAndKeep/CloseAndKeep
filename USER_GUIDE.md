@@ -31,6 +31,8 @@ The Dashboard shows open, won, and lost counts plus your overall win rate. It al
 - **Card on file.** After your first Checkout, each new order is charged to your saved card when you place it. You are not sent to Checkout again.
 - **Address requests.** If you skip the address, we email the recipient once your card is saved, and charge your card when they send their address.
 - **Declined card.** If your card is declined when you place an order, you go to Checkout to pay with another card, which becomes your new card on file. If it is declined when a recipient sends their address, we email you a link to the order, where **Complete checkout** pays for it.
+- **Confirming a payment.** Now and then Stripe takes a moment to confirm a charge. The order shows that we're confirming the payment; you can't pay for it again or cancel it until Stripe answers, usually within minutes.
+- **Complete checkout.** On an unpaid order, **Complete checkout** pays it the same way placing it does: with a card on file it charges the card (or emails the recipient for their address), otherwise it opens Checkout.
 - **Card brand changed.** If your bank reissues your card under a different brand (for example, Visa to Mastercard), we remove it and email you to add your card again. Until then, new orders go to Checkout.
 - Card numbers never touch CloseAndKeep; Stripe stores the card. Orders placed from connected AI tools, CRM auto-orders, and CSV import use the same card.
 
