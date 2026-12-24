@@ -290,8 +290,9 @@ export default function PrivacyPage() {
               privacy policy.
             </li>
             <li>
-              <span className="font-medium text-espresso">Payments:</span> you pay on Stripe&rsquo;s
-              checkout page. We never ask for card numbers in chat.
+              <span className="font-medium text-espresso">Payments:</span> orders are charged to
+              the card you saved with Stripe, or you pay on Stripe&rsquo;s checkout page. We never
+              ask for card numbers in chat.
             </li>
             <li>
               <span className="font-medium text-espresso">Access:</span> we store the name of the
