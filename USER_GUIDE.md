@@ -2,7 +2,7 @@
 
 CloseAndKeep helps sales teams send cookie gifts after a pitch, track prospects, and (optionally) trigger those gifts from Salesforce or HubSpot.
 
-> Maintainers: when you change signup, orders, order status emails, CSV import, Integrations, Profile (photo, password, billing), promo codes at checkout, or CRM-related settings, update this file in the same change. See `.cursor/rules/user-guide.mdc`.
+> Maintainers: when you change signup, orders, order status emails, CSV import, Integrations, Profile (photo, password, auto-order), promo codes at checkout, or CRM-related settings, update this file in the same change. See `.cursor/rules/user-guide.mdc`.
 
 ---
 
@@ -11,7 +11,7 @@ CloseAndKeep helps sales teams send cookie gifts after a pitch, track prospects,
 1. Go to **Get started** → create an account (name, company, email, password — at least 12 characters with a letter and a number).
 2. Verify your email from the link we send.
 3. You’ll land on the **Dashboard**.
-4. From the left nav you can use **Prospects**, **Orders**, **Analytics**, **Integrations**, **AI connections**, **Payments**, **API keys**, and **Profile**. Admins also see **Admin**.
+4. From the left nav you can use **Prospects**, **Orders**, **Analytics**, **Integrations**, **AI connections**, **API keys**, and **Profile**. Admins also see **Admin**.
 
 The Dashboard shows open, won, and lost counts plus your overall win rate. It also compares **close rates** for prospects who received cookies versus those who did not. Close rate is won ÷ (won + lost) for each group; open deals are not included. If a group has no closed outcomes yet, you will see a dash and “Not enough outcomes.”
 
@@ -24,7 +24,7 @@ The Dashboard shows open, won, and lost counts plus your overall win rate. It al
 1. **Prospects** → add someone you’re working. Search by name or email, and filter the list by Open, Won, or Lost.
 2. **Orders** → **Send cookies** (or start from the prospect — name, email, and pack are filled in).
 3. Choose pack size (**4** or **12** cookies), add a note up to **150 characters** (Crumbl’s gift-note limit; you can save cookie-note templates and reuse them on new orders), enter shipping (company is optional — use it for office / building delivery) or skip address so we email them for it. If they never reply, that link lasts about **7 days** (same window as the card hold); we email you if it expires and the order is canceled.
-4. Pay at Stripe Checkout. Have a code? Enter it on the Stripe checkout page. After you pay — or if you leave checkout — you stay signed in and land on **Orders** (`/orders`). If Pay monthly is on, you skip Stripe and go straight to Orders.
+4. Pay at Stripe Checkout. Have a code? Enter it on the Stripe checkout page. After you pay — or if you leave checkout — you stay signed in and land on **Orders** (`/orders`).
 
 **After you send a gift:**
 
@@ -36,7 +36,7 @@ Guest mode exists for a quick look, but guests can’t import CSVs or connect a 
 
 ### Expired address holds
 
-The **Dashboard** and **Orders** list show gifts whose shipping link expired before the recipient sent an address. **Resend** places a new card hold (or sends a new link on monthly billing) so you do not have to rebuild the order.
+The **Dashboard** and **Orders** list show gifts whose shipping link expired before the recipient sent an address. **Resend** places a new card hold so you do not have to rebuild the order.
 
 ---
 
@@ -146,7 +146,7 @@ Create these on the **Opportunity** (Salesforce) or **Deal** (HubSpot). Reps fil
 | State | **Cookie_State__c** | **cookie_state** | Text (2-letter) |
 | ZIP / postal code | **Cookie_Postal_Code__c** | **cookie_postal_code** | Text |
 
-- If street, city, state, and ZIP are all filled → order is created ready to pay (and can ship after payment / monthly queue).
+- If street, city, state, and ZIP are all filled → order is created ready to pay (and can ship after payment).
 - If those fields are blank → we still create the order and email the recipient for shipping after you authorize/pay. A legacy **Cookie_Address__c** / **cookie_address** long-text field is still read if the split fields are empty.
 - If **Cookie Note** is blank → we use: *“Thanks for meeting with us — enjoy these cookies!”*
 - Cookie Note / gift notes are capped at **150 characters** (Crumbl’s limit). Longer CRM notes are shortened when we auto-create the order.
@@ -210,7 +210,7 @@ Map these from the custom CRM fields above. Split street/city/state/ZIP is prefe
 | **Failed auto-orders** | Retry a failed or held CRM auto-order. We still will not send another box to the same person within 90 days. |
 | Status / last poll / org or portal | Connection health info — status reads **Needs reconnect** when the login has expired. |
 
-After you connect a CRM, billing and auto-order controls also appear on **Profile**.
+After you connect a CRM, auto-order controls also appear on **Profile**.
 
 ### Custom CRM (your own system)
 
@@ -221,7 +221,7 @@ There is no OAuth “Connect” for a home-grown CRM. Use the API:
 3. In your CRM, add a **Send cookies** button plus **Cookie note**, optional **company**, and street / city / state / ZIP fields. Do not require a deal-stage change. When the rep clicks the button, call:
    - `POST /prospects` with name + email
    - `POST /gift-orders` with `gift_id`, `recipient_name`, **`note`**, and either **`shipping_street` + `shipping_city` + `shipping_state` + `shipping_postal_code`** (optional **`shipping_company`**) or `request_recipient_address: true` (and `recipient_email` so we can ask for shipping)
-4. If the response has `checkout_url`, open it to pay. If `checkout_url` is null, monthly billing is on (Profile → **Pay monthly** after you create an API key).
+4. Open the response's `checkout_url` to pay.
 
 ### MCP Connect (Claude / ChatGPT / Cursor)
 
@@ -245,7 +245,7 @@ If your team will not Connect anything, use **AI Helper** instead:
 
 ## Profile
 
-Open **Profile** from the nav to manage your account, photo, password, and (if a CRM or API key is connected) monthly billing.
+Open **Profile** from the nav to manage your account, photo, password, and (if Salesforce or HubSpot is connected) auto-order.
 
 ### Account details
 
@@ -273,20 +273,14 @@ Guests do not use this full Profile flow the same way as registered accounts.
 2. Enter your current password and a new one.
 3. New password rules: at least **12 characters**, with at least **one letter** and **one number**, and different from the current password.
 
-### Monthly billing & auto-order (CRM or API key)
+### Auto-order (Salesforce or HubSpot)
 
-After Salesforce or HubSpot is connected, **or** after you create an **API key**, Profile shows billing controls:
+After Salesforce or HubSpot is connected, Profile shows auto-order controls:
 
 | Option | What it does |
 |--------|----------------|
-| **Pay monthly** | Accrue cookie orders during the month; charge your saved card at month end (orders can still ship before that charge). Requires a card on file first. |
-| **Add / Update card** | Save a payment method via Stripe (card is stored by Stripe, not on CloseAndKeep servers). |
-| **Open balance / Pay now** | See what’s owed for the month and pay early. |
-| **Max spending limit** | Cap open monthly balance; when hit, new monthly-billed orders are blocked and you’re emailed to pay or raise the limit. Leave blank for no limit. |
 | **Auto-order on CRM stage** | Salesforce/HubSpot only. Automatically create a cookie order from CRM Cookie Note and street/city/state/ZIP when a recipe stage hits (on by default after first CRM connect). Waits if the CRM email looks unusable and we need an address from the recipient. Custom CRMs use a **Send cookies** button instead. |
 | **Auto-order pack size** | Fallback pack when no stage recipes are saved (Salesforce/HubSpot). Stage recipes override this per stage. |
-
-Turn **Pay monthly** off anytime to go back to paying per order.
 
 ---
 
@@ -298,4 +292,3 @@ Turn **Pay monthly** off anytime to go back to paying per order.
 4. (Optional) Import a small CSV to learn batch checkout
 5. (Optional) Custom CRM: add a **Send cookies** button plus Cookie note and street/city/state/ZIP. Salesforce/HubSpot: add the **Demo Completed** stage (or your chosen name) and make sure deals have a contact with name + email
 6. (Optional) Connect Salesforce or HubSpot → save stage recipes → **Check setup** → try **Sync now**
-7. (Optional) On Profile: add a card and enable monthly billing (after an API key or Salesforce/HubSpot connect). Auto-order is Salesforce/HubSpot only.

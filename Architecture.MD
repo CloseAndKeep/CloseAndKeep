@@ -10,9 +10,9 @@ This section reflects what is shipped today. Speculative options below remain us
 |-------|--------|
 | Frontend | Next.js 14 (App Router) on Vercel; same-origin `/__cak_api` proxy to Render |
 | Backend | FastAPI on Render (`api/`), single uvicorn worker by default |
-| Database | Neon Postgres + Alembic (through `0011_address_request_expiry`) |
+| Database | Neon Postgres + Alembic (through `0031_drop_monthly_billing`) |
 | Auth | App-managed sessions (HttpOnly cookie); `ADMIN_EMAILS` → admin role |
-| Billing | **One-time Stripe Checkout per gift order** (`mode: payment`). No subscriptions. |
+| Billing | **One-time Stripe Checkout per gift order** (`mode: payment`). No subscriptions or monthly billing. |
 | Catalog | API `GIFT_CATALOG` + `GET /gifts`; web labels in `web/lib/gift-catalog.ts` |
 | Email | Resend (internal new-order notification) |
 | Rate limits | In-process sliding window; optional `REDIS_URL` for shared counters |

@@ -68,7 +68,7 @@ See `.env.example` for the full list. Important knobs:
 - `POST /gift-orders` — create (+ optional Checkout URL)
 - `GET /gift-orders`, `GET /gift-orders/{id}`
 - `GET /gift-orders/expired-holds` — canceled address holds that can be resent
-- `POST /gift-orders/{id}/resend-address` — new hold + Checkout (or monthly link)
+- `POST /gift-orders/{id}/resend-address` — new hold + Checkout
 - `POST /gift-orders/{id}/checkout` — retry unpaid checkout
 - `GET /gift-orders/import/template`, `GET /gift-orders/import/example`
 - `POST /gift-orders/import` — CSV batch (size/row capped)
@@ -135,7 +135,7 @@ Webhooks already accept totals below catalog. See `DECISIONS.md` (promo / test c
 
 - Session storage is database-backed (`sessions` table).
 - Gift ids accepted by the API are defined in `app/config.py` (`GIFT_CATALOG`).
-- Alembic migrations live in `alembic/versions/` (through `0028_notify_dead_letter`).
+- Alembic migrations live in `alembic/versions/` (through `0031_drop_monthly_billing`).
 - Rate limits: in-process by default; set `REDIS_URL` when running multiple workers/instances.
-- Ops new-order Resend failures for paid/authorized/owed orders are retried hourly by the Render cron `closeandkeep-notify-dead-letters` (`python -m app.jobs.notify_dead_letters`). You can also `POST /internal/jobs/notify-dead-letters` with `CRON_SECRET`.
+- Ops new-order Resend failures for paid/authorized orders are retried hourly by the Render cron `closeandkeep-notify-dead-letters` (`python -m app.jobs.notify_dead_letters`). You can also `POST /internal/jobs/notify-dead-letters` with `CRON_SECRET`.
 - `REGIFT_WINDOW_DAYS` (default 90) skips a second auto-order to the same person inside that window.

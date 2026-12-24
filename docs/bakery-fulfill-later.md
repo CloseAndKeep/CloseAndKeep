@@ -18,7 +18,7 @@ flowchart TD
   order --> addr{Complete ship-to?}
   addr -->|no| wait["Stay no_address until /ship token"]
   wait --> addr
-  addr -->|yes and paid or owed| queued[status queued]
+  addr -->|yes and paid| queued[status queued]
   queued --> crumbl[Cursor opens Crumbl delivery]
   crumbl --> inRange{Crumbl delivers here?}
   inRange -->|yes| crumblPay[Fill 4 or 12 cookies, gift note, Pay]
@@ -32,7 +32,7 @@ flowchart TD
 
 Do not open a bakery until all of these are true:
 
-- `payment_status` is `paid` or `owed`
+- `payment_status` is `paid`
 - `status` is `queued` (not `no_address`, `pending_payment`, or already `ordered`)
 - Structured ship-to is complete: `shipping_street`, `shipping_city`, `shipping_state`, `shipping_postal_code` (optional company / street2 / email / note)
 

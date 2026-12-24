@@ -105,7 +105,7 @@ Acceptance criteria:
 **Deferred for MVP.** No forgot-password flow, reset tokens, or reset emails are shipped. Users who lose access must be helped manually (or re-signup is blocked by email uniqueness).
 
 ### Requirement: User Profile
-**Partial for MVP.** Logout and session `/auth/me` are shipped. There is no profile name field or Stripe customer portal. `/billing` shows the user’s gift-order payment history only.
+**Partial for MVP.** Logout and session `/auth/me` are shipped. There is no profile name field or Stripe customer portal.
 
 ---
 

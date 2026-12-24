@@ -14,8 +14,6 @@ description: >-
 1. Seller creates a **verified** account at https://www.closeandkeep.com (not guest).
 2. Dashboard → **API keys** → create a key labeled for this host (e.g. `Cursor AI`). Key starts with `cak_` and is shown **once**.
 3. Store only as secret `CLOSEANDKEEP_API_KEY` (or host equivalent). Never commit it. Never paste it into the chat. Never put it in a shared/public GPT.
-4. Prefer **per-order** payment (Pay monthly off) while ordering through an AI. If Pay monthly is on, every create can accrue spend without a Checkout click — warn and confirm every time.
-5. Optional: set a **Max spending limit** on Profile if using monthly.
 
 Base URL: `https://api.closeandkeep.com`  
 Docs: https://www.closeandkeep.com/developers  
@@ -94,8 +92,7 @@ Without address (email recipient for `/ship` link):
 
 ### 3) Tell the seller what happened
 
-- If `checkout_url` is a string → give them that Stripe link to pay. Do not open or complete Checkout yourself.
-- If `checkout_url` is null → monthly billing is on; say the gift is queued and will bill on the monthly card. Remind them about the spending limit if relevant.
+- Give them the `checkout_url` Stripe link to pay. Do not open or complete Checkout yourself.
 - Save/report the order `id` so they can ask for status later.
 - Do not retry a successful create.
 
@@ -115,7 +112,6 @@ Optional: `GET /gifts` for live prices.
 | 404 on gift-orders | Bad `prospect_id` or not owned | Recreate/reuse prospect; check id. |
 | 422 / 400 | Validation (blank note, bad pack, incomplete address) | Fix fields; note ≤150; address fields together or address-request. |
 | 429 | Rate limited | Wait for `Retry-After`; do not hammer create. |
-| Spending limit / monthly prepare failure | Cap hit or billing issue | Check Profile spending limit and card; use per-order Checkout if needed. |
 
 ## Do not
 
