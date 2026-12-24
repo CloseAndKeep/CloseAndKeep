@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, RedirectResponse
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 import stripe
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, inspect, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -24,7 +24,12 @@ from .api_keys import (
     list_api_keys,
     revoke_api_key,
 )
-from .auth_email import send_email_verification, send_magic_link
+from .accounts import claim_unverified_account
+from .auth_email import (
+    send_email_verification,
+    send_google_sign_in_notice,
+    send_magic_link,
+)
 from .config import is_known_gift, settings
 from .analytics import record_address_open, record_address_outcome, summarize_analytics
 from .dashboard import list_needs_attention, summarize_dashboard
@@ -204,6 +209,7 @@ class MagicLinkRequest(BaseModel):
 
 class MagicLinkConfirmRequest(BaseModel):
     token: str = Field(min_length=1, max_length=512)
+    email: EmailStr
     name: str | None = Field(default=None, max_length=255)
     company: str | None = Field(default=None, max_length=255)
 
@@ -244,6 +250,9 @@ class ChangePasswordRequest(BaseModel):
 
 class VerifyEmailRequest(BaseModel):
     token: str = Field(min_length=1, max_length=512)
+    # Accounts created with a password: enter it to keep it, or remove it.
+    password: str | None = None
+    remove_password: bool = False
 
 
 class ResendVerificationRequest(BaseModel):
@@ -1163,9 +1172,26 @@ def get_current_user(request: Request, response: Response, db: Session = Depends
         )
 
     request.state.auth_method = "session"
+    request.state.authenticated_at = session.authenticated_at
     user = _sync_admin_role(user, db)
     _set_session_cookie(response, session.session_id, persistent=user.role != "guest")
     return user
+
+
+# Same default as https://docs.allauth.org/en/latest/account/configuration.html
+RECENT_LOGIN_SECONDS = 300
+
+
+def _require_recent_login(request: Request) -> None:
+    """Changing how someone logs in needs a fresh login, not just an open session."""
+    authenticated_at = request.state.authenticated_at
+    if authenticated_at is None or datetime.now(UTC) - authenticated_at > timedelta(
+        seconds=RECENT_LOGIN_SECONDS
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "login_required", "message": "For your security, log in again first."},
+        )
 
 
 def get_current_admin(
@@ -1389,11 +1415,15 @@ def request_magic_link(
     """Email a login link. Answers the same way whether or not an account exists."""
     email = _normalize_email(payload.email)
     _enforce_auth_rate_limit(request)
-    limiter.check(
-        f"magic-link:email:{email}",
-        limit=settings.rate_limit_magic_link_email,
-        window_seconds=settings.rate_limit_magic_link_email_window_seconds,
-    )
+    # The first limit stops one person from using up someone else's links. The
+    # second still protects the inbox from many senders.
+    for key, limit in (
+        (f"magic-link:email-ip:{email}:{client_ip(request)}", settings.rate_limit_magic_link_email),
+        (f"magic-link:email:{email}", settings.rate_limit_magic_link_email_total),
+    ):
+        limiter.check(
+            key, limit=limit, window_seconds=settings.rate_limit_magic_link_email_window_seconds
+        )
     url = magic_link.create_link(
         db,
         email=email,
@@ -1424,12 +1454,17 @@ def confirm_magic_link(
         user, next_path = magic_link.use_link(
             db,
             token=payload.token.strip(),
+            email=_normalize_email(payload.email),
             name=(payload.name or "").strip() or None,
             company=(payload.company or "").strip() or None,
         )
         db.commit()
     except magic_link.DetailsRequiredError:
         return {"status": "details_required"}
+    except magic_link.WrongEmailError as exc:
+        raise HTTPException(
+            status_code=403, detail="This link was sent to a different email address."
+        ) from exc
     except (magic_link.InvalidLinkError, IntegrityError) as exc:
         # An IntegrityError means another sign-in just created the same account.
         db.rollback()
@@ -1451,7 +1486,8 @@ def _google_redirect(origin: str, path: str, **params: str) -> RedirectResponse:
 def _google_error_code(exc: Exception) -> str:
     """Log why sign-in stopped and return the code the web app explains to the user."""
     if isinstance(exc, google_auth.GoogleSignInError):
-        logger.warning("Google sign-in stopped: %s (%s)", exc.code, exc)
+        # %r escapes line breaks: the detail can hold text from the request.
+        logger.warning("Google sign-in stopped: %s (%r)", exc.code, str(exc)[:300])
         return exc.code
     # The only HTTPException here is the auth rate limit. An IntegrityError means
     # two callbacks raced for the same account; its text holds user data.
@@ -1461,7 +1497,7 @@ def _google_error_code(exc: Exception) -> str:
 
 def _set_google_state_cookie(response: Response, pending: google_auth.PendingSignIn) -> None:
     response.set_cookie(
-        key=google_auth.STATE_COOKIE_NAME,
+        key=google_auth.state_cookie_name(),
         value=google_auth.encode_pending(pending),
         max_age=google_auth.STATE_TTL_SECONDS,
         httponly=True,
@@ -1504,6 +1540,7 @@ def google_link_start(
         raise HTTPException(status_code=403, detail="Log in to connect Google.")
     if current_user.google_sub is not None:
         raise HTTPException(status_code=409, detail="Google is already connected.")
+    _require_recent_login(request)
     if not google_auth.is_configured():
         raise HTTPException(status_code=503, detail="Google sign-in is not available.")
     _enforce_auth_rate_limit(request)
@@ -1521,6 +1558,24 @@ def google_link_start(
     return {"url": url}
 
 
+@app.post("/auth/google/disconnect")
+def google_disconnect(
+    request: Request,
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Remove Google from the signed-in account. Email links always still work."""
+    if current_user.role == "guest" or request.state.auth_method != "session":
+        raise HTTPException(status_code=403, detail="Log in to disconnect Google.")
+    if current_user.google_sub is None:
+        raise HTTPException(status_code=409, detail="Google is not connected.")
+    _require_recent_login(request)
+    current_user.google_sub = None
+    db.commit()
+    _notify_google_changed(current_user, added=False)
+    return {"message": "Google disconnected."}
+
+
 @app.get(google_auth.CALLBACK_PATH)
 def google_sign_in_callback(
     request: Request,
@@ -1530,7 +1585,7 @@ def google_sign_in_callback(
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
     """Google sends the browser back here. Always answers with a redirect to the web app."""
-    pending = google_auth.decode_pending(request.cookies.get(google_auth.STATE_COOKIE_NAME))
+    pending = google_auth.decode_pending(request.cookies.get(google_auth.state_cookie_name()))
     try:
         # State ties this response to the browser that started sign-in.
         if pending is None or not google_auth.matches(pending.state, state):
@@ -1560,8 +1615,19 @@ def google_sign_in_callback(
                 next=pending.next_path if pending else DEFAULT_NEXT_PATH,
             )
     # State is single use.
-    response.delete_cookie(google_auth.STATE_COOKIE_NAME)
+    response.delete_cookie(
+        google_auth.state_cookie_name(),
+        httponly=True,
+        secure=settings.session_cookie_secure,
+        samesite="lax",
+    )
     return response
+
+
+def _notify_google_changed(user: UserModel, *, added: bool) -> None:
+    contact_url = f"{settings.web_base_url.rstrip('/')}/contact"
+    if not send_google_sign_in_notice(to_email=user.email, added=added, contact_url=contact_url):
+        logger.error("Google sign-in notice was not sent for user_id=%s", user.id)
 
 
 def _finish_google_sign_in(
@@ -1572,8 +1638,11 @@ def _finish_google_sign_in(
 ) -> RedirectResponse:
     user = google_auth.user_for_identity(db, identity)
     is_new = user.id is None
+    google_added = not is_new and inspect(user).attrs.google_sub.history.has_changes()
     db.commit()
     db.refresh(user)
+    if google_added:
+        _notify_google_changed(user, added=True)
     if not _user_email_verified(user):
         params = {"email": user.email}
         if is_new and not _issue_email_verification(user, db):
@@ -1598,6 +1667,7 @@ def _finish_google_link(
         raise google_auth.GoogleSignInError("google_expired")
     google_auth.link_identity(db, user, identity)
     db.commit()
+    _notify_google_changed(user, added=True)
     return _google_redirect(pending.origin, "/profile", google="connected")
 
 
@@ -1628,15 +1698,30 @@ def verify_email(
     ):
         raise HTTPException(status_code=400, detail="Invalid or expired verification link.")
 
-    user.email_verified_at = now
+    next_path = DEFAULT_NEXT_PATH
+    if user.email_verified_at is None:
+        # Owning the inbox does not prove this person created the account. Keep a
+        # password only if they know it, and make them connect Google again.
+        password_hash = user.password_hash
+        if password_hash and not payload.remove_password:
+            if payload.password is None:
+                return {"status": "password_required"}
+            _enforce_auth_rate_limit(request, email=user.email)
+            if not verify_password(payload.password, password_hash):
+                raise HTTPException(status_code=403, detail="Incorrect password.")
+        else:
+            password_hash = None
+        if user.google_sub is not None:
+            next_path = "/profile?google=reconnect"
+        claim_unverified_account(user, name=user.name, company=user.company)
+        user.password_hash = password_hash
     user.email_verification_token_hash = None
     user.email_verification_expires_at = None
-    db.add(user)
     db.commit()
     db.refresh(user)
 
     _start_user_session(user, request, response, db)
-    return {"message": "Email verified."}
+    return {"status": "ok", "message": "Email verified.", "next_path": next_path}
 
 
 @app.post("/auth/resend-verification")

@@ -633,7 +633,10 @@ export default function ProfilePage() {
 
       {!loading && me && !me.is_guest && (googleSignInEnabled || me.google_connected) ? (
         <Suspense fallback={null}>
-          <GoogleAccountCard connected={me.google_connected} />
+          <GoogleAccountCard
+            connected={me.google_connected}
+            onDisconnected={() => setMe({ ...me, google_connected: false })}
+          />
         </Suspense>
       ) : null}
 

@@ -10,7 +10,8 @@ from .models import UserModel
 def claim_unverified_account(user: UserModel, *, name: str | None, company: str | None) -> None:
     """Give an unverified account to someone who just proved they own its email.
 
-    Whoever created it never proved that, so remove every way they could get in.
+    Whoever created it never proved that, so remove every way they could get in, as
+    https://firebase.google.com/docs/auth/web/email-link-auth#security_concerns does.
     """
     user.password_hash = None
     user.google_sub = None

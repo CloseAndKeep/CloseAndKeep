@@ -4,6 +4,7 @@ import { FormEvent, useState } from "react";
 import { AccountDetailsFields } from "@/components/auth/account-details-fields";
 import { Button } from "@/components/ui/button";
 import { apiFetch, fetchErrorMessage } from "@/lib/api";
+import { rememberLoginEmail } from "@/lib/magic-link";
 
 /** Asks for an email and sends a one-time login link to it. */
 export function MagicLinkForm({
@@ -44,6 +45,7 @@ export function MagicLinkForm({
         }),
         errorMessage: "Could not send the email.",
       });
+      rememberLoginEmail(email.trim());
       setSentTo(email.trim());
     } catch (submitError) {
       onError(fetchErrorMessage(submitError, "Could not send the email."));
@@ -57,7 +59,7 @@ export function MagicLinkForm({
       <div className="mt-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
         <p className="font-medium">Check your email</p>
         <p className="mt-1 break-words">
-          We sent a link to {sentTo}. It works once and expires in 15 minutes.
+          We sent a link to {sentTo}. It works once and expires in 10 minutes.
         </p>
         <button
           type="button"

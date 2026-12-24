@@ -31,11 +31,14 @@ def _request(client, outbox, email="rep@acme.com", **extra) -> str:
     assert resp.status_code == 200, resp.text
     url = urlsplit(outbox[-1]["link_url"])
     assert f"{url.scheme}://{url.netloc}{url.path}" == f"{WEB}/login/link"
-    return parse_qs(url.query)["token"][0]
+    assert not url.query
+    return parse_qs(url.fragment)["token"][0]
 
 
-def _confirm(client, token: str, **details):
-    return client.post("/auth/magic-link/confirm", json={"token": token, **details})
+def _confirm(client, token: str, email="rep@acme.com", **details):
+    return client.post(
+        "/auth/magic-link/confirm", json={"token": token, "email": email, **details}
+    )
 
 
 def _user_count() -> int:
@@ -69,7 +72,8 @@ def test_new_email_on_login_is_asked_for_details_first(client, outbox):
 
 
 def test_admin_allowlist_applies(client, outbox):
-    _confirm(client, _request(client, outbox, email="admin@example.com", **DETAILS))
+    token = _request(client, outbox, email="admin@example.com", **DETAILS)
+    _confirm(client, token, email="admin@example.com")
     assert client.get("/auth/me").json()["role"] == "admin"
 
 
@@ -107,7 +111,7 @@ def test_unsafe_origin_and_next_are_ignored(client, outbox):
     )
     assert resp.status_code == 200
     url = outbox[-1]["link_url"]
-    assert url.startswith(f"{WEB}/login/link?token=")
+    assert url.startswith(f"{WEB}/login/link#token=")
     token = url.split("token=")[1]
     assert _confirm(client, token).json()["next_path"] == "/dashboard"
 
@@ -135,7 +139,7 @@ def test_using_one_link_cancels_the_others(client, outbox, make_client):
     other = _request(client, outbox, email="else@acme.com", **DETAILS)
     assert _confirm(client, second).status_code == 200
     assert _confirm(make_client(), first).status_code == 400
-    assert _confirm(make_client(), other).status_code == 200
+    assert _confirm(make_client(), other, email="else@acme.com").status_code == 200
 
 
 def test_expired_link_is_rejected_and_cleaned_up(client, outbox):
@@ -149,6 +153,22 @@ def test_expired_link_is_rejected_and_cleaned_up(client, outbox):
     _request(client, outbox, email="else@acme.com")
     with SessionLocal() as db:
         assert db.scalars(select(MagicLinkModel.email)).all() == ["else@acme.com"]
+
+
+def test_link_needs_the_email_it_was_sent_to(client, outbox):
+    token = _request(client, outbox, **DETAILS)
+    assert _confirm(client, token, email="victim@acme.com").status_code == 403
+    assert client.get("/auth/me").status_code == 401
+    # A typo does not use up the link.
+    assert _confirm(client, token, email=" Rep@Acme.com ").status_code == 200
+
+
+def test_link_lasts_at_most_ten_minutes(client, outbox):
+    _request(client, outbox)
+    assert outbox[-1]["ttl_minutes"] == 10
+    with SessionLocal() as db:
+        expires_at = db.scalar(select(MagicLinkModel.expires_at)).replace(tzinfo=UTC)
+    assert expires_at <= datetime.now(UTC) + timedelta(minutes=10)
 
 
 def test_unknown_link_is_rejected(client):
@@ -193,13 +213,20 @@ def test_failed_send_is_reported(client, monkeypatch):
     assert client.post("/auth/magic-link", json={"email": "rep@acme.com"}).status_code == 503
 
 
-def test_emails_to_one_address_are_limited(client, outbox, monkeypatch):
+def test_one_sender_cannot_use_up_another_persons_links(client, outbox, monkeypatch):
     monkeypatch.setattr(settings, "rate_limit_magic_link_email", 2)
+    monkeypatch.setattr(settings, "rate_limit_magic_link_email_total", 3)
+    ip = "203.0.113.1"
+    monkeypatch.setattr("app.main.client_ip", lambda _request: ip)
     _request(client, outbox)
     _request(client, outbox)
-    blocked = client.post("/auth/magic-link", json={"email": "REP@acme.com"})
-    assert blocked.status_code == 429
-    assert len(outbox) == 2
+    body = {"email": "REP@acme.com"}
+    assert client.post("/auth/magic-link", json=body).status_code == 429
+    # Someone else can still ask, until the address reaches its total.
+    ip = "203.0.113.2"
+    _request(client, outbox)
+    assert client.post("/auth/magic-link", json=body).status_code == 429
+    assert len(outbox) == 3
     _request(client, outbox, email="else@acme.com")
 
 
@@ -208,9 +235,9 @@ def test_email_contains_the_link_and_expiry(monkeypatch):
 
     sent: dict = {}
     monkeypatch.setattr(auth_email, "_send", lambda **kw: sent.update(kw) or True)
-    url = f"{WEB}/login/link?token=abc"
-    assert auth_email.send_magic_link(to_email="rep@acme.com", link_url=url, ttl_minutes=15)
+    url = f"{WEB}/login/link#token=abc"
+    assert auth_email.send_magic_link(to_email="rep@acme.com", link_url=url, ttl_minutes=10)
     assert sent["to"] == "rep@acme.com"
     for body in (sent["text_body"], sent["html_body"]):
         assert url in body
-        assert "15 minutes" in body
+        assert "10 minutes" in body

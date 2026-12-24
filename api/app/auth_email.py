@@ -34,6 +34,25 @@ def send_magic_link(*, to_email: str, link_url: str, ttl_minutes: int) -> bool:
     )
 
 
+def send_google_sign_in_notice(*, to_email: str, added: bool, contact_url: str) -> bool:
+    """Tell the user that Google was added to or removed from their account."""
+    change = "added to" if added else "removed from"
+    text = f"Google sign-in was {change} your Close & Keep account."
+    warning = "If this was not you, contact us right away:"
+    return _send(
+        to=to_email,
+        subject=f"Google sign-in was {change} your account",
+        text_body=f"{text}\n\n{warning} {contact_url}\n",
+        html_body=(
+            "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px;"
+            f"line-height:1.5;color:#1c1917'><p>{html.escape(text)}</p>"
+            f"<p>{warning} <a href='{html.escape(contact_url)}'>{html.escape(contact_url)}</a></p>"
+            "</body></html>"
+        ),
+        context="google-sign-in-notice",
+    )
+
+
 def send_email_verification(
     *,
     to_email: str,

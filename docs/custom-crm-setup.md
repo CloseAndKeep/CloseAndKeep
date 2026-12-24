@@ -44,7 +44,7 @@ Click **Email me a signup link**, or use **Sign in with Google** if you see it. 
 2. Click **Log in**, then **Log in** again on the page that opens.
 3. If nothing arrives, check spam, then click **Send it again or change the email**.
 
-The link works once and expires after 15 minutes.
+The link works once and expires after 10 minutes. On a different device, enter your email again.
 
 ### Step 4. Logging in later
 

@@ -10,6 +10,7 @@ import base64
 import json
 import time
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
@@ -20,12 +21,12 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.x509.oid import NameOID
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app import google_auth
 from app.config import settings
 from app.db import SessionLocal
-from app.models import UserModel
+from app.models import SessionRecordModel, UserModel
 from app.web_urls import MAX_NEXT_PATH_LENGTH, safe_next_path, web_origin
 
 CLIENT_ID = "test-client.apps.googleusercontent.com"
@@ -75,6 +76,7 @@ class FakeGoogle:
         self.token_requests: list[dict] = []
         self.token_status = 200
         self.discovery_requests = 0
+        self.issuer = "https://accounts.google.com"
 
     def user(self, sub="g-1", email="rep@gmail.com", **claims) -> None:
         self.claims = {"sub": sub, "email": email, "email_verified": True, "name": "Riley Rep"}
@@ -88,6 +90,7 @@ class FakeGoogle:
             request=httpx.Request("GET", url),
             headers={"cache-control": "public, max-age=3600"},
             json={
+                "issuer": self.issuer,
                 "authorization_endpoint": "https://accounts.google.com/o/oauth2/v2/auth",
                 "token_endpoint": "https://oauth2.googleapis.com/token",
             },
@@ -178,6 +181,45 @@ def test_start_sends_the_documented_request(client, google):
     assert query["state"] != query["nonce"]
 
 
+def test_discovery_from_another_issuer_is_rejected(client, google):
+    google.issuer = "https://evil.example"
+    assert "error=google_failed" in _start(client).headers["location"]
+
+
+def test_code_exchange_proves_it_started_the_request(client, google):
+    location = _start(client).headers["location"]
+    sent = _query(location)
+    assert sent["code_challenge_method"] == "S256"
+    _callback(client, google, location)
+    verifier = google.token_requests[-1]["code_verifier"]
+    assert 43 <= len(verifier) <= 128
+    assert _b64(sha256(verifier.encode()).digest()) == sent["code_challenge"]
+
+
+def test_code_challenge_matches_the_rfc_7636_example():
+    verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+    assert google_auth.code_challenge(verifier) == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+
+
+def test_secure_state_cookie_is_locked_to_this_host(client, google, monkeypatch):
+    monkeypatch.setattr(settings, "session_cookie_secure", True)
+    cookie = _start(client).headers["set-cookie"]
+    assert cookie.startswith("__Host-closeandkeep_google_signin=")
+    assert "Secure" in cookie
+    assert "Path=/" in cookie
+    assert "Domain" not in cookie
+    # A cookie without the prefix, which a subdomain could set, is ignored.
+    value = cookie.split("=", 1)[1].split(";")[0]
+    state = google_auth.decode_pending(value).state
+    resp = client.get(
+        "/auth/google/callback",
+        params={"code": "x", "state": state},
+        headers={"cookie": f"closeandkeep_google_signin={value}"},
+        follow_redirects=False,
+    )
+    assert "error=google_expired" in resp.headers["location"]
+
+
 def test_state_cookie_is_http_only_and_lax(client, google):
     cookie = _start(client).headers["set-cookie"]
     assert "HttpOnly" in cookie
@@ -250,6 +292,7 @@ def test_new_user_is_created_and_signed_in(client, google):
     assert me["role"] == "user"
     assert me["google_connected"] is True
     assert me["has_password"] is False
+    assert google.token_requests[0].pop("code_verifier")
     assert google.token_requests == [
         {
             "code": "one-time-code",
@@ -418,6 +461,33 @@ def test_real_owner_replaces_an_unproven_google_account(client, google, make_cli
     assert _user("rep@acme.com").google_sub == "g-owner"
 
 
+@pytest.fixture
+def verify_token(monkeypatch):
+    """Capture verification emails. Returns the newest token."""
+    urls: list[str] = []
+    monkeypatch.setattr(
+        "app.main.send_email_verification", lambda **kw: urls.append(kw["verify_url"]) or True
+    )
+    return lambda: urls[-1].split("token=")[1]
+
+
+def test_verifying_the_email_removes_an_unproven_google_login(
+    client, google, make_client, verify_token
+):
+    """A stranger's Google account must not survive the owner's verification click."""
+    google.user(sub="g-stranger", email="rep@acme.com")
+    _sign_in(client, google)
+    owner = make_client()
+    resp = owner.post("/auth/verify-email", json={"token": verify_token()})
+    assert resp.json()["next_path"] == "/profile?google=reconnect"
+    assert owner.get("/auth/me").json()["google_connected"] is False
+    assert "error=google_use_password" in _sign_in(client, google)
+    assert client.get("/auth/me").status_code == 401
+    # The owner can connect Google again.
+    google.user(sub="g-owner", email="rep@acme.com")
+    assert _link(owner, google) == f"{WEB}/profile?google=connected"
+
+
 def test_reused_email_does_not_take_over_a_connected_account(client, google, make_client):
     google.user(sub="g-first", email="rep@acme.com", hd="acme.com")
     _sign_in(client, google)
@@ -443,6 +513,16 @@ def test_google_only_account_has_no_password_login(client, google):
 
 
 # --- Connecting from Profile -------------------------------------------------
+
+
+@pytest.fixture
+def notices(monkeypatch):
+    sent: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        "app.main.send_google_sign_in_notice",
+        lambda **kw: sent.append((kw["to_email"], "added" if kw["added"] else "removed")) or True,
+    )
+    return sent
 
 
 def _link(client, google) -> str:
@@ -486,6 +566,85 @@ def test_connect_requires_a_full_session(client, google, make_client):
         "/auth/google/link", json={}, headers={"Authorization": f"Bearer {key}"}
     )
     assert resp.status_code == 403
+
+
+def _age_login(**delta) -> None:
+    with SessionLocal() as db:
+        db.execute(update(SessionRecordModel).values(**delta))
+        db.commit()
+
+
+@pytest.mark.parametrize("logged_in_at", [None, datetime.now(UTC) - timedelta(minutes=6)])
+def test_connect_needs_a_recent_login(auth_client, google, logged_in_at):
+    _age_login(authenticated_at=logged_in_at)
+    resp = auth_client.post("/auth/google/link", json={"origin": WEB})
+    assert resp.status_code == 403
+    assert resp.json()["detail"]["code"] == "login_required"
+
+
+def test_refreshing_a_session_does_not_count_as_logging_in(auth_client, google):
+    now = datetime.now(UTC)
+    _age_login(authenticated_at=now - timedelta(minutes=6), expires_at=now + timedelta(seconds=60))
+    before = auth_client.cookies.get(settings.session_cookie_name)
+    assert auth_client.get("/auth/me").status_code == 200
+    assert auth_client.cookies.get(settings.session_cookie_name) != before
+    assert auth_client.post("/auth/google/link", json={}).status_code == 403
+
+
+def test_user_is_emailed_when_google_is_added(auth_client, google, make_client, notices):
+    google.user(email="personal@gmail.com")
+    _link(auth_client, google)
+    assert notices == [("seller@example.com", "added")]
+    # Also when Google is added by signing in, but not for later logins or new accounts.
+    signup(make_client(), "rep@gmail.com")
+    google.user(sub="g-2", email="rep@gmail.com")
+    _sign_in(make_client(), google)
+    _sign_in(make_client(), google)
+    google.user(sub="g-3", email="new@gmail.com")
+    _sign_in(make_client(), google)
+    assert notices == [("seller@example.com", "added"), ("rep@gmail.com", "added")]
+
+
+def test_disconnected_google_account_can_no_longer_log_in(
+    auth_client, google, make_client, notices
+):
+    google.user(email="personal@gmail.com")
+    _link(auth_client, google)
+    assert auth_client.post("/auth/google/disconnect").status_code == 200
+    assert auth_client.get("/auth/me").json()["google_connected"] is False
+    assert notices[-1] == ("seller@example.com", "removed")
+    browser = make_client()
+    _sign_in(browser, google)
+    assert browser.get("/auth/me").json()["email"] == "personal@gmail.com"
+    assert auth_client.post("/auth/google/disconnect").status_code == 409
+
+
+def test_disconnect_needs_a_recent_login(auth_client, google):
+    _link(auth_client, google)
+    _age_login(authenticated_at=datetime.now(UTC) - timedelta(minutes=6))
+    resp = auth_client.post("/auth/google/disconnect")
+    assert resp.json()["detail"]["code"] == "login_required"
+    assert _user("seller@example.com").google_sub == "g-1"
+
+
+def test_notice_email_says_what_changed(monkeypatch):
+    from app import auth_email
+
+    sent: dict = {}
+    monkeypatch.setattr(auth_email, "_send", lambda **kw: sent.update(kw) or True)
+    for added, words in ((True, "added to"), (False, "removed from")):
+        auth_email.send_google_sign_in_notice(
+            to_email="rep@acme.com", added=added, contact_url=f"{WEB}/contact"
+        )
+        assert words in sent["subject"]
+        assert f"{WEB}/contact" in sent["text_body"]
+
+
+def test_google_error_text_cannot_forge_log_lines(client, google, caplog):
+    location = _start(client).headers["location"]
+    _callback(client, google, location, error="x\nERROR forged line")
+    assert "forged" in caplog.text
+    assert "\nERROR forged" not in caplog.text
 
 
 def test_connect_twice_is_refused(auth_client, google):

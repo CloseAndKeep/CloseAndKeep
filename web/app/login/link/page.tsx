@@ -1,37 +1,43 @@
 "use client";
 
-import { FormEvent, Suspense, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { AccountDetailsFields } from "@/components/auth/account-details-fields";
 import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
 import { ApiError, apiFetch, fetchErrorMessage } from "@/lib/api";
+import { forgetLoginEmail, rememberedLoginEmail } from "@/lib/magic-link";
 import { safeInternalPath } from "@/lib/utils";
 
 type ConfirmResponse = { status: "ok"; next_path: string } | { status: "details_required" };
-
-export default function LoginLinkPage() {
-  return (
-    <Suspense fallback={<main className="bg-cream px-4 py-16" />}>
-      <LoginLinkContent />
-    </Suspense>
-  );
-}
 
 /**
  * Where the emailed link opens. The link is used only when the button is clicked, because
  * email scanners open links and would otherwise use it up first.
  */
-function LoginLinkContent() {
+export default function LoginLinkPage() {
   const router = useRouter();
-  const token = useSearchParams().get("token")?.trim() ?? "";
+  const [token, setToken] = useState<string | null>(null);
+  const [email, setEmail] = useState("");
+  const [askEmail, setAskEmail] = useState(false);
   const [name, setName] = useState("");
   const [company, setCompany] = useState("");
   const [needsDetails, setNeedsDetails] = useState(false);
-  const [expired, setExpired] = useState(!token);
+  const [expired, setExpired] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const linkToken = new URLSearchParams(window.location.hash.slice(1)).get("token");
+    if (!linkToken) return;
+    setToken(linkToken);
+    // Hide the token from the address bar and history.
+    window.history.replaceState(null, "", window.location.pathname);
+    const remembered = rememberedLoginEmail();
+    setEmail(remembered);
+    setAskEmail(!remembered);
+  }, []);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -41,10 +47,11 @@ function LoginLinkContent() {
       const result = await apiFetch<ConfirmResponse>("/auth/magic-link/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(needsDetails ? { token, name, company } : { token }),
+        body: JSON.stringify({ token, email, ...(needsDetails ? { name, company } : {}) }),
         errorMessage: "Could not log in.",
       });
       if (result.status === "ok") {
+        forgetLoginEmail();
         router.replace(safeInternalPath(result.next_path));
         return;
       }
@@ -52,11 +59,17 @@ function LoginLinkContent() {
         setError("Enter your name and company.");
       }
       setNeedsDetails(true);
+      setAskEmail(false);
       setLoading(false);
     } catch (submitError) {
       if (submitError instanceof ApiError && submitError.status === 400) {
         setExpired(true);
       } else {
+        // 403: the link was sent to another email, so ask which one.
+        if (submitError instanceof ApiError && submitError.status === 403) {
+          setEmail("");
+          setAskEmail(true);
+        }
         setError(fetchErrorMessage(submitError, "Could not log in."));
       }
       setLoading(false);
@@ -77,10 +90,14 @@ function LoginLinkContent() {
             ? "This login link has expired or was already used."
             : needsDetails
               ? "Your email is confirmed. Tell us who you are to create your account."
-              : "Click below to finish logging in to CloseAndKeep."}
+              : askEmail
+                ? "Enter the email this link was sent to."
+                : token
+                  ? `Click below to finish logging in as ${email}.`
+                  : "Open the link in your email to log in."}
         </p>
 
-        {expired ? (
+        {expired || !token ? (
           <Link
             href="/login"
             className="mt-6 inline-flex w-full items-center justify-center rounded-full bg-wood px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-wood-dark"
@@ -89,6 +106,22 @@ function LoginLinkContent() {
           </Link>
         ) : (
           <form className="mt-6 space-y-4" onSubmit={onSubmit}>
+            {askEmail ? (
+              <div>
+                <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="email">
+                  Email
+                </label>
+                <input
+                  id="email"
+                  type="email"
+                  autoComplete="email"
+                  className="field-input"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  required
+                />
+              </div>
+            ) : null}
             {needsDetails ? (
               <AccountDetailsFields
                 name={name}

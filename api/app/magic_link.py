@@ -13,12 +13,17 @@ from .accounts import claim_unverified_account
 from .models import MagicLinkModel, UserModel
 from .web_urls import safe_next_path, web_origin
 
-LINK_TTL_MINUTES = 15
+# OWASP ASVS 6.5.5 allows at most 10 minutes.
+LINK_TTL_MINUTES = 10
 LINK_PATH = "/login/link"
 
 
 class InvalidLinkError(Exception):
     """The link is unknown, expired, or already used."""
+
+
+class WrongEmailError(Exception):
+    """The email given is not the one the link was sent to. The link still works."""
 
 
 class DetailsRequiredError(Exception):
@@ -53,13 +58,18 @@ def create_link(
         )
     )
     db.commit()
-    return f"{web_origin(origin)}{LINK_PATH}?token={token}"
+    # After "#", so browsers never send the token to a server in a page address.
+    return f"{web_origin(origin)}{LINK_PATH}#token={token}"
 
 
 def use_link(
-    db: Session, *, token: str, name: str | None, company: str | None
+    db: Session, *, token: str, email: str, name: str | None, company: str | None
 ) -> tuple[UserModel, str]:
-    """Use up a link. Returns its account and the page to open. The caller commits."""
+    """Use up a link. Returns its account and the page to open. The caller commits.
+
+    ``email`` must match, so nobody can be tricked into a stranger's account:
+    https://firebase.google.com/docs/auth/web/email-link-auth#security_concerns
+    """
     link = db.scalar(
         select(MagicLinkModel).where(
             MagicLinkModel.token_hash == _hash(token),
@@ -68,7 +78,9 @@ def use_link(
     )
     if link is None:
         raise InvalidLinkError
-    email, next_path = link.email, link.next_path
+    if link.email != email:
+        raise WrongEmailError
+    next_path = link.next_path
     name = link.name or name
     company = link.company or company
 

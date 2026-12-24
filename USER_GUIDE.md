@@ -9,7 +9,7 @@ CloseAndKeep helps sales teams send cookie gifts after a pitch, track prospects,
 ## Getting started
 
 1. Go to **Get started** and enter your name, company, and email, or click **Sign in with Google**.
-2. Open the email we send and click **Log in**, then click **Log in** again on the page that opens. The link works once and expires after 15 minutes. With Google you usually skip this step; we only email you if your address is not Gmail or Google Workspace.
+2. Open the email we send and click **Log in**, then click **Log in** again on the page that opens. The link works once and expires after 10 minutes. If you open it on a different device, enter your email again. With Google you usually skip this step; we only email you if your address is not Gmail or Google Workspace.
 3. You’ll land on the **Dashboard**.
 4. From the left nav you can use **Prospects**, **Orders**, **Analytics**, **Integrations**, **AI connections**, **Payments**, **API keys**, and **Profile**. Admins also see **Admin**.
 
@@ -271,7 +271,7 @@ Guests do not use this full Profile flow the same way as registered accounts.
 
 ### Google sign-in
 
-In the **Google sign-in** section of Profile, click **Sign in with Google** to connect your Google account. Its email can be different from your CloseAndKeep email. After that you can log in either way.
+In the **Google sign-in** section of Profile, click **Sign in with Google** to connect your Google account. Its email can be different from your CloseAndKeep email. After that you can log in either way. Click **Disconnect Google** to remove it. If you logged in more than 5 minutes ago, we ask you to log in again first. We email you about either change.
 
 ### Monthly billing & auto-order (CRM or API key)
 

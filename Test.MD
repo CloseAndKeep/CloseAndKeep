@@ -112,6 +112,8 @@ See `api/tests/test_google_sign_in.py`.
 - [x] (I) Existing account is linked by email only when Google controls the address
 - [x] (I) Linking an unverified account removes the password set before
 - [x] (I) Connecting from Profile works only in the same user's session
+- [x] (I) Verifying an email removes a Google login or password a stranger added first
+- [x] (I) Connecting or disconnecting needs a recent login and sends an email
 - [ ] (E) User signs in with a real Google account and lands where they started
 
 ### 1.5 Email login link
@@ -123,6 +125,7 @@ See `api/tests/test_magic_link.py`.
 - [x] (I) Response does not reveal whether an account exists
 - [x] (I) Emails to one address are rate-limited
 - [x] (I) Using a link on an unverified account removes the password set before
+- [x] (I) Link needs the email it was sent to
 - [ ] (E) User receives a real email and logs in
 
 ### 1.6 Password reset

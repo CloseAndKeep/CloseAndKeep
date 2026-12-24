@@ -78,8 +78,11 @@ class Settings(BaseModel):
     rate_limit_auth_email_window_seconds: int = int(
         os.getenv("RATE_LIMIT_AUTH_EMAIL_WINDOW_SECONDS", "60")
     )
-    # Login-link emails per address, so nobody can flood someone's inbox.
+    # Login-link emails to one address: from one IP, then from everyone together.
     rate_limit_magic_link_email: int = int(os.getenv("RATE_LIMIT_MAGIC_LINK_EMAIL", "5"))
+    rate_limit_magic_link_email_total: int = int(
+        os.getenv("RATE_LIMIT_MAGIC_LINK_EMAIL_TOTAL", "20")
+    )
     rate_limit_magic_link_email_window_seconds: int = int(
         os.getenv("RATE_LIMIT_MAGIC_LINK_EMAIL_WINDOW_SECONDS", "900")
     )
