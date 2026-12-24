@@ -15,7 +15,7 @@ CloseAndKeep helps sales teams send cookie gifts after a pitch, track prospects,
 
 The Dashboard shows open, won, and lost counts plus your overall win rate. It also compares **close rates** for prospects who received cookies versus those who did not. Close rate is won ÷ (won + lost) for each group; open deals are not included. If a group has no closed outcomes yet, you will see a dash and “Not enough outcomes.”
 
-**Analytics** (the button on the Dashboard, or **Analytics** in the nav) shows how often recipients open the address link or redeem page on **your own gifts**, how many of those gifts get an address, declines, expired holds, and recent address activity. You cannot see another account’s analytics. You can filter by all time, the last 30 days, or the last 7 days. These counts do not include IP addresses, device details, or location. Your order page also shows how many times that gift’s address page was opened.
+**Analytics** (the button on the Dashboard, or **Analytics** in the nav) shows how often recipients open the address link or redeem page on **your own gifts**, how many of those gifts get an address, declines, expired links, and recent address activity. You cannot see another account’s analytics. You can filter by all time, the last 30 days, or the last 7 days. These counts do not include IP addresses, device details, or location. Your order page also shows how many times that gift’s address page was opened.
 
 **Needs you today** lists unpaid checkouts to finish, gifts still waiting on a shipping address, and orders that just shipped so you can follow up.
 
@@ -23,20 +23,20 @@ The Dashboard shows open, won, and lost counts plus your overall win rate. It al
 
 1. **Prospects** → add someone you’re working. Search by name or email, and filter the list by Open, Won, or Lost.
 2. **Orders** → **Send cookies** (or start from the prospect — name, email, and pack are filled in).
-3. Choose pack size (**4** or **12** cookies), add a note up to **150 characters** (Crumbl’s gift-note limit; you can save cookie-note templates and reuse them on new orders), enter shipping (company is optional — use it for office / building delivery) or skip address so we email them for it. If they never reply, that link lasts about **7 days** (same window as the card hold); we email you if it expires and the order is canceled.
-4. Pay at Stripe Checkout. Have a code? Enter it on the Stripe checkout page. After you pay — or if you leave checkout — you stay signed in and land on **Orders** (`/orders`).
+3. Choose pack size (**4** or **12** cookies), add a note up to **150 characters** (Crumbl’s gift-note limit; you can save cookie-note templates and reuse them on new orders), enter shipping (company is optional — use it for office / building delivery) or skip address so we email them for it. If they never reply, that link lasts about **7 days**; if it expires, the order is canceled.
+4. If you entered the address, pay at Stripe Checkout. Have a code? Enter it on the Stripe checkout page. After you pay — or if you leave checkout — you stay signed in and land on **Orders** (`/orders`).
 
 **After you send a gift:**
 
 We email **you** (the person who sent the gift), not the prospect, when the order **ships** and again when it is **delivered**.
 
-If you skipped the address and the recipient never sends one, the shipping link and card hold expire after about **7 days**. We email you that the link expired and the order was canceled. Place a new order if you still want to send cookies.
+If you skipped the address and the recipient never sends one, the shipping link expires after about **7 days** and the order is canceled. Place a new order if you still want to send cookies.
 
 Guest mode exists for a quick look, but guests can’t import CSVs or connect a CRM.
 
-### Expired address holds
+### Expired address links
 
-The **Dashboard** and **Orders** list show gifts whose shipping link expired before the recipient sent an address. **Resend** places a new card hold so you do not have to rebuild the order.
+The **Dashboard** and **Orders** list show gifts whose shipping link expired before the recipient sent an address. **Resend** sends a new link so you do not have to rebuild the order.
 
 ---
 
@@ -68,7 +68,7 @@ Use CSV when you want to create many cookie orders at once.
 | **Postal Code** | Optional* | ZIP / postal code |
 | **Note: 150 char** | Optional | Gift note on the cookie order (max **150** characters). Leave blank for the default. Plain **Note**, **Comment**, or **Gift note** also work as the column name. |
 
-\*Street, City, State, and Postal Code are required **together**. Leave all of them blank to request the address after you authorize payment. A single **Address** column still works for older files.
+\*Street, City, State, and Postal Code are required **together**. Leave all of them blank to request the address from the recipient. A single **Address** column still works for older files.
 
 The **Cookies** column is the one people rename. `Number of Cookies (4 or 12)` is rejected. Rename that column to `Cookies` and leave `4` or `12` in the cells. **Download template** starts with a one-line reminder, then the header. You can delete the reminder; import skips it.
 
@@ -89,7 +89,7 @@ Bob Jones,bob@example.com,12,,,,,,,
 From Excel, use **File → Save As** and choose **CSV UTF-8 (Comma delimited) (*.csv)**. Older Excel lists that type as **CSV (Comma delimited) (*.csv)**. From Google Sheets, use **File → Download → Comma-separated values (.csv)**. Uploading the workbook (`.xlsx`, `.xlsm`, or `.xls`) will not import, and renaming it to `.csv` does not convert it. Sheets can use commas, semicolons, or tabs; a title row above the headers is fine. If a column is named something like `Number of Cookies (4 or 12)`, the error names that column. Rename it to `Cookies`.
 4. If it succeeds:
    - **Rows with an address** → one shared “pay together” Stripe checkout. After you pay, you stay signed in and return to **Orders**.
-   - **Rows without street/city/state/ZIP** → authorize payment **per order**, then we email the recipient a shipping link. If they do not reply within about **7 days**, we email you that the hold expired and that order was canceled.
+   - **Rows without street/city/state/ZIP** → we email the recipient a shipping link. If they do not reply within about **7 days**, that order is canceled.
 
 ### Limits & notes
 
@@ -147,7 +147,7 @@ Create these on the **Opportunity** (Salesforce) or **Deal** (HubSpot). Reps fil
 | ZIP / postal code | **Cookie_Postal_Code__c** | **cookie_postal_code** | Text |
 
 - If street, city, state, and ZIP are all filled → order is created ready to pay (and can ship after payment).
-- If those fields are blank → we still create the order and email the recipient for shipping after you authorize/pay. A legacy **Cookie_Address__c** / **cookie_address** long-text field is still read if the split fields are empty.
+- If those fields are blank → we still create the order and email the recipient for shipping. A legacy **Cookie_Address__c** / **cookie_address** long-text field is still read if the split fields are empty.
 - If **Cookie Note** is blank → we use: *“Thanks for meeting with us — enjoy these cookies!”*
 - Cookie Note / gift notes are capped at **150 characters** (Crumbl’s limit). Longer CRM notes are shortened when we auto-create the order.
 
@@ -221,7 +221,7 @@ There is no OAuth “Connect” for a home-grown CRM. Use the API:
 3. In your CRM, add a **Send cookies** button plus **Cookie note**, optional **company**, and street / city / state / ZIP fields. Do not require a deal-stage change. When the rep clicks the button, call:
    - `POST /prospects` with name + email
    - `POST /gift-orders` with `gift_id`, `recipient_name`, **`note`**, and either **`shipping_street` + `shipping_city` + `shipping_state` + `shipping_postal_code`** (optional **`shipping_company`**) or `request_recipient_address: true` (and `recipient_email` so we can ask for shipping)
-4. Open the response's `checkout_url` to pay.
+4. Open the response's `checkout_url` to pay (address orders).
 
 ### MCP Connect (Claude / ChatGPT / Cursor)
 

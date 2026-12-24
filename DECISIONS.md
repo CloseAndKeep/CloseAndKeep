@@ -27,15 +27,6 @@ re-checks the Checkout session), at which point it moves to `queued` for fulfill
   time a user checks out, so their orders group under one Stripe customer. Reintroduce
   subscription columns if/when a recurring plan is introduced.
 
-### Authorize-then-capture (recipient address deferred)
-
-When the seller requests the recipient address (`request_recipient_address`), Checkout uses
-manual capture (`defer_capture`). After Checkout completes:
-
-- Local `payment_status` becomes `authorized` (card hold; not captured yet).
-- Order status is `no_address` until the recipient submits via `/public/address-requests/{token}`.
-- Capture runs after a valid address is submitted; then the order moves to `queued`.
-
 ## Security and payments hardening (2026-07)
 
 Locked behaviors after medium-severity review:
@@ -43,13 +34,11 @@ Locked behaviors after medium-severity review:
 | Area | Decision |
 |------|----------|
 | CSV import | Cap upload size (`CSV_IMPORT_MAX_BYTES`, default 256 KiB) and data rows (`CSV_IMPORT_MAX_ROWS`, default 100). |
-| Fulfill amounts | Before marking paid / capturing, reject Checkout `amount_total` that **exceeds** the sum of catalog Stripe prices for linked orders (amounts below catalog are allowed for promos). Over-amount → do not advance payment state (webhook still returns 200 so Stripe does not retry forever). |
+| Fulfill amounts | Before marking paid, reject Checkout `amount_total` that **exceeds** the sum of catalog Stripe prices for linked orders (amounts below catalog are allowed for promos). Over-amount → do not advance payment state (webhook still returns 200 so Stripe does not retry forever). |
 | Promo / test codes | Checkout already has `allow_promotion_codes`. Create the 1¢ test promotion code `TEST1C` in the Stripe Dashboard **test mode only** (coupon is fixed **Discount amount** = catalog price − 1¢; Stripe has no “set charge to $0.01” field). No app env var. Keep live/customer coupons as a **separate** coupon + code; never reuse `TEST1C` in live mode. Runbook: `api/README.md` Payments behavior. |
-| Admin cancel | Fail closed: if Stripe cannot cancel an open `requires_capture` PaymentIntent, return 502 and leave local `payment_status` / status unchanged. |
-| Cancel before payment | Expire the order's open Checkout Session first, and fail closed (502) if Stripe can't. If checkout finished first, release the hold; if the card was already charged, return 409 and don't refund. Other unpaid orders on a shared CSV checkout get a new session. |
-| Auth expiry | Handle `payment_intent.canceled` (and equivalent terminal cancels): mark order payment/status canceled and clear address-request tokens. |
+| Cancel before payment | Expire the order's open Checkout Session first, and fail closed (502) if Stripe can't. If the card was already charged, return 409 and don't refund; if the payment is still processing, return 502. Other unpaid orders on a shared CSV checkout get a new session. |
 | Rate limits | Prefer shared store via `REDIS_URL` when scaling workers/instances; in-process limiter is fine for single-worker Render. |
-| Address tokens | Tokens expire after `ADDRESS_REQUEST_TTL_DAYS` (default 7, aligned with Stripe hold). Cleared after use, cancel, or auth expiry. |
+| Address tokens | Tokens expire after `ADDRESS_REQUEST_TTL_DAYS` (default 7). Cleared after use or cancel. An expired link cancels an order still waiting on its address. |
 | Passwords | Min length `PASSWORD_MIN_LENGTH` (default 12); must include a letter and a digit. Duplicate signup returns a generic 400 (`unable to create account`) — no email enumeration. |
 | Session cookie | `SESSION_COOKIE_SECURE` defaults to **true** when `APP_ENV=production` (override explicitly for local HTTP). |
 | Gift catalog (web) | Pack ids/labels live in `web/lib/gift-catalog.ts`; live prices from `GET /gifts`. |
@@ -109,3 +98,10 @@ Locked behaviors after medium-severity review:
 - **Removed:** monthly billing (`owed` orders charged to a saved card at month end), the max spending limit, the setup-mode card save on Profile, the `/billing` page, and the month-end Render cron. Migration `0031_drop_monthly_billing` drops `users.billing_mode`, `users.max_spending_cents`, `users.spending_limit_notified_at`, and `gift_orders.billing_period`.
 - **Why:** gifts shipped before the month-end charge, so a failed charge left us unable to collect. The spending limit only capped that monthly balance.
 - **Next:** every order (single order, CSV import, MCP) moves to one saved-card payment path, built in later PRs. `users.stripe_customer_id` and `users.stripe_default_payment_method_id` are kept for it.
+
+## Card holds removed (2026-12)
+
+- **Removed:** the manual-capture Checkout for ask-the-recipient orders (`capture_method=manual`, `defer_capture`), the `authorized` payment status, capture on address submit, releasing the hold on cancel or decline, the `payment_intent.canceled` webhook, and the seller "hold expired" email. Payment statuses are `pending`, `paid` and `canceled`. No migration.
+- **Why:** a hold can be captured only once and lapses after about 7 days ([Stripe: place a hold on a payment method](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method)). Multicapture and extended authorizations are IC+ only.
+- **Kept:** the recipient link and redeem code, the 7-day link expiry (an expired link cancels the order), the recipient follow-up email, and **Resend** on expired links, which now emails a new link.
+- **Next:** ask-the-recipient orders get the saved-card payment path in the next PR. Until it lands they are created unpaid with no payment step.

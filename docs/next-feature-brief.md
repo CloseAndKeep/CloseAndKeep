@@ -8,7 +8,7 @@ CloseAndKeep is post-pitch cookie gifts for salespeople. Solo-user first.
 
 - Web: Next.js 14 on Vercel (`web/`). API: FastAPI on Render (`api/`). DB: Neon + Alembic.
 - Billing: **one-time Stripe Checkout per gift order** (`mode: payment`). No subscriptions.
-- Deferred address: authorize/hold → public `/ship/[token]` → capture → `queued`. Token/hold ~7 days.
+- Deferred address: public `/ship/[token]` → `pending_payment`. Link ~7 days; an expired link cancels the order.
 - Checkout already has `allow_promotion_codes: True`. Amounts **below** catalog are allowed (promos). Amounts **above** catalog are rejected.
 - CRM: Salesforce + HubSpot OAuth auto-order on a trigger stage (default Demo Completed). Custom CRM = API keys + Send cookies. Auto-order-on-stage is OAuth-only.
 - Fulfillment is **manual** via `/admin`. Do not start a bakery vendor API. Parked ops idea (not an API): Crumbl-first Cursor autofill — `docs/bakery-fulfill-later.md`.
@@ -25,7 +25,7 @@ Pick from **Still in play** below (or Dashboard `TEST1C`). Seller status emails 
 
 ## Done recently
 
-**#1 — Seller pings: shipped, delivered, and address-hold expired** — Shipped. AE emails on admin shipped/delivered and on address-hold expiry (`api/app/fulfillment.py`, `order_email.py`, address-request jobs). Documented in `USER_GUIDE.md`.
+**#1 — Seller pings: shipped and delivered** — Shipped. AE emails on admin shipped/delivered (`api/app/fulfillment.py`, `order_email.py`). Documented in `USER_GUIDE.md`. The address-hold expiry email was removed with card holds (2026-12).
 
 **H — Headless AI orders** — Pivot: seller-facing **AI Helper: Order Cookies** (paste instructions → prefill `/orders/new` link; no API key). Plan + naming: [`docs/ai-helper-order-cookies.md`](ai-helper-order-cookies.md), instructions: [`ai-helper-order-cookies/`](../ai-helper-order-cookies/). API skill [`skills/closeandkeep-orders/`](../skills/closeandkeep-orders/) demoted to Advanced. Earlier design notes: [`docs/headless-ai-orders.md`](headless-ai-orders.md).
 
@@ -41,7 +41,7 @@ App hint (“Have a code? Enter it on the Stripe checkout page.”) sits next to
 
 ## Still in play (later)
 
-3. Address-hold expiry queue + one-click resend (in-app, not just the email in #1)
+3. Expired address-link queue + one-click resend
 4. Gifted vs ungifted close-rate on the dashboard
 5. Dashboard “needs you today” (unpaid, no-address, just shipped)
 6. Prospect search and Open / Won / Lost filters
