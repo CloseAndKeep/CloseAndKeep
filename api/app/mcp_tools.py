@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import UTC, datetime
 from secrets import token_urlsafe
 from typing import Any
 
+import stripe
 from fastapi import HTTPException
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
@@ -17,6 +19,8 @@ from .config import GIFT_CATALOG, is_known_gift, settings
 from .gift_notes import GIFT_NOTE_MAX_LENGTH
 from .mcp_oauth import DRAFT_TTL, McpAuthContext
 from .models import GiftOrderModel, McpOrderDraftModel, ProspectModel, UserModel
+
+logger = logging.getLogger(__name__)
 
 
 TOOL_DEFINITIONS: list[dict[str, Any]] = [
@@ -472,6 +476,16 @@ def get_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) -> d
     order = db.get(GiftOrderModel, order_id)
     if not order or order.owner_user_id != auth.user.id:
         raise HTTPException(status_code=404, detail="Order not found.")
+
+    from .stripe_payments import sync_order_payment_from_stripe
+
+    # The sync can flip a canceled order back to authorized, so leave those alone.
+    if order.payment_status != "canceled":
+        try:
+            order = sync_order_payment_from_stripe(order, db)
+        except (HTTPException, stripe.error.StripeError):
+            # Stripe down or not configured: still answer, from the saved status.
+            logger.exception("Stripe payment sync failed for order_id=%s", order.id)
     return _order_dict(order)
 
 
