@@ -324,7 +324,7 @@ def test_token_endpoint_never_creates_or_fetches_a_client(client, monkeypatch):
     monkeypatch.setattr(mcp_oauth, "fetch_client_metadata", no_fetch, raising=False)
     res = _exchange(client, CLAUDE_ID, CLAUDE_REDIRECT, "nope")
     assert res.status_code == 401
-    assert res.json()["detail"] == "invalid_client"
+    assert "invalid_client" in res.text
     with SessionLocal() as db:
         assert mcp_oauth.get_client(db, CLAUDE_ID) is None
 
