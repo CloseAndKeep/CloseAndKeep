@@ -17,20 +17,25 @@ type ConsentResponse = {
   redirect_url: string;
 };
 
-function hostLabel(clientId: string | null, clientName: string | null) {
-  const hay = `${clientName || ""} ${clientId || ""}`.toLowerCase();
-  if (hay.includes("claude") || hay.includes("anthropic")) return "Claude";
-  if (hay.includes("openai") || hay.includes("chatgpt")) return "ChatGPT";
-  if (hay.includes("cursor")) return "Cursor";
-  if (clientName) return clientName;
-  if (clientId?.startsWith("https://")) return clientId;
-  return "your AI";
+/** Who is asking, as verified by the API. Nothing in the page URL is trusted for this. */
+type VerifiedClient = {
+  client_name: string;
+  redirect_host: string;
+};
+
+/** Leave for the app, but never through a `javascript:` or other non-web URL. */
+function leaveTo(url: URL) {
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new Error("This Connect link is not safe to open.");
+  }
+  window.location.href = url.toString();
 }
 
 function AuthorizeInner() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const [me, setMe] = useState<MeResponse | null>(null);
+  const [client, setClient] = useState<VerifiedClient | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -44,7 +49,6 @@ function AuthorizeInner() {
       code_challenge: searchParams.get("code_challenge"),
       code_challenge_method: searchParams.get("code_challenge_method") || "S256",
       resource: searchParams.get("resource"),
-      client_name: searchParams.get("client_name"),
       response_type: searchParams.get("response_type"),
     };
   }, [searchParams]);
@@ -54,15 +58,34 @@ function AuthorizeInner() {
     return safeInternalPath(`/oauth/mcp/authorize${qs ? `?${qs}` : ""}`);
   }, [searchParams]);
 
+  const missing =
+    !oauth.client_id ||
+    !oauth.redirect_uri ||
+    !oauth.code_challenge ||
+    oauth.response_type !== "code";
+
   useEffect(() => {
     let active = true;
     async function load() {
       setLoading(true);
       setError(null);
+      setClient(null);
       try {
         const data = await apiFetch<MeResponse>("/auth/me");
         if (!active) return;
         setMe(data);
+        if (missing || data.role === "guest" || data.is_guest) return;
+        const verified = await apiFetch<VerifiedClient>("/oauth/mcp/consent/check", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            client_id: oauth.client_id,
+            redirect_uri: oauth.redirect_uri,
+          }),
+          errorMessage: "Unable to verify the app asking to connect.",
+        });
+        if (!active) return;
+        setClient(verified);
       } catch (err) {
         if (!active) return;
         if (err instanceof ApiError && err.status === 401) {
@@ -78,15 +101,10 @@ function AuthorizeInner() {
     return () => {
       active = false;
     };
-  }, [nextPath, router]);
+  }, [missing, nextPath, oauth, router]);
 
-  const label = hostLabel(oauth.client_id, oauth.client_name);
+  const label = client?.client_name ?? "your AI";
   const isGuest = me?.role === "guest" || me?.is_guest === true;
-  const missing =
-    !oauth.client_id ||
-    !oauth.redirect_uri ||
-    !oauth.code_challenge ||
-    oauth.response_type !== "code";
 
   async function allow() {
     if (!oauth.client_id || !oauth.redirect_uri || !oauth.code_challenge) return;
@@ -104,11 +122,10 @@ function AuthorizeInner() {
           code_challenge: oauth.code_challenge,
           code_challenge_method: oauth.code_challenge_method,
           resource: oauth.resource,
-          client_name: oauth.client_name,
         }),
         errorMessage: "Unable to complete Connect.",
       });
-      window.location.href = result.redirect_url;
+      leaveTo(new URL(result.redirect_url));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to complete Connect.");
       setSubmitting(false);
@@ -116,14 +133,11 @@ function AuthorizeInner() {
   }
 
   function deny() {
-    if (!oauth.redirect_uri) {
-      router.push("/developers/ai");
-      return;
-    }
+    if (!client || !oauth.redirect_uri) return;
     const url = new URL(oauth.redirect_uri);
     url.searchParams.set("error", "access_denied");
     if (oauth.state) url.searchParams.set("state", oauth.state);
-    window.location.href = url.toString();
+    leaveTo(url);
   }
 
   return (
@@ -157,6 +171,10 @@ function AuthorizeInner() {
             Sign up
           </Link>
         </div>
+      ) : !client ? (
+        <p className="mt-8 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+          {error ?? "Unable to verify the app asking to connect."}
+        </p>
       ) : (
         <>
           <ul className="mt-8 space-y-2 text-sm text-stone-700">
@@ -164,6 +182,11 @@ function AuthorizeInner() {
             <li>See your prospects and gift status</li>
             <li>Signed in as {me?.email}</li>
           </ul>
+          <p className="mt-4 text-sm text-stone-700">
+            Allow or Deny sends you to{" "}
+            <strong className="break-all text-espresso">{client.redirect_host}</strong>. Only allow
+            this if you just started this connection yourself.
+          </p>
           {error ? (
             <p className="mt-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
               {error}
