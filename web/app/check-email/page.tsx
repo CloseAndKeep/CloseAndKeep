@@ -69,7 +69,7 @@ function CheckEmailContent() {
                   for <span className="font-medium text-stone-800">{initialEmail}</span>
                 </>
               ) : null}
-              . Use resend below once email sending is working.
+              .
             </>
           ) : (
             <>

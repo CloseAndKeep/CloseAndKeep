@@ -3,6 +3,10 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import {
+  CheckoutCanceledNotice,
+  ORDER_NOT_PLACED_MESSAGE,
+} from "@/components/orders/checkout-notices";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api";
@@ -131,6 +135,7 @@ export default function OrderDetailPage() {
     awaitingAddress && order.payment_status === "pending";
   const needsPayment =
     order.payment_status === "pending" && !awaitingAddress;
+  const needsCheckout = needsAuthorization || needsPayment;
 
   return (
     <>
@@ -159,26 +164,20 @@ export default function OrderDetailPage() {
           Payment is processing. Refresh in a moment if status does not update.
         </p>
       ) : null}
-      {paymentNotice === "cancel" ? (
-        <p className="mb-4 rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700">
-          Checkout was canceled. You can complete payment when ready.
-        </p>
-      ) : null}
+      {/* The checkout panel below already carries this message; do not show it twice. */}
+      {paymentNotice === "cancel" && !needsCheckout ? <CheckoutCanceledNotice /> : null}
       {error ? (
         <p className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           {error}
         </p>
       ) : null}
 
-      {needsAuthorization ? (
+      {needsCheckout ? (
         <div className="mb-6 rounded-2xl border border-amber-200/90 bg-amber-50/60 p-6">
-          <h2 className="font-medium text-espresso">Authorization required</h2>
+          <h2 className="font-medium text-espresso">Payment required</h2>
           <p className="mt-2 text-sm text-stone-600">
-            Complete Stripe checkout to authorize payment. We will email the recipient for their
-            address afterward you are charged only when they submit it.
-          </p>
-          <p className="mt-2 text-xs text-stone-500">
-            Have a code? Enter it on the Stripe checkout page.
+            {ORDER_NOT_PLACED_MESSAGE}
+            {needsAuthorization ? " After checkout, we will email the recipient for their address." : null}
           </p>
           <Button
             type="button"
@@ -187,7 +186,7 @@ export default function OrderDetailPage() {
             disabled={payLoading}
             onClick={completePayment}
           >
-            {payLoading ? "Redirecting..." : "Authorize payment"}
+            {payLoading ? "Redirecting..." : "Complete checkout"}
           </Button>
         </div>
       ) : null}
@@ -196,12 +195,10 @@ export default function OrderDetailPage() {
         <div className="mb-6 rounded-2xl border border-orange-200/90 bg-orange-50/60 p-6">
           <h2 className="font-medium text-espresso">Waiting for shipping address</h2>
           <p className="mt-2 text-sm text-stone-600">
-            Payment is authorized (not charged yet).{" "}
             {order.recipient_email
-              ? "We emailed the recipient to enter where to send the cookies."
-              : "Share the redeem code below so they can enter where to send the cookies."}{" "}
-            You will get a confirmation when they submit then we capture payment and queue
-            fulfillment.
+              ? "We emailed the recipient to enter their address."
+              : "Share the code below with the recipient so they can enter their address."}{" "}
+            You will be notified once we receive the address, and then your card will be charged.
           </p>
           {order.recipient_email ? (
             <p className="mt-2 text-sm text-stone-600">
@@ -209,43 +206,15 @@ export default function OrderDetailPage() {
             </p>
           ) : null}
           {order.redeem_code ? (
-            <div className="mt-4 rounded-xl border border-orange-200 bg-white/80 px-4 py-3">
-              <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
-                Redeem code
-              </p>
-              <p className="mt-1 font-mono text-lg font-semibold tracking-wide text-espresso">
-                {order.redeem_code}
-              </p>
-              <p className="mt-1 text-xs text-stone-500">
-                They can visit{" "}
-                <Link href="/redeem" className="font-medium text-wood-dark hover:underline">
-                  CloseAndKeep.com/redeem
-                </Link>{" "}
-                and enter this code.
-              </p>
-            </div>
+            <p className="mt-2 text-sm text-stone-600">
+              {order.recipient_email ? "Didn’t get the email? Go to " : "They can go to "}
+              <Link href="/redeem" className="font-medium text-wood-dark hover:underline">
+                CloseAndKeep.com/redeem
+              </Link>{" "}
+              and enter code{" "}
+              <span className="font-mono font-semibold text-espresso">{order.redeem_code}</span>.
+            </p>
           ) : null}
-        </div>
-      ) : null}
-
-      {needsPayment ? (
-        <div className="mb-6 rounded-2xl border border-amber-200/90 bg-amber-50/60 p-6">
-          <h2 className="font-medium text-espresso">Payment required</h2>
-          <p className="mt-2 text-sm text-stone-600">
-            This order is saved but not queued until you pay once via Stripe.
-          </p>
-          <p className="mt-2 text-xs text-stone-500">
-            Have a code? Enter it on the Stripe checkout page.
-          </p>
-          <Button
-            type="button"
-            variant="primary"
-            className="mt-4"
-            disabled={payLoading}
-            onClick={completePayment}
-          >
-            {payLoading ? "Redirecting..." : "Complete payment"}
-          </Button>
         </div>
       ) : null}
 
