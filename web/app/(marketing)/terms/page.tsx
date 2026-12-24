@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { contactEmail } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Terms of Service",
@@ -9,16 +10,19 @@ export const metadata: Metadata = {
   },
 };
 
+function ContactEmailLink() {
+  return (
+    <a href={`mailto:${contactEmail}`} className="text-wood-dark hover:underline">
+      {contactEmail}
+    </a>
+  );
+}
+
 export default function TermsPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6">
       <h1 className="font-display text-4xl tracking-tight text-espresso">Terms of Service</h1>
-      <p className="mt-4 text-sm text-stone-500">Last updated: [Insert Date]</p>
-      <p className="mt-4 rounded-xl border border-amber-200/80 bg-amber-50/70 px-4 py-3 text-sm text-stone-700">
-        Note: This is a draft prepared for CloseAndKeep&rsquo;s review and is not a substitute for
-        advice from a licensed attorney. Please have counsel review before publishing, especially the
-        payment, liability, and dispute-resolution sections, and fill in all bracketed placeholders.
-      </p>
+      <p className="mt-4 text-sm text-stone-500">Last updated: December 23, 2026</p>
 
       <div className="mt-8 space-y-8 text-sm leading-relaxed text-stone-700">
         <p>
@@ -38,8 +42,10 @@ export default function TermsPage() {
           </p>
           <p className="mt-2">
             1.2 You are responsible for maintaining the confidentiality of your account credentials
-            and for all activity that occurs under your account. Notify us immediately at [support
-            email] if you suspect unauthorized use.
+            and for all activity that occurs under your account, including orders placed with your
+            API keys or through an AI assistant or other service you connect. Any use of our API,
+            including through a third-party product that accesses the Service, is bound by these
+            Terms. Notify us immediately at <ContactEmailLink /> if you suspect unauthorized use.
           </p>
           <p className="mt-2">
             1.3 You agree to provide accurate, current information when creating an account and when
@@ -79,9 +85,21 @@ export default function TermsPage() {
           <h2 className="font-display text-xl text-espresso">3. Orders, Pricing, and Payment</h2>
           <p className="mt-2">
             <span className="font-medium text-espresso">3.1 Pricing.</span> CloseAndKeep charges a
-            per-order fee at the time an order is placed. There is no subscription fee; you only pay
-            for gifts you send.
+            per-order fee. There is no subscription fee; you only pay for gifts you send. Unless one
+            of the following applies, we charge you when you place the order:
           </p>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            <li>
+              If you pay per order and ask us to collect the recipient&rsquo;s address, we place a
+              hold on your card and charge it once we have the address. If the recipient declines, or
+              does not respond within about 7 days, we cancel the order and release the hold.
+            </li>
+            <li>
+              If you turn on monthly billing, you authorize us to charge your saved card at the end
+              of each month for the orders you placed. You can pay your balance earlier or turn
+              monthly billing off in your account.
+            </li>
+          </ul>
           <p className="mt-2">
             <span className="font-medium text-espresso">3.2 Payment processing.</span> All payments
             are processed by Stripe. By placing an order, you agree to Stripe&rsquo;s terms of service
@@ -104,15 +122,16 @@ export default function TermsPage() {
         <section>
           <h2 className="font-display text-xl text-espresso">4. Cancellations and Refunds</h2>
           <p className="mt-2">
-            4.1 You may cancel an order for a full refund any time before it enters fulfillment
+            4.1 You may cancel an order for a full refund by contacting us at{" "}
+            <ContactEmailLink /> any time before it enters fulfillment
             (i.e., before the gift has been prepared for shipment). Once an order has entered
             fulfillment, it generally cannot be cancelled because our gifts, including baked goods,
             are prepared to order.
           </p>
           <p className="mt-2">
             4.2 If a gift arrives damaged, spoiled, or materially different from what was ordered,
-            contact us at [support email] within [X] days of delivery for a replacement or refund at
-            our discretion.
+            contact us at <ContactEmailLink /> promptly after delivery for a replacement or refund
+            at our discretion.
           </p>
           <p className="mt-2">
             4.3 We do not offer refunds for gifts that were delivered as ordered but were declined,
@@ -136,9 +155,10 @@ export default function TermsPage() {
             weather, incorrect address information, or events outside our reasonable control.
           </p>
           <p className="mt-2">
-            5.4 CloseAndKeep will make reasonable efforts to disclose common allergens in gift
-            offerings, but you are responsible for confirming a gift is appropriate for a given
-            recipient&rsquo;s dietary needs before ordering.
+            5.4 Gifts are baked goods and may contain or come into contact with common allergens,
+            such as wheat, milk, eggs, soy, peanuts, and tree nuts. You are responsible for
+            confirming a gift is appropriate for a given recipient&rsquo;s dietary needs before
+            ordering.
           </p>
         </section>
 
@@ -191,7 +211,7 @@ export default function TermsPage() {
             PUNITIVE DAMAGES, OR ANY LOSS OF PROFITS, DATA, OR GOODWILL, ARISING FROM YOUR USE OF THE
             SERVICE. OUR TOTAL LIABILITY FOR ANY CLAIM ARISING OUT OF OR RELATING TO THESE TERMS OR
             THE SERVICE WILL NOT EXCEED THE AMOUNT YOU PAID TO CLOSEANDKEEP FOR THE ORDER GIVING RISE
-            TO THE CLAIM IN THE MONTHS BEFORE THE CLAIM AROSE.
+            TO THE CLAIM.
           </p>
         </section>
 
@@ -208,7 +228,8 @@ export default function TermsPage() {
           <h2 className="font-display text-xl text-espresso">11. Term and Termination</h2>
           <p className="mt-2">
             11.1 These Terms remain in effect while you use the Service. You may stop using the
-            Service and close your account at any time.
+            Service at any time, and you may close your account by contacting us at{" "}
+            <ContactEmailLink />.
           </p>
           <p className="mt-2">
             11.2 We may suspend or terminate your access to the Service, with or without notice, if
@@ -230,8 +251,6 @@ export default function TermsPage() {
           <p className="mt-2">
             12.2 Any dispute arising from these Terms or the Service will be resolved in the state or
             federal courts located in Colorado, and you consent to personal jurisdiction there.
-            [Consider adding an arbitration clause and/or class-action waiver with counsel&rsquo;s
-            input if desired.]
           </p>
         </section>
 
@@ -251,12 +270,28 @@ export default function TermsPage() {
           <p className="mt-2">
             CloseAndKeep
             <br />
-            [Business address]
-            <br />
-            [support email]
+            <ContactEmailLink />
           </p>
         </section>
       </div>
+
+      <p className="mt-10 text-xs text-stone-500">
+        Parts of these Terms are adapted from the{" "}
+        <a
+          href="https://github.com/basecamp/policies"
+          className="text-wood-dark hover:underline"
+        >
+          Basecamp open-source policies
+        </a>{" "}
+        /{" "}
+        <a
+          href="https://creativecommons.org/licenses/by/4.0/"
+          className="text-wood-dark hover:underline"
+        >
+          CC BY 4.0
+        </a>
+        .
+      </p>
 
       <p className="mt-10 text-sm text-stone-500">
         <Link href="/" className="text-wood-dark hover:underline">
