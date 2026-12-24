@@ -13,6 +13,9 @@ CLAUDE_ID = "https://claude.ai/oauth/mcp-oauth-client-metadata"
 CLAUDE_REDIRECT = "https://claude.ai/api/mcp/auth_callback"
 CLAUDE_CODE_ID = "https://claude.ai/oauth/claude-code-client-metadata"
 EVIL_REDIRECT = "https://evil.example/steal"
+APP_ID = "https://app.example/client"
+APP_REDIRECT = "https://app.example/cb"
+APP_DOCUMENT = {"client_id": APP_ID, "client_name": "App", "redirect_uris": [APP_REDIRECT]}
 VERIFIER = "a" * 64
 
 # Same shape as the live documents.
@@ -119,56 +122,113 @@ def test_poisoned_stored_redirect_is_rejected(auth_client, documents):
 
 
 @pytest.mark.parametrize(
-    "document",
+    "change",
     [
-        {"client_id": CLAUDE_ID, "redirect_uris": [EVIL_REDIRECT]},
-        {"redirect_uris": [EVIL_REDIRECT]},
-        {"client_id": "https://evil.example/client", "redirect_uris": EVIL_REDIRECT},
-        {"client_id": "https://evil.example/client", "redirect_uris": [None, 5, {}]},
-        {},
+        {"client_id": CLAUDE_ID},
+        {"client_id": None},
+        {"client_name": None},
+        {"client_name": " "},
+        {"client_name": 5},
+        {"redirect_uris": None},
+        {"redirect_uris": APP_REDIRECT},
+        {"redirect_uris": [None, 5, {}]},
+        {"redirect_uris": []},
+        {"token_endpoint_auth_method": "private_key_jwt"},
+        {"token_endpoint_auth_methods_supported": ["private_key_jwt"]},
+        {"token_endpoint_auth_methods_supported": "none"},
+        {"grant_types": ["client_credentials"]},
+        {"response_types": ["token"]},
     ],
 )
-def test_document_that_does_not_match_is_rejected(auth_client, documents, document):
-    # Same host as client_id, so this also proves a bad document never falls back.
-    documents["https://evil.example/client"] = document
-    _assert_refused(auth_client, "https://evil.example/client", EVIL_REDIRECT)
+def test_unsuitable_document_is_rejected(auth_client, documents, change):
+    documents[APP_ID] = {**APP_DOCUMENT, **change}
+    _assert_refused(auth_client, APP_ID, APP_REDIRECT)
 
 
-def test_unfetchable_document_allows_only_the_same_host(auth_client, documents):
-    documents.clear()
-    assert _check(auth_client, CLAUDE_ID, CLAUDE_REDIRECT).json()["client_name"] == "Claude"
-    assert _consent(auth_client, CLAUDE_ID, CLAUDE_REDIRECT).status_code == 200
-    for redirect_uri in (
-        EVIL_REDIRECT,
-        "http://claude.ai/api/mcp/auth_callback",
-        "https://claude.ai:8443/api/mcp/auth_callback",
-        "https://claude.ai.evil.example/cb",
-        "http://localhost:3118/callback",
-    ):
-        _assert_refused(auth_client, CLAUDE_ID, redirect_uri)
+@pytest.mark.parametrize("field", ["client_id", "client_name", "redirect_uris"])
+def test_document_missing_a_required_field_is_rejected(auth_client, documents, field):
+    documents[APP_ID] = {k: v for k, v in APP_DOCUMENT.items() if k != field}
+    _assert_refused(auth_client, APP_ID, APP_REDIRECT)
 
 
 @pytest.mark.parametrize(
-    ("client_id", "redirect_uri", "name", "host"),
+    "extra",
     [
-        (CLAUDE_ID, CLAUDE_REDIRECT, "Claude", "claude.ai"),
+        {},
+        {"token_endpoint_auth_method": "none"},
+        {
+            "token_endpoint_auth_method": "private_key_jwt",
+            "token_endpoint_auth_methods_supported": ["private_key_jwt", "none"],
+        },
+        {"grant_types": ["authorization_code", "x"], "response_types": ["code"]},
+    ],
+)
+def test_suitable_document_is_accepted(auth_client, documents, extra):
+    documents[APP_ID] = {**APP_DOCUMENT, **extra}
+    assert _check(auth_client, APP_ID, APP_REDIRECT).status_code == 200
+    assert _consent(auth_client, APP_ID, APP_REDIRECT).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "client_id",
+    [
+        "https://app.example",
+        "https://app.example/",
+        "https://app.example?x=1",
+        "https://app.example/a/../client",
+        "https://app.example/./client",
+        "https://app.example/a/%2E%2e/client",
+        "https://app.example/client#x",
+        "https://user@app.example/client",
+    ],
+)
+def test_client_id_must_be_a_plain_url_with_a_path(auth_client, documents, client_id):
+    documents[client_id] = {**APP_DOCUMENT, "client_id": client_id}
+    _assert_refused(auth_client, client_id, APP_REDIRECT)
+
+
+def test_nothing_is_allowed_when_the_document_cannot_be_fetched(auth_client, documents):
+    documents.clear()
+    _assert_refused(auth_client, CLAUDE_ID, CLAUDE_REDIRECT)
+    # Nor does an earlier connection make it trusted.
+    _store_client(CLAUDE_ID, [CLAUDE_REDIRECT])
+    _assert_refused(auth_client, CLAUDE_ID, CLAUDE_REDIRECT)
+    assert "try again" in _check(auth_client, CLAUDE_ID, CLAUDE_REDIRECT).json()["detail"]
+
+
+def test_plain_http_is_refused_even_if_the_document_lists_it(auth_client, documents):
+    documents[APP_ID] = {**APP_DOCUMENT, "redirect_uris": ["http://app.example/cb"]}
+    _assert_refused(auth_client, APP_ID, "http://app.example/cb")
+
+
+@pytest.mark.parametrize(
+    ("client_id", "redirect_uri", "name", "host", "client_host", "is_local"),
+    [
+        (CLAUDE_ID, CLAUDE_REDIRECT, "Claude", "claude.ai", "claude.ai", False),
         (
             CLAUDE_CODE_ID,
             "http://localhost:3118/callback",
             "an app on your computer",
             "localhost",
+            "claude.ai",
+            True,
         ),
-        (None, "http://127.0.0.1:8787/cb", "an app on your computer", "127.0.0.1"),
-        (None, "https://chatgpt.com/connector/oauth/abc", "ChatGPT", "chatgpt.com"),
+        (None, "http://127.0.0.1:8787/cb", "an app on your computer", "127.0.0.1", None, True),
+        (None, "https://chatgpt.com/connector/oauth/abc", "ChatGPT", "chatgpt.com", None, False),
     ],
 )
 def test_real_clients_get_a_working_token(
-    auth_client, client, documents, client_id, redirect_uri, name, host
+    auth_client, client, documents, client_id, redirect_uri, name, host, client_host, is_local
 ):
     client_id = client_id or _register(client, [redirect_uri])
     check = _check(auth_client, client_id, redirect_uri)
     assert check.status_code == 200, check.text
-    assert check.json() == {"client_name": name, "redirect_host": host}
+    assert check.json() == {
+        "client_name": name,
+        "redirect_host": host,
+        "client_host": client_host,
+        "is_local": is_local,
+    }
 
     consent = _consent(auth_client, client_id, redirect_uri)
     assert consent.status_code == 200, consent.text
@@ -201,6 +261,18 @@ def test_real_clients_get_a_working_token(
         "https://[::::]/cb",
         "https://claude.ai/cb\n",
         "//evil.example/cb",
+        "http://app.example/cb",
+        "http://localhost.evil.example/cb",
+        # Browsers rewrite these, so the host we show would not be the one they visit.
+        "https://2130706433/cb",
+        "https://0x7f.1/cb",
+        "https:evil.example/cb",
+        "https:/evil.example/cb",
+        " https://claude.ai/cb",
+        "https://claude.ai/c\tb",
+        "https://claude%2eai/cb",
+        "https://claude.ai/cb#",
+        "https://@claude.ai/cb",
         "",
     ],
 )
@@ -218,6 +290,8 @@ def test_registered_client_cannot_call_itself_claude(auth_client, client, docume
     assert _check(auth_client, client_id, EVIL_REDIRECT).json() == {
         "client_name": "evil.example",
         "redirect_host": "evil.example",
+        "client_host": None,
+        "is_local": False,
     }
     _assert_refused(auth_client, client_id, CLAUDE_REDIRECT)
 

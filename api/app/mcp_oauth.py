@@ -4,13 +4,21 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from secrets import token_urlsafe
+from typing import Annotated
 from urllib.parse import urlencode, urlparse
 
 from fastapi import HTTPException
+from pydantic import (
+    AnyHttpUrl,
+    BaseModel,
+    StringConstraints,
+    TypeAdapter,
+    UrlConstraints,
+    ValidationError,
+)
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -116,12 +124,8 @@ def redirect_uri_allowed(client: McpOAuthClientModel, redirect_uri: str) -> bool
     return False
 
 
-# Plain http(s) URLs only. Userinfo, backslashes, control characters, fragments and
-# non-ASCII are refused: browsers and urlparse can disagree about the host they name.
-_REDIRECT_URI = re.compile(
-    r"""https?://([a-z0-9._-]+|\[[0-9a-f:.]+\])(:[0-9]{1,5})?([/?][!"$-\[\]-~]*)?""",
-    re.IGNORECASE,
-)
+# The same URL rules browsers use. Keep an empty path so the round-trip check works.
+_URL = TypeAdapter(Annotated[AnyHttpUrl, UrlConstraints(preserve_empty_path=True)])
 
 # Hosts that really belong to the assistants we name on the consent page.
 _TRUSTED_REDIRECT_HOSTS = {
@@ -133,16 +137,24 @@ _TRUSTED_REDIRECT_HOSTS = {
 }
 
 
-def redirect_host(redirect_uri: str) -> str | None:
-    """Host the browser would be sent to, or None if the URI is not safe to use."""
-    if not _REDIRECT_URI.fullmatch(redirect_uri):
-        return None
+def redirect_host(uri: str) -> str | None:
+    """Host a browser would go to, or None if the URL is not safe to use.
+
+    A URL the parser had to rewrite is refused: other code could read it differently.
+    """
     try:
-        parsed = urlparse(redirect_uri)
-        parsed.port  # raises ValueError when out of range
-    except ValueError:
+        url = _URL.validate_python(uri)
+    except ValidationError:
         return None
-    return parsed.hostname
+    if str(url) != uri or url.username is not None or url.password is not None or "#" in uri:
+        return None
+    host = (url.host or "").strip("[]")
+    # Plain http is only for apps on the user's own computer.
+    return host if url.scheme == "https" or _is_loopback(host) else None
+
+
+def is_local_redirect(redirect_uri: str) -> bool:
+    return _is_loopback(redirect_host(redirect_uri) or "")
 
 
 def redirect_label(redirect_uri: str) -> str:
@@ -152,9 +164,7 @@ def redirect_label(redirect_uri: str) -> str:
         return "unknown app"
     if _is_loopback(host):
         return "an app on your computer"
-    if redirect_uri.lower().startswith("https://"):
-        return _TRUSTED_REDIRECT_HOSTS.get(host, host)
-    return host
+    return _TRUSTED_REDIRECT_HOSTS.get(host, host)
 
 
 def protected_resource_metadata() -> dict:
@@ -239,13 +249,38 @@ def get_client(db: Session, client_id: str) -> McpOAuthClientModel | None:
     )
 
 
-def _same_https_host(client_id: str, redirect_uri: str) -> bool:
-    redirect = urlparse(redirect_uri)
+def _is_metadata_url(client_id: str) -> bool:
+    """Client Identifier URL rules: https and a real path. redirect_host covers the rest."""
     return (
-        redirect.scheme == "https"
-        and redirect.port in {None, 443}
-        and redirect.hostname == urlparse(client_id).hostname
+        len(client_id) <= 128
+        and redirect_host(client_id) is not None
+        and urlparse(client_id).path not in {"", "/"}
     )
+
+
+class ClientDocument(BaseModel):
+    """The parts of a Client ID Metadata Document we rely on."""
+
+    # Plain strings: both must be compared exactly, and URL types would rewrite them.
+    client_id: str
+    redirect_uris: list[str]
+    client_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    token_endpoint_auth_method: str = "none"
+    # Replaces the singular field above, which older documents still use.
+    token_endpoint_auth_methods_supported: list[str] | None = None
+    grant_types: list[str] = ["authorization_code"]
+    response_types: list[str] = ["code"]
+
+    def is_usable_by(self, client_id: str) -> bool:
+        methods = self.token_endpoint_auth_methods_supported
+        if methods is None:
+            methods = [self.token_endpoint_auth_method]
+        return (
+            self.client_id == client_id
+            and "none" in methods
+            and "authorization_code" in self.grant_types
+            and "code" in self.response_types
+        )
 
 
 def verify_client(db: Session, *, client_id: str, redirect_uri: str) -> McpOAuthClientModel:
@@ -263,35 +298,35 @@ def verify_client(db: Session, *, client_id: str, redirect_uri: str) -> McpOAuth
 
     # Client ID Metadata Document: only the document says which redirects are allowed.
     # Stored redirect_uris are ignored: older rows learned them from the request.
-    if len(client_id) > 128 or redirect_host(client_id) is None:
+    if not _is_metadata_url(client_id):
         raise HTTPException(status_code=400, detail="Invalid client_id")
-    client = client or McpOAuthClientModel(
+    try:
+        document = ClientDocument.model_validate(fetch_client_metadata(client_id))
+    except ClientMetadataUnavailable:
+        raise HTTPException(
+            status_code=400,
+            detail="We could not verify the app asking to connect. Please try again.",
+        ) from None
+    except ValidationError:
+        document = None
+    if (
+        document is None
+        or not document.is_usable_by(client_id)
+        or not redirect_uri_allowed(
+            McpOAuthClientModel(redirect_uris=document.redirect_uris), redirect_uri
+        )
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="This Connect link does not match the app it claims to be from.",
+        )
+    return client or McpOAuthClientModel(
         client_id=client_id,
         client_secret_hash=None,
         client_name=client_id,
         redirect_uris=[],
         token_endpoint_auth_method="none",
     )
-    try:
-        document = fetch_client_metadata(client_id)
-    except ClientMetadataUnavailable:
-        # Safe without the document: the code goes to the very host client_id names.
-        if _same_https_host(client_id, redirect_uri):
-            return client
-        raise HTTPException(
-            status_code=400,
-            detail="We could not verify the app asking to connect. Please try again.",
-        ) from None
-    uris = document.get("redirect_uris")
-    published = McpOAuthClientModel(redirect_uris=uris if isinstance(uris, list) else [])
-    if document.get("client_id") != client_id or not redirect_uri_allowed(
-        published, redirect_uri
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail="This Connect link does not match the app it claims to be from.",
-        )
-    return client
 
 
 def create_auth_code(

@@ -23,6 +23,7 @@ from .mcp_oauth import (
     list_user_grants,
     mcp_resource_url,
     normalize_scopes,
+    is_local_redirect,
     protected_resource_metadata,
     redirect_host,
     redirect_label,
@@ -187,6 +188,9 @@ class ConsentCheckRequest(BaseModel):
 class ConsentCheckResponse(BaseModel):
     client_name: str
     redirect_host: str
+    # Site that publishes the app's identity; None for self-registered apps.
+    client_host: str | None
+    is_local: bool
 
 
 def check_consent_client(
@@ -201,6 +205,12 @@ def check_consent_client(
     return ConsentCheckResponse(
         client_name=redirect_label(payload.redirect_uri),
         redirect_host=redirect_host(payload.redirect_uri) or "",
+        client_host=(
+            redirect_host(payload.client_id)
+            if payload.client_id.startswith("https://")
+            else None
+        ),
+        is_local=is_local_redirect(payload.redirect_uri),
     )
 
 

@@ -21,6 +21,9 @@ type ConsentResponse = {
 type VerifiedClient = {
   client_name: string;
   redirect_host: string;
+  /** Site that publishes the app's identity; null for self-registered apps. */
+  client_host: string | null;
+  is_local: boolean;
 };
 
 /** Leave for the app, but never through a `javascript:` or other non-web URL. */
@@ -187,6 +190,18 @@ function AuthorizeInner() {
             <strong className="break-all text-espresso">{client.redirect_host}</strong>. Only allow
             this if you just started this connection yourself.
           </p>
+          {client.client_host ? (
+            <p className="mt-2 text-sm text-stone-700">
+              App identity from{" "}
+              <strong className="break-all text-espresso">{client.client_host}</strong>.
+            </p>
+          ) : null}
+          {client.is_local ? (
+            <p className="mt-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+              This connects an app running on your computer, and we can&apos;t confirm which app it
+              is. Continue only if you just started this from an app you trust.
+            </p>
+          ) : null}
           {error ? (
             <p className="mt-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
               {error}

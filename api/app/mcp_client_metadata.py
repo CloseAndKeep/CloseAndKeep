@@ -72,6 +72,7 @@ def fetch_client_metadata(url: str) -> dict:
         target = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
         request = _get(_public_ip(parts.hostname), parts.hostname, target)
         # wait_for caps the whole request; httpx's own timeout restarts on every read.
+        # The DNS lookup above is not covered: the system resolver has its own limit.
         status, body = asyncio.run(asyncio.wait_for(request, FETCH_TIMEOUT_SECONDS))
     except (OSError, ValueError, httpx.HTTPError, httpx.InvalidURL) as exc:
         raise ClientMetadataUnavailable from exc
