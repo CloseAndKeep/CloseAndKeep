@@ -123,7 +123,9 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "request_recipient_address": {
                 "type": "boolean",
                 "description": "If true, the recipient is emailed for their shipping address "
-                "after the order is placed",
+                "once the seller finishes Stripe Checkout, which holds the card and charges it "
+                "when the address arrives. With monthly billing, the email goes out as soon as "
+                "the order is placed.",
             },
             "recipient_email": {
                 "type": "string",
@@ -336,9 +338,19 @@ def _draft_summary(payload: dict[str, Any], prospect: ProspectModel, monthly: bo
             f"{payload.get('shipping_state')} {payload.get('shipping_postal_code')}."
         )
     if monthly:
+        action = (
+            "email the recipient right away"
+            if payload.get("request_recipient_address")
+            else "queue the gift"
+        )
         lines.append(
-            "WARNING: Monthly billing is on — confirming will queue the gift without a "
+            f"WARNING: Monthly billing is on — confirming will {action} without a "
             "Stripe Checkout click. Prefer per-order payment while using AI."
+        )
+    elif payload.get("request_recipient_address"):
+        lines.append(
+            "After confirm you will get a Stripe Checkout link. Checkout holds your card and "
+            "then the address email goes out. Your card is charged when they give an address."
         )
     else:
         lines.append("After confirm you will get a Stripe Checkout link to pay.")
@@ -394,6 +406,27 @@ class _ToolRequest(Request):
         super().__init__(scope)
 
 
+def _placed_message(*, address_requested: bool, has_checkout: bool) -> str:
+    if has_checkout and address_requested:
+        return (
+            "The recipient has not been emailed yet. They are emailed for a shipping address "
+            "once the seller finishes Stripe Checkout. Checkout places a hold on the card, not "
+            "a charge. The card is charged when the recipient gives an address. If they "
+            "decline, the hold is released."
+        )
+    if has_checkout:
+        return (
+            "The gift is not paid for yet. Paying on the Stripe Checkout link charges the card "
+            "right away, and the gift is then queued."
+        )
+    if address_requested:
+        return (
+            "Monthly billing is on, so there is no Checkout link. The recipient has been "
+            "emailed for a shipping address, and the gift is queued when they give one."
+        )
+    return "Monthly billing is on; the gift was queued without a Checkout link."
+
+
 def confirm_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) -> dict[str, Any]:
     _require_scope(auth, "orders:write")
     draft_id = str(args.get("draft_id") or "").strip()
@@ -431,10 +464,9 @@ def confirm_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) 
     return {
         "order": {k: body[k] for k in ("id", "prospect_id", "gift_id", "recipient_name", "status", "payment_status", "note")},
         "checkout_url": body.get("checkout_url"),
-        "message": (
-            "Pay on the Stripe Checkout link. Do not invent a payment URL."
-            if body.get("checkout_url")
-            else "Monthly billing is on; the gift was queued without a Checkout link."
+        "message": _placed_message(
+            address_requested=payload.request_recipient_address,
+            has_checkout=bool(body.get("checkout_url")),
         ),
     }
 
@@ -543,13 +575,11 @@ def get_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) -> d
 
     from .stripe_payments import sync_order_payment_from_stripe
 
-    # The sync can flip a canceled order back to authorized, so leave those alone.
-    if order.payment_status != "canceled":
-        try:
-            order = sync_order_payment_from_stripe(order, db)
-        except (HTTPException, stripe.error.StripeError):
-            # Stripe down or not configured: still answer, from the saved status.
-            logger.exception("Stripe payment sync failed for order_id=%s", order.id)
+    try:
+        order = sync_order_payment_from_stripe(order, db)
+    except (HTTPException, stripe.error.StripeError):
+        # Stripe down or not configured: still answer, from the saved status.
+        logger.exception("Stripe payment sync failed for order_id=%s", order.id)
     return _order_dict(order)
 
 

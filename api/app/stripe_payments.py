@@ -421,6 +421,16 @@ def mark_order_authorized(
     """Record a successful card authorization (funds held, not captured yet)."""
     if order.payment_status == "paid":
         return order
+    # Stripe keeps the Checkout Session "complete" after a hold is released, so a page
+    # view or repeated webhook can land here for a canceled order. Don't bring it back.
+    if "canceled" in {order.status, order.payment_status}:
+        if payment_intent_id and payment_intent_id != order.stripe_payment_intent_id:
+            logger.warning(
+                "Checkout completed for canceled order_id=%s; hold not recorded pi=%s",
+                order.id,
+                payment_intent_id,
+            )
+        return order
 
     already_authorized = order.payment_status == "authorized"
     if payment_intent_id:
@@ -916,7 +926,10 @@ def sync_order_payment_from_stripe(order: GiftOrderModel, db: Session) -> GiftOr
                 pi_status = _field(intent, "status")
             except stripe.error.StripeError:
                 pi_status = None
-        if pi_status in {"requires_capture", "succeeded"} or _field(session, "status") == "complete":
+        # "complete" only means checkout was finished; it stays that way after the hold is
+        # released. Trust it only when there is no payment to check (nothing was owed).
+        no_payment = pi is None and _field(session, "status") == "complete"
+        if pi_status in {"requires_capture", "succeeded"} or no_payment:
             return mark_order_authorized(
                 order,
                 db,

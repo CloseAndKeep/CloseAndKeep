@@ -134,7 +134,7 @@ def test_address_request_hold_is_reported_authorized(
 
 
 def test_canceled_order_is_not_revived(
-    auth_client, prospect_id, stripe_stub, mcp_headers, session_retrieves
+    auth_client, prospect_id, stripe_stub, mcp_headers
 ):
     from app.db import SessionLocal
     from app.models import GiftOrderModel
@@ -160,7 +160,6 @@ def test_canceled_order_is_not_revived(
 
     assert result["structuredContent"]["payment_status"] == "canceled"
     assert result["structuredContent"]["status"] == "canceled"
-    assert session_retrieves == []
     assert _saved_status(order["id"]) == ("canceled", "canceled")
 
 
