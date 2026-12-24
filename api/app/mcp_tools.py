@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.requests import Request
+from pydantic import BaseModel, ValidationError
 
 from .config import GIFT_CATALOG, is_known_gift, settings
 from .gift_notes import GIFT_NOTE_MAX_LENGTH
@@ -142,6 +143,27 @@ def _normalize_email(email: str) -> str:
     return email.strip().lower()
 
 
+def _check_website_rules(
+    model: type[BaseModel], values: dict[str, Any], *, email_label: str
+) -> Any:
+    """Validate with the website's request model; raise a short 400 if it rejects."""
+    try:
+        return model(**values)
+    except ValidationError as exc:
+        problems = []
+        for error in exc.errors():
+            field = str(error["loc"][0]) if error["loc"] else ""
+            if field in {"email", "recipient_email"}:
+                value = str(error["input"])[:100]
+                problems.append(f'{email_label}: "{value}" is not a valid email address.')
+            elif error["type"] == "string_too_long":
+                limit = error["ctx"]["max_length"]
+                problems.append(f"{field}: must be at most {limit} characters.")
+            else:
+                problems.append(f"{field}: is not valid." if field else "Invalid details.")
+        raise HTTPException(status_code=400, detail=" ".join(problems)) from None
+
+
 def _order_dict(order: GiftOrderModel) -> dict[str, Any]:
     return {
         "id": order.id,
@@ -199,10 +221,12 @@ def _validate_draft_payload(user: UserModel, args: dict[str, Any], db: Session) 
         ),
     }
 
+    email_label = "recipient_email"
     if request_address:
         if not recipient_email:
             recipient_email = prospect.email
             payload["recipient_email"] = recipient_email
+            email_label = "recipient_email (the prospect's saved email)"
     else:
         street = payload["shipping_street"]
         city = payload["shipping_city"]
@@ -216,6 +240,13 @@ def _validate_draft_payload(user: UserModel, args: dict[str, Any], db: Session) 
                     "shipping_postal_code, or set request_recipient_address true."
                 ),
             )
+
+    # Same rules confirm_gift_order applies, so a bad draft is never issued.
+    from .main import GiftOrderCreateRequest
+
+    checked = _check_website_rules(GiftOrderCreateRequest, payload, email_label=email_label)
+    if checked.recipient_email:
+        payload["recipient_email"] = _normalize_email(checked.recipient_email)
 
     return payload
 
@@ -386,6 +417,15 @@ def create_prospect(auth: McpAuthContext, args: dict[str, Any], db: Session) -> 
     deal_status = str(args.get("deal_status") or "open")
     if deal_status not in {"open", "won", "lost"}:
         raise HTTPException(status_code=400, detail="deal_status must be open, won, or lost")
+
+    from .main import ProspectCreateRequest
+
+    checked = _check_website_rules(
+        ProspectCreateRequest,
+        {"name": name, "email": email, "deal_status": deal_status},
+        email_label="email",
+    )
+    email = _normalize_email(checked.email)
 
     existing = db.scalar(
         select(ProspectModel).where(
