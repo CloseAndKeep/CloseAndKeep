@@ -92,6 +92,7 @@ from .stripe_payments import (
     cancel_payment_authorization,
     capture_authorized_order,
     charge_owed_balance,
+    close_checkout_before_cancel,
     create_checkout_session_for_order,
     create_checkout_session_for_orders,
     create_setup_checkout_session,
@@ -2491,6 +2492,7 @@ def _decline_gift_order(
             note=order.note,
             already_submitted=True,
         )
+    close_checkout_before_cancel(order, db)
     if order.payment_status == "authorized":
         cancel_payment_authorization(order)
 
@@ -2858,6 +2860,8 @@ def admin_update_gift_order(
                 status_code=400,
                 detail="Paid or monthly owed orders cannot return to a pre-payment status.",
             )
+        if payload.status == "canceled":
+            close_checkout_before_cancel(order, db)
         if payload.status == "canceled" and order.payment_status == "authorized":
             cancel_payment_authorization(order)
             order.payment_status = "canceled"

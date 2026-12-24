@@ -88,6 +88,7 @@ class StripeStub:
 
     def __init__(self) -> None:
         self.session_create_calls: list[dict] = []
+        self.session_expire_calls: list[str] = []
         self.customer_create_calls: list[dict] = []
         self.customer_retrieve_calls: list[str] = []
         self.payment_intent_capture_calls: list[dict] = []
@@ -164,6 +165,19 @@ class StripeStub:
         result.setdefault("id", session_id)
         return result
 
+    def _session_expire(self, session_id, **_kwargs):
+        """Like Stripe, only an open session can be expired."""
+        import stripe
+
+        self.session_expire_calls.append(session_id)
+        if self.retrieved_session.get("status") != "open":
+            raise stripe.error.InvalidRequestError(
+                "Only Checkout Sessions with a status in [\"open\"] can be expired.",
+                param=None,
+            )
+        self.retrieved_session = {**self.retrieved_session, "status": "expired", "url": None}
+        return dict(self.retrieved_session)
+
     def _payment_intent_retrieve(self, payment_intent_id, **_kwargs):
         result = dict(self.retrieved_payment_intent)
         result.setdefault("id", payment_intent_id)
@@ -234,6 +248,7 @@ def stripe_stub(monkeypatch):
     stub = StripeStub()
     monkeypatch.setattr(stripe.checkout.Session, "create", staticmethod(stub._session_create))
     monkeypatch.setattr(stripe.checkout.Session, "retrieve", staticmethod(stub._session_retrieve))
+    monkeypatch.setattr(stripe.checkout.Session, "expire", staticmethod(stub._session_expire))
     monkeypatch.setattr(stripe.Customer, "create", staticmethod(stub._customer_create))
     monkeypatch.setattr(stripe.Customer, "retrieve", staticmethod(stub._customer_retrieve))
     monkeypatch.setattr(stripe.Customer, "modify", staticmethod(stub._customer_modify))

@@ -549,6 +549,81 @@ def cancel_payment_authorization(order: GiftOrderModel) -> None:
         ) from exc
 
 
+def close_checkout_before_cancel(order: GiftOrderModel, db: Session) -> None:
+    """Make sure an unpaid order can't still be paid for once it is canceled.
+
+    Call before canceling. If the seller finished checkout first, a card hold is
+    recorded on the order (``authorized``) for the caller to release. A charge is
+    recorded as paid and stops the cancel, because we never refund automatically.
+    Raises HTTPException if Stripe can't confirm the checkout is closed.
+    """
+    session_id = order.stripe_checkout_session_id
+    if order.payment_status != "pending" or order.status == "canceled" or not session_id:
+        return
+    try:
+        ensure_stripe_configured()
+        try:
+            stripe.checkout.Session.expire(session_id)
+        except stripe.error.InvalidRequestError as exc:
+            # Stripe only expires open sessions, so this one is finished, expired or gone.
+            if exc.code == "resource_missing":
+                return
+            session = stripe.checkout.Session.retrieve(session_id)
+        else:
+            _replace_shared_checkout(session_id, order, db)
+            return
+
+        status = _field(session, "status")
+        if status == "expired":
+            return
+        if status != "complete":
+            raise HTTPException(
+                status_code=502,
+                detail="Unable to close the Stripe checkout for this order. Try again shortly.",
+            )
+        if _field(session, "payment_status") == "paid":
+            db.refresh(order)
+            sync_order_payment_from_stripe(order, db)
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "This order was already paid for, so it was not canceled. "
+                    "No refund was made."
+                ),
+            )
+        pi_id = _payment_intent_id_from_session(session)
+        if pi_id:
+            order.stripe_payment_intent_id = pi_id
+            order.payment_status = "authorized"
+    except stripe.error.StripeError as exc:
+        logger.exception(
+            "Failed to close checkout for order_id=%s session=%s", order.id, session_id
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="Unable to close the Stripe checkout for this order.",
+        ) from exc
+
+
+def _replace_shared_checkout(session_id: str, canceled: GiftOrderModel, db: Session) -> None:
+    """Give the other unpaid orders on a just-expired batch checkout a new one."""
+    others = [
+        o
+        for o in _orders_sharing_checkout_session(session_id, db)
+        if o.id != canceled.id
+        and o.payment_status == "pending"
+        and o.status == "pending_payment"
+    ]
+    owner = db.get(UserModel, canceled.owner_user_id)
+    if not others or owner is None:
+        return
+    try:
+        create_checkout_session_for_orders(others, owner, db)
+    except (HTTPException, stripe.error.StripeError):
+        # Not fatal: Pay on each remaining order still starts a new checkout.
+        logger.exception("Failed to replace shared checkout session=%s", session_id)
+
+
 def expire_address_request_hold(order: GiftOrderModel, db: Session) -> bool:
     """Cancel an expired deferred-address hold and clear the public links.
 
