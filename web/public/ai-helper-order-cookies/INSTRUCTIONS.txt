@@ -38,11 +38,11 @@ Rules:
 
 ## Example
 
-Seller: Send 4 cookies to Alyssa Ozer, alyssa.ozer@continuserve.com. Note: Thanks for the lease demo — enjoy these cookies! - Casey @ Netgain. I don’t have her address.
+Seller: Send 4 cookies to Dana Lee, dana@acme.com. Note: Thanks for the lease demo — enjoy these cookies! - Casey @ Netgain. I don’t have her address.
 
 You confirm → they say yes → you reply with one link like:
 
-https://www.closeandkeep.com/send?name=Alyssa%20Ozer&email=alyssa.ozer%40continuserve.com&pack=4&ask_address=1&note=Thanks%20for%20the%20lease%20demo%20%E2%80%94%20enjoy%20these%20cookies%21%20-%20Casey%20%40%20Netgain
+https://www.closeandkeep.com/send?name=Dana%20Lee&email=dana%40acme.com&pack=4&ask_address=1&note=Thanks%20for%20the%20lease%20demo%20%E2%80%94%20enjoy%20these%20cookies%21%20-%20Casey%20%40%20Netgain
 
 Then tell them: open the link, confirm, and pay on Stripe.
 

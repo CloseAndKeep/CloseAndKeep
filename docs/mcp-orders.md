@@ -235,9 +235,20 @@ Rules for `TOOL_DEFINITIONS` (checked by `api/tests/test_mcp_tool_metadata.py`):
 Before submitting:
 
 - [ ] MCP address on our own domain, because the server domain should match the service
-- [ ] Every tool tried in Claude as a custom connector
-- [ ] Icon, and a paid Claude account owned by CloseAndKeep
-- [x] Setup guide (`/developers/ai`), privacy policy and support page
+- [ ] Every tool tried in Claude as a custom connector (done on the Render address; repeat on our own domain)
+- [ ] A paid Claude account owned by CloseAndKeep. The listing belongs to the account that submits it
+- [x] Setup guide with examples and troubleshooting (`/developers/ai`), privacy policy and support page
+- [x] Icon: a cream-background version of `web/public/brand/mark-512.png`, uploaded in the listing form and not kept in this repo
+
+A test account with sample data is only needed if Anthropic asks for one during Verified review.
+
+Text for the listing form:
+
+- **Name:** CloseAndKeep
+- **One-liner:** Send cookie gifts to your prospects and check on orders, right from your chat.
+- **Description:** CloseAndKeep helps sales teams follow up with a box of cookies and a personal note. Ask Claude to find or add a prospect, draft a gift, and place the order once you approve it. You can enter the shipping address or have CloseAndKeep email the recipient for it. You pay for each order on Stripe's checkout page, so card numbers never go in the chat. If your account uses monthly billing, approved gifts go on your monthly bill instead. You can also see pack prices, list recent orders, and check whether an order is paid. Orders can't be changed or canceled from Claude; email support for that.
+- **Before connecting:** a free CloseAndKeep account with a verified email. Guest accounts can't connect.
+- **Reads or writes:** both.
 
 ## Out of scope
 
