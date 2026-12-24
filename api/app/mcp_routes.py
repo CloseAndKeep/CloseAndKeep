@@ -6,7 +6,9 @@ from typing import Any
 from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -88,6 +90,79 @@ def oauth_authorization_server() -> dict:
 
 # --- OAuth AS (API host) -----------------------------------------------------
 
+# RFC 6749 §5.2 codes, plus invalid_target from RFC 8707 §2.
+_OAUTH_ERRORS = {
+    "invalid_client": "Unknown client or wrong client credentials",
+    "invalid_grant": (
+        "The authorization code or refresh token is invalid, expired, revoked, already used, "
+        "or does not match this request"
+    ),
+    "invalid_target": "resource does not match this MCP server",
+    "unsupported_grant_type": "grant_type must be authorization_code or refresh_token",
+}
+
+
+def _oauth_error(status_code: int, error: str, description: str) -> JSONResponse:
+    # The RFCs allow only printable ASCII without quotes or backslashes here.
+    description = "".join(c if " " <= c <= "~" and c not in '"\\' else "?" for c in description)
+    return JSONResponse(
+        status_code=status_code,
+        content={"error": error, "error_description": description},
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+    )
+
+
+class OAuthRoute(APIRoute):
+    """Return errors as OAuth clients expect them, not as FastAPI's {"detail": ...}."""
+
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def oauth_handler(request: Request) -> Response:
+            try:
+                return await handler(request)
+            except RequestValidationError as exc:
+                # Only /oauth/register declares a body model.
+                first = exc.errors()[0]
+                field = ".".join(str(part) for part in first["loc"])
+                status_code, detail = 400, f"{field}: {first['msg']}"
+            except HTTPException as exc:
+                status_code, detail = exc.status_code, str(exc.detail)
+            if detail in _OAUTH_ERRORS:
+                return _oauth_error(status_code, detail, _OAUTH_ERRORS[detail])
+            if not self.path.endswith("/register"):
+                return _oauth_error(status_code, "invalid_request", detail)
+            # RFC 7591 §3.2.2
+            bad_redirect = "redirect_uri" in detail
+            error = "invalid_redirect_uri" if bad_redirect else "invalid_client_metadata"
+            return _oauth_error(status_code, error, detail)
+
+        return oauth_handler
+
+
+oauth_router = APIRouter(route_class=OAuthRoute)
+
+
+async def _oauth_params(request: Request) -> dict:
+    try:
+        if "application/json" in request.headers.get("content-type", ""):
+            data = await request.json()
+        else:
+            body = (await request.body()).decode("utf-8")
+            parsed = parse_qs(body, keep_blank_values=True)
+            data = {k: v[0] if v else "" for k, v in parsed.items()}
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Malformed request body")
+    return data
+
+
+def _require(data: dict, *names: str) -> None:
+    for name in names:
+        if not data.get(name):
+            raise HTTPException(status_code=400, detail=f"{name} required")
+
 
 class RegisterRequest(BaseModel):
     client_name: str | None = None
@@ -97,7 +172,7 @@ class RegisterRequest(BaseModel):
     response_types: list[str] | None = None
 
 
-@router.post("/oauth/register")
+@oauth_router.post("/oauth/register")
 def oauth_register(payload: RegisterRequest, db: Session = Depends(get_db)) -> dict:
     return register_client(
         db=db,
@@ -107,25 +182,19 @@ def oauth_register(payload: RegisterRequest, db: Session = Depends(get_db)) -> d
     )
 
 
-@router.post("/oauth/token")
+@oauth_router.post("/oauth/token")
 async def oauth_token(request: Request, db: Session = Depends(get_db)) -> dict:
-    content_type = request.headers.get("content-type", "")
-    if "application/json" in content_type:
-        data = await request.json()
-    else:
-        body = (await request.body()).decode("utf-8")
-        parsed = parse_qs(body, keep_blank_values=True)
-        data = {k: v[0] if v else "" for k, v in parsed.items()}
+    data = await _oauth_params(request)
 
     grant_type = str(data.get("grant_type") or "")
     client_id = str(data.get("client_id") or "")
-    if not client_id:
-        raise HTTPException(status_code=400, detail="client_id required")
+    _require(data, "grant_type", "client_id")
 
     client_secret = data.get("client_secret")
     resource = data.get("resource")
 
     if grant_type == "authorization_code":
+        _require(data, "code", "redirect_uri", "code_verifier")
         return exchange_authorization_code(
             db=db,
             code=str(data.get("code") or ""),
@@ -136,6 +205,7 @@ async def oauth_token(request: Request, db: Session = Depends(get_db)) -> dict:
             client_secret=str(client_secret) if client_secret else None,
         )
     if grant_type == "refresh_token":
+        _require(data, "refresh_token")
         return refresh_access_token(
             db=db,
             refresh_token=str(data.get("refresh_token") or ""),
@@ -146,24 +216,20 @@ async def oauth_token(request: Request, db: Session = Depends(get_db)) -> dict:
     raise HTTPException(status_code=400, detail="unsupported_grant_type")
 
 
-@router.post("/oauth/revoke")
+@oauth_router.post("/oauth/revoke")
 async def oauth_revoke(request: Request, db: Session = Depends(get_db)) -> Response:
-    content_type = request.headers.get("content-type", "")
-    if "application/json" in content_type:
-        data = await request.json()
-    else:
-        body = (await request.body()).decode("utf-8")
-        parsed = parse_qs(body, keep_blank_values=True)
-        data = {k: v[0] if v else "" for k, v in parsed.items()}
-    token = str(data.get("token") or "")
+    data = await _oauth_params(request)
+    _require(data, "token")
     client_id = data.get("client_id")
-    if token:
-        revoke_token(
-            db=db,
-            token=token,
-            client_id=str(client_id) if client_id else None,
-        )
+    revoke_token(
+        db=db,
+        token=str(data["token"]),
+        client_id=str(client_id) if client_id else None,
+    )
     return Response(status_code=200)
+
+
+router.include_router(oauth_router)
 
 
 class ConsentRequest(BaseModel):

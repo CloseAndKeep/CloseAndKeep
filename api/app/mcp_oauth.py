@@ -292,7 +292,7 @@ def build_redirect_url(
 
 
 def _verify_pkce(code_verifier: str, code_challenge: str) -> bool:
-    digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
+    digest = hashlib.sha256(code_verifier.encode("utf-8")).digest()
     computed = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
     return computed == code_challenge
 
@@ -340,9 +340,9 @@ def exchange_authorization_code(
     resource: str | None,
     client_secret: str | None = None,
 ) -> dict:
-    client = get_client(db, client_id) or ensure_client(
-        db, client_id=client_id, redirect_uri=redirect_uri
-    )
+    client = get_client(db, client_id)
+    if client is None:
+        raise HTTPException(status_code=401, detail="invalid_client")
     if client.token_endpoint_auth_method == "client_secret_post":
         if not client_secret or not client.client_secret_hash:
             raise HTTPException(status_code=401, detail="invalid_client")
@@ -369,9 +369,9 @@ def exchange_authorization_code(
 
     expected_resource = mcp_resource_url()
     if resource and resource.rstrip("/") != expected_resource.rstrip("/"):
-        raise HTTPException(status_code=400, detail="invalid_resource")
+        raise HTTPException(status_code=400, detail="invalid_target")
     if record.resource.rstrip("/") != expected_resource.rstrip("/"):
-        raise HTTPException(status_code=400, detail="invalid_resource")
+        raise HTTPException(status_code=400, detail="invalid_target")
 
     user = db.get(UserModel, record.user_id)
     if user is None or not user_eligible_for_mcp(user):
@@ -419,7 +419,7 @@ def refresh_access_token(
 
     expected = mcp_resource_url()
     if resource and resource.rstrip("/") != expected.rstrip("/"):
-        raise HTTPException(status_code=400, detail="invalid_resource")
+        raise HTTPException(status_code=400, detail="invalid_target")
 
     # Rotate: revoke old pair, issue new.
     record.revoked_at = datetime.now(UTC)
