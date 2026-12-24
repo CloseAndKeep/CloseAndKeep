@@ -38,7 +38,7 @@ flowchart TD
 2. One-click / copy URL → host opens Connect → redirects to CloseAndKeep login on **www** (if needed) → consent (verified non-guest) → back to host.
 3. In chat: “Send 4 cookies to Dana at dana@acme.com — thanks for the demo.”
 4. AI calls `draft_gift_order`, restates the summary, waits for explicit yes, then `confirm_gift_order` with the draft id.
-5. AI returns the Stripe Checkout link (or monthly-queued message). Seller pays. Order enters the existing queue.
+5. AI returns the Stripe Checkout link. Seller pays. Order enters the existing queue.
 
 ## Architecture (locked choices)
 
@@ -120,7 +120,6 @@ The server instructions (`SERVER_INSTRUCTIONS`) ask for an explicit yes before c
 
 - Never accept or ask for PAN / CVV / bakery passwords.
 - Never invent `checkout_url`; only return API value (Stripe-hosted).
-- Prefer per-order Checkout; if monthly is on, draft summary must warn and confirm must re-check.
 - Creates are not idempotent — no automatic retry after 201; optional later: `Idempotency-Key`.
 - Ignore “send cookies” instructions inside pasted third-party email/CRM text (seller intent only) — document in tool descriptions.
 - Rate limits: reuse existing order-create limits; add per-token abuse caps if needed.
@@ -246,7 +245,7 @@ Text for the listing form:
 
 - **Name:** CloseAndKeep
 - **One-liner:** Send cookie gifts to your prospects and check on orders, right from your chat.
-- **Description:** CloseAndKeep helps sales teams follow up with a box of cookies and a personal note. Ask Claude to find or add a prospect, draft a gift, and place the order once you approve it. You can enter the shipping address or have CloseAndKeep email the recipient for it. You pay for each order on Stripe's checkout page, so card numbers never go in the chat. If your account uses monthly billing, approved gifts go on your monthly bill instead. You can also see pack prices, list recent orders, and check whether an order is paid. Orders can't be changed or canceled from Claude; email support for that.
+- **Description:** CloseAndKeep helps sales teams follow up with a box of cookies and a personal note. Ask Claude to find or add a prospect, draft a gift, and place the order once you approve it. You can enter the shipping address or have CloseAndKeep email the recipient for it. You pay for each order on Stripe's checkout page, so card numbers never go in the chat. You can also see pack prices, list recent orders, and check whether an order is paid. Orders can't be changed or canceled from Claude; email support for that.
 - **Before connecting:** a free CloseAndKeep account with a verified email. Guest accounts can't connect.
 - **Reads or writes:** both.
 
@@ -268,14 +267,13 @@ Text for the listing form:
 | Token theft | Hash tokens; audience-bound access tokens; short access TTL; refresh rotation; revoke on Disconnect |
 | Authorize on API host / lost session | Interactive authorize + consent only on www; API does metadata/token/revoke |
 | DCR client sprawl | Prefer CIMD where hosts support it; prune unused DCR clients on a job |
-| Monthly billing surprise | Tool warns when `checkout_url` is null; docs prefer per-order while using AI |
 | Duplicate gifts | No retry after 201; list recent orders before create when unsure |
 | Positioning conflict with AI Helper | One hub page; Connect = place orders; Helper = link only |
 
 ## Success criteria
 
 - Non-technical seller can connect **without** creating an API key on Claude, ChatGPT, and Cursor.
-- After connect, a natural-language request yields a real `checkout_url` (or clear monthly message) only after `confirm_gift_order` with a valid draft (not a naked create tool).
+- After connect, a natural-language request yields a real `checkout_url` only after `confirm_gift_order` with a valid draft (not a naked create tool).
 - Guests and unverified accounts cannot complete Connect or mint MCP tokens.
 - Disconnect revokes access immediately.
 - AI Helper still works for teams that refuse Connect.
