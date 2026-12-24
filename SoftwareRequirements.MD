@@ -132,14 +132,13 @@ Acceptance criteria:
 - Failed or canceled checkout leaves the order in `pending_payment` and does not start fulfillment
 - The user can retry checkout for an unpaid order
 
-### Requirement: Deferred recipient address (authorize / capture)
-The system shall support collecting shipping address from the recipient after payment authorization.
+### Requirement: Deferred recipient address
+The system shall support collecting shipping address from the recipient.
 
 Acceptance criteria:
 - Seller may request recipient address at order create (email + public token link)
-- Card is authorized (not captured) until a valid address is submitted
-- Address-request tokens expire after a configured TTL (default 7 days, aligned with Stripe hold)
-- Tokens are cleared after successful submit, order cancel, or authorization expiry (`payment_intent.canceled`)
+- Address-request tokens expire after a configured TTL (default 7 days); an expired token cancels an order still waiting on its address
+- Tokens are cleared after successful submit or order cancel
 - Expired or already-used tokens are rejected
 
 ### Requirement: Stripe Webhooks
@@ -147,18 +146,17 @@ The system shall listen for Stripe payment events.
 
 Acceptance criteria:
 - Webhook signatures are verified
-- `checkout.session.completed` marks the matching gift order paid/queued (or authorized/`no_address` when deferring address), subject to amount verification
-- `payment_intent.canceled` cancels the matching authorized order and clears address tokens
+- `checkout.session.completed` marks the matching gift order paid/queued, subject to amount verification
 - A fetch-time fallback re-checks the Checkout session if the webhook is missed (also subject to amount verification)
 - Amount mismatches do not advance payment state; failures are logged
 - Failures are logged
 
-### Requirement: Admin cancel of authorized orders
-When an admin cancels an order with an open card authorization, the system shall cancel the Stripe PaymentIntent before updating local payment state.
+### Requirement: Cancel of unpaid orders
+When an unpaid order is canceled, the system shall expire its open Stripe Checkout Session before updating local payment state.
 
 Acceptance criteria:
-- If Stripe cancel fails for an open hold, the API returns an error and leaves local status unchanged (fail closed)
-- If Stripe already shows a terminal status (`canceled` / `succeeded`), local cancel may proceed
+- If Stripe cannot expire an open Checkout Session, the API returns an error and leaves local status unchanged (fail closed)
+- If the Checkout Session was already paid, the API refuses the cancel
 
 > **Out of scope for MVP:** subscription plans, recurring billing, weekly order caps, and the Stripe customer billing portal. The unused `users.subscription_status` / `users.subscription_plan` columns were dropped (migration `0007`); `users.stripe_customer_id` is retained and populated at first checkout.
 
@@ -266,7 +264,7 @@ Acceptance criteria:
 - User enters or confirms **recipient name** (delivery name)
 - User enters or confirms **full shipping address**, **or** elects recipient address request (email + public link)
 - User enters **note to leave on the gift** (required text for the card or enclosure; empty or whitespace-only is invalid)
-- Order is saved; payment via Checkout; fulfillment status becomes `queued` after paid capture (or after address submit when deferred)
+- Order is saved; payment via Checkout; fulfillment status becomes `queued` after payment
 - User sees confirmation
 
 ### Requirement: CSV gift-order import
@@ -461,8 +459,7 @@ Requirements:
 ## Stripe
 Used for:
 - One-time Checkout (`mode: payment`) per gift order
-- Authorize / capture when recipient address is deferred
-- Payment webhooks (`checkout.session.completed`, `payment_intent.canceled`, …)
+- Payment webhooks (`checkout.session.completed`)
 - Per-order payment status with catalog amount verification
 
 ## Email Provider

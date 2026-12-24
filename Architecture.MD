@@ -16,19 +16,19 @@ This section reflects what is shipped today. Speculative options below remain us
 | Catalog | API `GIFT_CATALOG` + `GET /gifts`; web labels in `web/lib/gift-catalog.ts` |
 | Email | Resend (internal new-order notification) |
 | Rate limits | In-process sliding window; optional `REDIS_URL` for shared counters |
-| Hardening | CSV size/row caps; Checkout amount vs catalog price check; fail-closed admin cancel of auth holds; address-request TTL; password letter+digit + min length; production `Secure` cookie default |
+| Hardening | CSV size/row caps; Checkout amount vs catalog price check; fail-closed cancel of open Checkout; address-request TTL; password letter+digit + min length; production `Secure` cookie default |
 
 Primary money flow:
 
 ```text
 User creates gift order
-  → Stripe Checkout (payment or authorize/hold if address deferred)
+  → Stripe Checkout (address known; ask-the-recipient orders wait for the address first)
   → webhook / sync verifies amount_total vs catalog prices
-  → paid → queued  OR  authorized → recipient submits address → capture → queued
+  → paid → queued
   → admin fulfills (manual) → shipped / delivered
 ```
 
-Deferred address: public token at `/ship/[token]` → `GET|POST /public/address-requests/{token}` (expires ~7 days with the card hold).
+Deferred address: public token at `/ship/[token]` → `GET|POST /public/address-requests/{token}` (expires ~7 days; an expired link cancels the order).
 
 ---
 
@@ -159,12 +159,11 @@ Provider:
 
 Stripe components used in MVP:
 - Stripe Checkout Sessions
-- PaymentIntents (authorize / capture when recipient address is deferred)
-- Stripe Webhooks (`checkout.session.completed`, `payment_intent.canceled`, …)
+- Stripe Webhooks (`checkout.session.completed`)
 
 Not used in MVP: Stripe Billing subscriptions, Customer Portal, invoice subscription lifecycle.
 
-Access to create gift orders does **not** depend on a subscription status. Each order is paid (or authorized) individually. Fulfillment must never trust Checkout amounts without rejecting charges that **exceed** catalog Stripe prices (see `DECISIONS.md`).
+Access to create gift orders does **not** depend on a subscription status. Each order is paid individually. Fulfillment must never trust Checkout amounts without rejecting charges that **exceed** catalog Stripe prices (see `DECISIONS.md`).
 
 ---
 
@@ -278,13 +277,11 @@ Responsibilities:
 - Receive Stripe webhook events
 - Store Stripe customer ID on user (first checkout)
 - Store checkout session / payment intent IDs on orders
-- Verify `amount_total` against catalog prices before marking paid / capturing
-- Release authorizations on cancel (fail closed if Stripe cancel fails)
-- Handle authorization expiry via `payment_intent.canceled`
+- Verify `amount_total` against catalog prices before marking paid
+- Expire an open Checkout Session before cancel (fail closed if Stripe can't)
 
 Important Stripe webhook events (MVP):
 - `checkout.session.completed`
-- `payment_intent.canceled` (and related terminal cancel paths)
 
 Out of scope for MVP: subscription create/update/delete and invoice subscription events.
 
@@ -359,7 +356,7 @@ Order statuses (as used):
 - `pending_payment`, `no_address`, `queued`, `ordered`, `shipped`, `delivered`, `canceled` (plus failure paths as implemented)
 
 Payment statuses (as used):
-- `pending`, `authorized`, `paid`, `canceled`
+- `pending`, `paid`, `canceled`
 
 ---
 
@@ -420,7 +417,6 @@ Responsibilities:
 - Manage orders
 - Update fulfillment status
 - View payment status per order
-- View failed / stuck authorized orders
 - Handle support/admin notes
 
 ---

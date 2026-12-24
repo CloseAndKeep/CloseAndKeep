@@ -116,7 +116,7 @@ services:
       - key: ADDRESS_REQUEST_FOLLOWUP_HOURS
         value: "72"
 
-  # Hourly: retry ops new-order Resend if the first send died after pay/authorize.
+  # Hourly: retry ops new-order Resend if the first send died after payment.
   - type: cron
     name: closeandkeep-notify-dead-letters
     runtime: python
