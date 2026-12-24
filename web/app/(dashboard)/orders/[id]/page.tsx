@@ -249,7 +249,7 @@ export default function OrderDetailPage() {
           </p>
           <p className="mt-4 text-sm text-stone-600">Cookies: {labelForGiftId(order.gift_id)}</p>
           {priceLabel ? (
-            <p className="mt-1 text-xs text-stone-500">Order total: {priceLabel} (via Stripe)</p>
+            <p className="mt-1 text-xs text-stone-500">Order total: {priceLabel}</p>
           ) : null}
           <p className="mt-1 text-sm text-stone-600">Recipient: {order.recipient_name}</p>
           {order.tracking_number ? (
