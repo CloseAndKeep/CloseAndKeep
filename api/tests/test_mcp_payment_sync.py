@@ -133,6 +133,37 @@ def test_address_request_hold_is_reported_authorized(
     assert _saved_status(order_id) == ("authorized", "no_address")
 
 
+def test_canceled_order_is_not_revived(
+    auth_client, prospect_id, stripe_stub, mcp_headers, session_retrieves
+):
+    from app.db import SessionLocal
+    from app.models import GiftOrderModel
+
+    order = create_order(auth_client, prospect_id)
+    with SessionLocal() as db:
+        record = db.get(GiftOrderModel, order["id"])
+        record.payment_status = "canceled"
+        record.status = "canceled"
+        db.commit()
+    # An expired address hold: checkout completed, then the hold was released.
+    stripe_stub.retrieved_session = {
+        "id": "cs_test_created",
+        "status": "complete",
+        "payment_status": "unpaid",
+        "payment_intent": {"id": "pi_test_123", "status": "canceled"},
+        "amount_total": 100,
+        "currency": "usd",
+        "metadata": {"defer_capture": "true"},
+    }
+
+    result = _get_order(auth_client, mcp_headers, order["id"])
+
+    assert result["structuredContent"]["payment_status"] == "canceled"
+    assert result["structuredContent"]["status"] == "canceled"
+    assert session_retrieves == []
+    assert _saved_status(order["id"]) == ("canceled", "canceled")
+
+
 def test_already_paid_order_makes_no_stripe_call(
     auth_client, prospect_id, mcp_headers, session_retrieves
 ):

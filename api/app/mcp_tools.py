@@ -433,11 +433,13 @@ def get_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) -> d
 
     from .stripe_payments import sync_order_payment_from_stripe
 
-    try:
-        order = sync_order_payment_from_stripe(order, db)
-    except (HTTPException, stripe.error.StripeError):
-        # Stripe down or not configured: still answer, from the saved status.
-        logger.exception("Stripe payment sync failed for order_id=%s", order.id)
+    # The sync can flip a canceled order back to authorized, so leave those alone.
+    if order.payment_status != "canceled":
+        try:
+            order = sync_order_payment_from_stripe(order, db)
+        except (HTTPException, stripe.error.StripeError):
+            # Stripe down or not configured: still answer, from the saved status.
+            logger.exception("Stripe payment sync failed for order_id=%s", order.id)
     return _order_dict(order)
 
 
