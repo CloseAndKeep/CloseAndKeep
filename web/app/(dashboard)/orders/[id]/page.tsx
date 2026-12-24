@@ -130,12 +130,8 @@ export default function OrderDetailPage() {
 
   const priceLabel = formatGiftPrice(priceById.get(order.gift_id));
   const awaitingAddress = order.status === "no_address";
-  const paymentAuthorized = order.payment_status === "authorized";
-  const needsAuthorization =
-    awaitingAddress && order.payment_status === "pending";
-  const needsPayment =
+  const needsCheckout =
     order.payment_status === "pending" && !awaitingAddress;
-  const needsCheckout = needsAuthorization || needsPayment;
 
   return (
     <>
@@ -149,17 +145,7 @@ export default function OrderDetailPage() {
           Payment received. Your order is queued for fulfillment.
         </p>
       ) : null}
-      {paymentNotice === "success" && paymentAuthorized ? (
-        <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          Payment authorized. We emailed the recipient for their shipping address you are charged when they submit it.
-        </p>
-      ) : null}
-      {paymentNotice === "success" && needsAuthorization ? (
-        <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          Authorization is processing. Refresh in a moment if status does not update.
-        </p>
-      ) : null}
-      {paymentNotice === "success" && needsPayment ? (
+      {paymentNotice === "success" && needsCheckout ? (
         <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           Payment is processing. Refresh in a moment if status does not update.
         </p>
@@ -177,7 +163,6 @@ export default function OrderDetailPage() {
           <h2 className="font-medium text-espresso">Payment required</h2>
           <p className="mt-2 text-sm text-stone-600">
             {ORDER_NOT_PLACED_MESSAGE}
-            {needsAuthorization ? " After checkout, we will email the recipient for their address." : null}
           </p>
           <Button
             type="button"
@@ -191,14 +176,13 @@ export default function OrderDetailPage() {
         </div>
       ) : null}
 
-      {awaitingAddress && paymentAuthorized ? (
+      {awaitingAddress ? (
         <div className="mb-6 rounded-2xl border border-orange-200/90 bg-orange-50/60 p-6">
           <h2 className="font-medium text-espresso">Waiting for shipping address</h2>
           <p className="mt-2 text-sm text-stone-600">
             {order.recipient_email
               ? "We emailed the recipient to enter their address."
-              : "Share the code below with the recipient so they can enter their address."}{" "}
-            You will be notified once we receive the address, and then your card will be charged.
+              : "Share the code below with the recipient so they can enter their address."}
           </p>
           {order.recipient_email ? (
             <p className="mt-2 text-sm text-stone-600">
@@ -239,9 +223,7 @@ export default function OrderDetailPage() {
               className={`rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${
                 order.payment_status === "paid"
                   ? "bg-emerald-100 text-emerald-800"
-                  : order.payment_status === "authorized"
-                    ? "bg-sky-100 text-sky-800"
-                    : "bg-amber-100 text-amber-900"
+                  : "bg-amber-100 text-amber-900"
               }`}
             >
               Payment: {order.payment_status}

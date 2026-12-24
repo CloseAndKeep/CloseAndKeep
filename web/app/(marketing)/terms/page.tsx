@@ -85,16 +85,8 @@ export default function TermsPage() {
           <h2 className="font-display text-xl text-espresso">3. Orders, Pricing, and Payment</h2>
           <p className="mt-2">
             <span className="font-medium text-espresso">3.1 Pricing.</span> CloseAndKeep charges a
-            per-order fee. There is no subscription fee; you only pay for gifts you send. Unless the
-            following applies, we charge you when you place the order:
+            per-order fee. There is no subscription fee; you only pay for gifts you send.
           </p>
-          <ul className="mt-2 list-disc space-y-1 pl-5">
-            <li>
-              If you ask us to collect the recipient&rsquo;s address, we place a
-              hold on your card and charge it once we have the address. If the recipient declines, or
-              does not respond within about 7 days, we cancel the order and release the hold.
-            </li>
-          </ul>
           <p className="mt-2">
             <span className="font-medium text-espresso">3.2 Payment processing.</span> All payments
             are processed by Stripe. By placing an order, you agree to Stripe&rsquo;s terms of service

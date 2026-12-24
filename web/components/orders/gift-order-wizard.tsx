@@ -362,12 +362,12 @@ export function GiftOrderWizard() {
                   );
                 })}
               </div>
-              <p className="mt-2 text-xs text-stone-500">
-                {requestAddress
-                  ? "You authorize payment at checkout. We charge only after the recipient submits their address."
-                  : "You pay once at Stripe checkout when you submit."}{" "}
-                Have a code? Enter it on the Stripe checkout page.
-              </p>
+              {requestAddress ? null : (
+                <p className="mt-2 text-xs text-stone-500">
+                  You pay once at Stripe checkout when you submit. Have a code? Enter it on the
+                  Stripe checkout page.
+                </p>
+              )}
               {selectedPack ? (
                 <p className="mt-2 text-sm font-medium text-espresso">
                   Order total: {selectedPriceLabel ?? "shown at checkout"}
@@ -471,8 +471,7 @@ export function GiftOrderWizard() {
                     <span>
                       <span className="font-medium text-espresso">Ask recipient for address</span>
                       <span className="mt-0.5 block text-xs text-stone-500">
-                        Authorize payment now. Email them a link, or share a redeem code we charge
-                        only after they submit an address.
+                        Email them a link, or share a redeem code.
                       </span>
                     </span>
                   </label>
@@ -577,12 +576,12 @@ export function GiftOrderWizard() {
               <p className="text-xs font-semibold uppercase text-stone-500">Note</p>
               <p className="text-stone-700 whitespace-pre-line">{note}</p>
             </div>
-            <p className="text-stone-500">
-              {requestAddress
-                ? "Submitting opens Stripe to authorize payment. After that, we email the recipient for their address you are charged only when they submit it."
-                : "Submitting saves your order and opens Stripe to pay once. Fulfillment starts after payment."}{" "}
-              Have a code? Enter it on the Stripe checkout page.
-            </p>
+            {requestAddress ? null : (
+              <p className="text-stone-500">
+                Submitting saves your order and opens Stripe to pay once. Fulfillment starts after
+                payment. Have a code? Enter it on the Stripe checkout page.
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -608,7 +607,7 @@ export function GiftOrderWizard() {
               {submitting
                 ? "Redirecting to payment..."
                 : requestAddress
-                  ? "Authorize & request address"
+                  ? "Request address"
                   : "Pay & submit order"}
             </Button>
           )}
