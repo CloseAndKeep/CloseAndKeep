@@ -139,7 +139,8 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "required": ["order_id"],
             "additionalProperties": False,
         },
-        "annotations": _read_annotations(),
+        # Not read-only: it can save a payment found in Stripe and send the usual emails.
+        "annotations": _write_annotations(destructive=False),
     },
     {
         "name": "list_gift_orders",
