@@ -167,9 +167,12 @@ app.add_middleware(
 
 from .mcp_oauth import revoke_grant as mcp_revoke_grant  # noqa: E402
 from .mcp_routes import (  # noqa: E402
+    ConsentCheckRequest,
+    ConsentCheckResponse,
     ConsentRequest,
     ConsentResponse,
     McpConnectionRow,
+    check_consent_client,
     connections_list,
     mint_consent_redirect,
     router as mcp_router,
@@ -3351,6 +3354,16 @@ def hubspot_check_setup(
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"HubSpot setup check failed: {exc}") from exc
     return IntegrationCheckSetupResponse(**report)
+
+
+@app.post("/oauth/mcp/consent/check", response_model=ConsentCheckResponse)
+def oauth_mcp_consent_check(
+    payload: ConsentCheckRequest,
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ConsentCheckResponse:
+    """Verify who is asking before the consent page offers Allow or Deny."""
+    return check_consent_client(payload, current_user, db)
 
 
 @app.post("/oauth/mcp/consent", response_model=ConsentResponse)

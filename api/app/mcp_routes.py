@@ -23,12 +23,16 @@ from .mcp_oauth import (
     list_user_grants,
     mcp_resource_url,
     normalize_scopes,
+    is_local_redirect,
     protected_resource_metadata,
+    redirect_host,
+    redirect_label,
     refresh_access_token,
     register_client,
     revoke_grant,
     revoke_token,
     user_eligible_for_mcp,
+    verify_client,
 )
 from .mcp_tools import TOOL_DEFINITIONS, call_tool, tool_result_content
 from .models import UserModel
@@ -174,7 +178,40 @@ class ConsentRequest(BaseModel):
     code_challenge: str
     code_challenge_method: str = "S256"
     resource: str | None = None
-    client_name: str | None = None
+
+
+class ConsentCheckRequest(BaseModel):
+    client_id: str
+    redirect_uri: str
+
+
+class ConsentCheckResponse(BaseModel):
+    client_name: str
+    redirect_host: str
+    # Site that publishes the app's identity; None for self-registered apps.
+    client_host: str | None
+    is_local: bool
+
+
+def check_consent_client(
+    payload: ConsentCheckRequest,
+    current_user: UserModel,
+    db: Session,
+) -> ConsentCheckResponse:
+    err = eligibility_error(current_user)
+    if err:
+        raise HTTPException(status_code=403, detail=err)
+    verify_client(db, client_id=payload.client_id, redirect_uri=payload.redirect_uri)
+    return ConsentCheckResponse(
+        client_name=redirect_label(payload.redirect_uri),
+        redirect_host=redirect_host(payload.redirect_uri) or "",
+        client_host=(
+            redirect_host(payload.client_id)
+            if payload.client_id.startswith("https://")
+            else None
+        ),
+        is_local=is_local_redirect(payload.redirect_uri),
+    )
 
 
 class ConsentResponse(BaseModel):
