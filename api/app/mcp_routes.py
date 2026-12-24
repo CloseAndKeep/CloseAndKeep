@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from .db import SessionLocal
 from .mcp_oauth import (
+    DEFAULT_SCOPES,
     as_issuer,
     authenticate_mcp_bearer,
     authorization_server_metadata,
@@ -61,9 +62,12 @@ def get_db():
 
 
 def _www_authenticate() -> str:
+    # RFC 9728 §5.1 + MCP authorization spec: `resource_metadata` points clients at the
+    # protected resource metadata; `scope` (RFC 6750 §3) tells them which scopes to request.
     resource = mcp_resource_url()
     return (
-        f'Bearer FAKESECRET_k4l5m6n7o8p9q0r1s2t3="{resource}/.well-known/oauth-protected-resource", '
+        f'Bearer resource_metadata="{resource}/.well-known/oauth-protected-resource", '
+        f'scope="{DEFAULT_SCOPES}", '
         f'resource="{resource}"'
     )
 
@@ -90,6 +94,8 @@ def _unauthorized() -> JSONResponse:
 
 
 @router.get("/.well-known/oauth-protected-resource")
+# RFC 9728 §3.1 path-inserted form for the /mcp resource; clients probe this first.
+@router.get("/.well-known/oauth-protected-resource/mcp")
 @router.get("/mcp/.well-known/oauth-protected-resource")
 def oauth_protected_resource() -> dict:
     return protected_resource_metadata()

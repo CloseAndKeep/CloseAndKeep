@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import re
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -37,7 +38,26 @@ def test_oauth_metadata(client):
 def test_mcp_requires_bearer(client):
     res = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize"})
     assert res.status_code == 401
-    assert "WWW-Authenticate" in res.headers
+    challenge = res.headers["WWW-Authenticate"]
+    assert challenge.startswith("Bearer ")
+    # RFC 9728 §5.1: clients read the metadata URL from `resource_metadata`.
+    match = re.search(r'resource_metadata="([^"]+)"', challenge)
+    assert match, challenge
+    assert match.group(1).endswith("/mcp/.well-known/oauth-protected-resource")
+    assert 'scope="orders:read orders:write"' in challenge
+
+    # The advertised URL must actually serve the metadata.
+    prm = client.get(urlparse(match.group(1)).path)
+    assert prm.status_code == 200
+    assert prm.json()["resource"].endswith("/mcp")
+
+
+def test_protected_resource_metadata_path_inserted_form(client):
+    # RFC 9728 §3.1 well-known URL for the /mcp resource; MCP clients probe it first
+    # when the 401 has no usable pointer.
+    res = client.get("/.well-known/oauth-protected-resource/mcp")
+    assert res.status_code == 200
+    assert res.json()["resource"].endswith("/mcp")
 
 
 def test_dcr_register(client):
