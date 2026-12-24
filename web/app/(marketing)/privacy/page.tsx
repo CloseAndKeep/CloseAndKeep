@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { contactEmail } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Privacy Policy",
@@ -9,11 +10,19 @@ export const metadata: Metadata = {
   },
 };
 
+function ContactEmailLink() {
+  return (
+    <a href={`mailto:${contactEmail}`} className="text-wood-dark hover:underline">
+      {contactEmail}
+    </a>
+  );
+}
+
 export default function PrivacyPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6">
       <h1 className="font-display text-4xl tracking-tight text-espresso">Privacy Policy</h1>
-      <p className="mt-4 text-sm text-stone-500">Last updated: [Insert Date]</p>
+      <p className="mt-4 text-sm text-stone-500">Last updated: December 23, 2026</p>
 
       <div className="mt-8 space-y-8 text-sm leading-relaxed text-stone-700">
         <p>
@@ -26,7 +35,7 @@ export default function PrivacyPage() {
         <p>
           Because of how CloseAndKeep works, we collect information about two different groups of
           people: (1) our customers, who create accounts and place orders, and (2) gift recipients,
-          whose information is provided to us by our customers. Both are covered below.
+          whose information is mostly provided to us by our customers. Both are covered below.
         </p>
 
         <section>
@@ -38,22 +47,33 @@ export default function PrivacyPage() {
           <ul className="mt-2 list-disc space-y-1 pl-5">
             <li>
               <span className="font-medium text-espresso">Account information:</span> name, work
-              email, company name, and password (or SSO credentials).
+              email, company name, password (stored only as a secure hash), and a profile photo if
+              you add one.
             </li>
             <li>
               <span className="font-medium text-espresso">Order information:</span> gift selections,
-              order history, notes/messages you write to recipients, and internal tracking status
-              (e.g., won/lost/open).
+              order history, notes/messages you write to recipients, and deal status you
+              track (e.g., won/lost/open).
             </li>
             <li>
               <span className="font-medium text-espresso">Payment information:</span> processed
-              directly by Stripe. CloseAndKeep does not receive or store full card numbers; we retain
-              limited metadata such as transaction ID, amount, and last four digits for order
-              records.
+              directly by Stripe. CloseAndKeep does not receive or store full card numbers; we keep
+              Stripe reference IDs for your customer record, payments, and any saved card.
             </li>
             <li>
-              <span className="font-medium text-espresso">Usage data:</span> log data, device/browser
-              information, and analytics about how you interact with the Service.
+              <span className="font-medium text-espresso">Connected services:</span> if you create
+              an API key or connect another service, such as a CRM, we store the connection details
+              and the information that service sends us so it can work with your account.
+            </li>
+            <li>
+              <span className="font-medium text-espresso">Messages to us:</span> when you email us,
+              we keep that correspondence, including your email address, so we can refer to it if you
+              contact us again.
+            </li>
+            <li>
+              <span className="font-medium text-espresso">Usage data:</span> technical
+              information sent with each request, such as IP address and browser type, which our
+              servers and hosting providers may log to run and secure the Service.
             </li>
           </ul>
 
@@ -61,19 +81,21 @@ export default function PrivacyPage() {
             1.2 Information About Gift Recipients (Third Parties)
           </h3>
           <p className="mt-2">
-            When you place an order, you provide us with information about your intended recipient,
-            which may include:
+            When you save a prospect or place an order, you provide us with information about your
+            intended recipient, which may include:
           </p>
           <ul className="mt-2 list-disc space-y-1 pl-5">
-            <li>Name</li>
+            <li>Name and email address</li>
             <li>Shipping address</li>
-            <li>Company/title (if provided)</li>
+            <li>Company name (if provided)</li>
             <li>Any personal details included in your gift note</li>
           </ul>
           <p className="mt-2">
-            Recipients do not create accounts and typically do not provide this information to us
-            directly it comes from our customers. We use it solely to fulfill and ship the gift and
-            to support the customer relationship, as described below.
+            Recipients do not create accounts, and most of this information comes from our
+            customers. If a customer asks us to collect the shipping address, we email the recipient
+            a link, and the recipient can give us the address directly or decline the gift. We use
+            recipient information to fulfill and ship the gift and to show the customer their
+            prospects, orders, and results, as described below.
           </p>
           <p className="mt-2">
             When a recipient opens the address form, submits an address, or declines a gift, we
@@ -84,9 +106,10 @@ export default function PrivacyPage() {
 
           <h3 className="mt-4 font-medium text-espresso">1.3 Cookies and Similar Technologies</h3>
           <p className="mt-2">
-            We use cookies and similar technologies on our website to keep you logged in, remember
-            preferences, and understand aggregate usage through analytics tools (e.g., [Google
-            Analytics or similar]). You can control cookies through your browser settings.
+            We use a cookie to keep you logged in. We do not use advertising cookies or third-party
+            analytics tools on our website. You can block cookies in your browser settings, but you
+            will not be able to log in if you do. Stripe may set its own cookies on its checkout
+            pages.
           </p>
         </section>
 
@@ -101,15 +124,18 @@ export default function PrivacyPage() {
               partners;
             </li>
             <li>
-              Send order confirmations, shipment tracking, and follow-up reminders to customers;
+              Send customers order receipts, shipping and delivery updates, and account and billing
+              notices;
+            </li>
+            <li>
+              Email recipients to ask for a shipping address, including a reminder, when a customer
+              asks us to;
             </li>
             <li>Provide customer support;</li>
             <li>
               Monitor, maintain, and improve the Service, including fraud prevention and security;
             </li>
-            <li>
-              Communicate service updates, and, where you&rsquo;ve opted in, product news; and
-            </li>
+            <li>Communicate with you about the Service; and</li>
             <li>Comply with legal obligations.</li>
           </ul>
           <p className="mt-2">
@@ -124,15 +150,27 @@ export default function PrivacyPage() {
           <ul className="mt-2 list-disc space-y-1 pl-5">
             <li>
               <span className="font-medium text-espresso">Service providers:</span> Stripe (payment
-              processing), our fulfillment partners and bakeries (to prepare and pack gifts), and
-              shipping carriers (to deliver gifts) receive the minimum information necessary for
-              example, a carrier receives the recipient&rsquo;s name and address, not payment
-              details.
+              processing), and the bakeries and shipping carriers that prepare and deliver gifts.
+              Bakeries and carriers receive what they need to make and deliver the gift, such as the
+              recipient&rsquo;s name, address, and gift note, and an email address if they require
+              one. They do not receive your payment details.
             </li>
             <li>
-              <span className="font-medium text-espresso">Analytics and infrastructure providers:</span>{" "}
-              hosting, analytics, and customer support tool providers who process data on our behalf
-              under confidentiality obligations.
+              <span className="font-medium text-espresso">Infrastructure providers:</span> Vercel
+              (website hosting), Render (application hosting), Neon (database), and Resend and our
+              business email provider (email). They process data so we can run the Service.
+            </li>
+            <li>
+              <span className="font-medium text-espresso">Customers and gift recipients:</span> a
+              recipient can see the gift and note, and our emails to them show the sender&rsquo;s
+              name, company, and profile photo, if provided. The customer who sent the gift can see
+              the recipient&rsquo;s shipping address and the status of the gift.
+            </li>
+            <li>
+              <span className="font-medium text-espresso">Services you connect:</span> if you
+              connect another service or an AI assistant to your account, or use an API key, we
+              disclose your information to it at your direction. That service&rsquo;s own privacy
+              policy applies to what it receives.
             </li>
             <li>
               <span className="font-medium text-espresso">Legal and safety reasons:</span> we may
@@ -158,10 +196,11 @@ export default function PrivacyPage() {
               period afterward to comply with legal, tax, and accounting obligations.
             </li>
             <li>
-              Recipient data (name and shipping address) is retained only as long as reasonably
-              necessary to fulfill the order, support delivery issues or refund requests, and
-              maintain order history for the customer, after which it is deleted or anonymized on a
-              schedule of [X months/years] unless a customer or recipient requests earlier deletion.
+              Recipient data (such as name, email, shipping address, and gift note) is retained as
+              part of the customer&rsquo;s records for as long as the customer&rsquo;s account is
+              active and as needed to fulfill orders, support delivery issues or refund requests, and
+              meet legal, tax, and accounting obligations. We do not delete it on a fixed schedule. A
+              customer or recipient can ask us to delete it sooner, as described below.
             </li>
             <li>
               Payment metadata is retained per Stripe&rsquo;s and our own recordkeeping requirements
@@ -175,17 +214,17 @@ export default function PrivacyPage() {
 
           <h3 className="mt-4 font-medium text-espresso">5.1 Customers (Account Holders)</h3>
           <p className="mt-2">
-            You can access, correct, or update your account information at any time by logging into
-            your account or contacting us at [privacy email]. You may request deletion of your
-            account, subject to our legitimate need to retain certain records (e.g., for tax
-            purposes).
+            You can view your account information and change your password and profile photo by
+            logging into your account. To access or correct other information, or to request deletion
+            of your account, contact us at <ContactEmailLink />. Deletion is subject to our
+            legitimate need to retain certain records (e.g., for tax purposes).
           </p>
 
           <h3 className="mt-4 font-medium text-espresso">5.2 Gift Recipients</h3>
           <p className="mt-2">
             If you received a gift through CloseAndKeep and would like to know what information we
-            hold about you, or would like it corrected or deleted, you can contact us at [privacy
-            email]. We will honor deletion requests once any pending shipment or support matter tied
+            hold about you, or would like it corrected or deleted, you can contact us at{" "}
+            <ContactEmailLink />. We will honor deletion requests once any pending shipment or support matter tied
             to that data is resolved.
           </p>
 
@@ -197,16 +236,17 @@ export default function PrivacyPage() {
             Colorado Privacy Act, the California Consumer Privacy Act (CCPA/CPRA), or the EU/UK
             General Data Protection Regulation (GDPR), including rights to access, correct, delete, or
             port your personal information, and to opt out of certain processing. To exercise these
-            rights, contact us at [privacy email]. We will not discriminate against you for
-            exercising these rights.
+            rights, contact us at <ContactEmailLink />. We may need to verify your identity before
+            responding to a request. We will not discriminate against you for exercising these
+            rights.
           </p>
         </section>
 
         <section>
           <h2 className="font-display text-xl text-espresso">6. Security</h2>
           <p className="mt-2">
-            We use reasonable administrative, technical, and physical safeguards designed to protect
-            information, including SSL/TLS encryption in transit and access controls on our systems.
+            We use reasonable safeguards designed to protect information, including SSL/TLS
+            encryption in transit, hashed passwords, and access controls on our systems.
             No method of transmission or storage is completely secure, and we cannot guarantee
             absolute security.
           </p>
@@ -217,7 +257,7 @@ export default function PrivacyPage() {
           <p className="mt-2">
             The Service is intended for business use by adults and is not directed to children under
             16. We do not knowingly collect personal information from children. If you believe a
-            child has provided us information, contact us at [privacy email] and we will delete it.
+            child has provided us information, contact us at <ContactEmailLink /> and we will delete it.
           </p>
         </section>
 
@@ -257,12 +297,28 @@ export default function PrivacyPage() {
           <p className="mt-2">
             CloseAndKeep
             <br />
-            [Business address]
-            <br />
-            [privacy email]
+            <ContactEmailLink />
           </p>
         </section>
       </div>
+
+      <p className="mt-10 text-xs text-stone-500">
+        Parts of this policy are adapted from the{" "}
+        <a
+          href="https://github.com/basecamp/policies"
+          className="text-wood-dark hover:underline"
+        >
+          Basecamp open-source policies
+        </a>{" "}
+        /{" "}
+        <a
+          href="https://creativecommons.org/licenses/by/4.0/"
+          className="text-wood-dark hover:underline"
+        >
+          CC BY 4.0
+        </a>
+        .
+      </p>
 
       <p className="mt-10 text-sm text-stone-500">
         <Link href="/" className="text-wood-dark hover:underline">
