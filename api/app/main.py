@@ -61,7 +61,6 @@ from .models import (
 from .fulfillment import notify_seller_status_change
 from .hold_resend import list_expired_address_holds, resend_address_request
 from .jobs.address_request_followups import send_due_address_request_followups
-from .jobs.monthly_billing import run_monthly_billing_job
 from .jobs.notify_dead_letters import retry_notify_dead_letters
 from .notify_dead_letter import list_ops_notify_dead_letters
 from .order_email import send_orderer_gift_declined
@@ -85,29 +84,19 @@ from .shipping_address import (
 )
 from .stripe_payments import (
     AUTO_ORDER_GIFT_IDS,
-    BILLING_MODE_MONTHLY,
-    BILLING_MODE_PER_ORDER,
     _gift_label,
-    assert_spending_limit_allows,
     cancel_payment_authorization,
     capture_authorized_order,
-    charge_owed_balance,
     close_checkout_before_cancel,
     create_checkout_session_for_order,
     create_checkout_session_for_orders,
-    create_setup_checkout_session,
     ensure_stripe_webhook_configured,
     expire_address_request_hold,
     expire_authorization_for_payment_intent,
     fulfill_order_from_checkout_session,
     notify_seller_address_hold_expired,
     list_gift_prices,
-    monthly_balance_for_user,
-    prepare_monthly_owed_order,
-    queue_owed_order_for_fulfillment,
     sync_order_payment_from_stripe,
-    user_has_saved_payment_method,
-    user_uses_monthly_billing,
 )
 
 
@@ -419,21 +408,8 @@ class StripeCheckoutResponse(BaseModel):
 
 
 class BillingPrefsUpdateRequest(BaseModel):
-    billing_mode: str | None = None
     auto_order_enabled: bool | None = None
     auto_order_gift_id: str | None = None
-    # Null clears the limit when the field is present in the PATCH body.
-    max_spending_cents: int | None = None
-
-    @field_validator("billing_mode")
-    @classmethod
-    def _valid_billing_mode(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        normalized = value.strip().lower()
-        if normalized not in {BILLING_MODE_PER_ORDER, BILLING_MODE_MONTHLY}:
-            raise ValueError("billing_mode must be 'per_order' or 'monthly'")
-        return normalized
 
     @field_validator("auto_order_gift_id")
     @classmethod
@@ -444,17 +420,6 @@ class BillingPrefsUpdateRequest(BaseModel):
         if normalized not in AUTO_ORDER_GIFT_IDS:
             raise ValueError("auto_order_gift_id must be 'cookies-4' or 'cookies-12'")
         return normalized
-
-    @field_validator("max_spending_cents")
-    @classmethod
-    def _valid_max_spending(cls, value: int | None) -> int | None:
-        if value is None:
-            return None
-        if value < 100:
-            raise ValueError("max_spending_cents must be at least 100 ($1.00)")
-        if value > 10_000_000:
-            raise ValueError("max_spending_cents must be at most 10000000 ($100,000.00)")
-        return value
 
 
 class AddressRequestPublicResponse(BaseModel):
@@ -1237,22 +1202,12 @@ def run_address_request_followups(
     return send_due_address_request_followups(db)
 
 
-@app.post("/internal/jobs/monthly-billing")
-def run_monthly_billing(
-    request: Request,
-    db: Session = Depends(get_db),
-) -> dict[str, int | str]:
-    """Charge monthly balances on month-end; remind a few days before."""
-    _require_cron_secret(request)
-    return run_monthly_billing_job(db)
-
-
 @app.post("/internal/jobs/notify-dead-letters")
 def run_notify_dead_letters(
     request: Request,
     db: Session = Depends(get_db),
 ) -> dict[str, int]:
-    """Retry failed ops new-order Resend emails for paid/authorized/owed orders."""
+    """Retry failed ops new-order Resend emails for paid/authorized orders."""
     _require_cron_secret(request)
     return retry_notify_dead_letters(db)
 
@@ -1486,22 +1441,6 @@ def _user_has_oauth_crm_connection(user_id: int, db: Session) -> bool:
     return row is not None
 
 
-def _user_has_active_api_key(user_id: int, db: Session) -> bool:
-    row = db.scalar(
-        select(ApiKeyModel.id).where(
-            ApiKeyModel.owner_user_id == user_id,
-            ApiKeyModel.revoked_at.is_(None),
-        )
-    )
-    return row is not None
-
-
-def _user_eligible_for_monthly_billing(user_id: int, db: Session) -> bool:
-    return _user_has_oauth_crm_connection(user_id, db) or _user_has_active_api_key(
-        user_id, db
-    )
-
-
 def _me_response(
     user: UserModel,
     db: Session | None = None,
@@ -1515,22 +1454,12 @@ def _me_response(
         "is_guest": user.role == "guest",
         "email_verified": _user_email_verified(user),
         "has_avatar": bool(user.avatar_data),
-        "billing_mode": user.billing_mode or BILLING_MODE_PER_ORDER,
         "auto_order_enabled": bool(user.auto_order_enabled),
         "auto_order_gift_id": user.auto_order_gift_id,
-        "has_payment_method": user_has_saved_payment_method(user),
         "crm_connected": False,
-        "has_api_key": False,
-        "monthly_balance_cents": 0,
-        "monthly_order_count": 0,
-        "max_spending_cents": user.max_spending_cents,
     }
     if db is not None:
         payload["crm_connected"] = _user_has_oauth_crm_connection(user.id, db)
-        payload["has_api_key"] = _user_has_active_api_key(user.id, db)
-        amount, _currency, count = monthly_balance_for_user(user.id, db)
-        payload["monthly_balance_cents"] = amount
-        payload["monthly_order_count"] = count
     return payload
 
 
@@ -1555,44 +1484,17 @@ def update_billing_prefs(
         )
 
     oauth_crm = _user_has_oauth_crm_connection(current_user.id, db)
-    monthly_ok = oauth_crm or _user_has_active_api_key(current_user.id, db)
-    wants_monthly = (
-        payload.billing_mode == BILLING_MODE_MONTHLY
-        if payload.billing_mode is not None
-        else user_uses_monthly_billing(current_user)
-    )
     wants_auto = (
         payload.auto_order_enabled
         if payload.auto_order_enabled is not None
         else bool(current_user.auto_order_enabled)
     )
 
-    updating_limit = "max_spending_cents" in payload.model_fields_set
-    if wants_monthly and not monthly_ok:
-        raise HTTPException(
-            status_code=400,
-            detail="Connect Salesforce or HubSpot, or create an API key, before enabling monthly billing.",
-        )
     if wants_auto and not oauth_crm:
         raise HTTPException(
             status_code=400,
             detail="Connect Salesforce or HubSpot before enabling auto-order.",
         )
-    if updating_limit and not monthly_ok:
-        raise HTTPException(
-            status_code=400,
-            detail="Connect Salesforce or HubSpot, or create an API key, before setting a max spending limit.",
-        )
-
-    if payload.billing_mode is not None:
-        if payload.billing_mode == BILLING_MODE_MONTHLY and not user_has_saved_payment_method(
-            current_user
-        ):
-            raise HTTPException(
-                status_code=400,
-                detail="Add a payment method before enabling monthly billing.",
-            )
-        current_user.billing_mode = payload.billing_mode
 
     if payload.auto_order_gift_id is not None:
         current_user.auto_order_gift_id = payload.auto_order_gift_id
@@ -1607,47 +1509,10 @@ def update_billing_prefs(
                 )
         current_user.auto_order_enabled = payload.auto_order_enabled
 
-    if updating_limit:
-        current_user.max_spending_cents = payload.max_spending_cents
-        current_user.spending_limit_notified_at = None
-
     db.add(current_user)
     db.commit()
     db.refresh(current_user)
     return _me_response(current_user, db)
-
-
-@app.post("/auth/me/billing/setup-payment-method")
-def setup_billing_payment_method(
-    current_user: UserModel = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> dict[str, str]:
-    if current_user.role == "guest":
-        raise HTTPException(
-            status_code=403,
-            detail="Guest accounts cannot save a payment method.",
-        )
-    if not _user_eligible_for_monthly_billing(current_user.id, db):
-        raise HTTPException(
-            status_code=400,
-            detail="Connect Salesforce or HubSpot, or create an API key, before saving a card for monthly billing.",
-        )
-    setup_url = create_setup_checkout_session(current_user, db)
-    return {"setup_url": setup_url}
-
-
-@app.post("/auth/me/billing/pay-balance")
-def pay_monthly_balance(
-    current_user: UserModel = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> dict:
-    if current_user.role == "guest":
-        raise HTTPException(
-            status_code=403,
-            detail="Guest accounts cannot pay a monthly balance.",
-        )
-    # Allow payoff even after switching back to per_order while owed orders remain.
-    return charge_owed_balance(current_user, db, notify_on_failure=False)
 
 
 @app.get("/auth/me/avatar")
@@ -2024,11 +1889,6 @@ def create_gift_order(
     if not prospect or prospect.owner_user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Prospect not found.")
 
-    monthly = (
-        user_uses_monthly_billing(current_user)
-        and user_has_saved_payment_method(current_user)
-    )
-
     if payload.request_recipient_address:
         if current_user.role == "guest":
             raise HTTPException(
@@ -2054,25 +1914,13 @@ def create_gift_order(
             address_request_token=token,
             redeem_code=redeem_code,
             address_request_expires_at=expires_at,
-            # Email is sent after Stripe authorization succeeds — or immediately for monthly.
+            # Email is sent after Stripe authorization succeeds.
             address_request_sent_at=None,
             address_requested=True,
         )
         db.add(order)
         db.commit()
         db.refresh(order)
-
-        if monthly:
-            try:
-                order = prepare_monthly_owed_order(order, db)
-            except HTTPException:
-                db.delete(order)
-                db.commit()
-                raise
-            response = _gift_order_response(
-                order, include_analytics=True
-            )
-            return GiftOrderCreateResponse(**response.model_dump(), checkout_url=None)
 
         try:
             checkout_url = create_checkout_session_for_order(
@@ -2109,18 +1957,6 @@ def create_gift_order(
     db.add(order)
     db.commit()
     db.refresh(order)
-
-    if monthly:
-        try:
-            order = prepare_monthly_owed_order(order, db)
-        except HTTPException:
-            db.delete(order)
-            db.commit()
-            raise
-        response = _gift_order_response(
-                order, include_analytics=True
-            )
-        return GiftOrderCreateResponse(**response.model_dump(), checkout_url=None)
 
     try:
         checkout_url = create_checkout_session_for_order(
@@ -2251,10 +2087,6 @@ async def import_gift_orders_csv(
     created: list[GiftOrderCreateResponse] = []
     staged_orders: list[GiftOrderModel] = []
     batch_checkout_url: str | None = None
-    monthly = (
-        user_uses_monthly_billing(current_user)
-        and user_has_saved_payment_method(current_user)
-    )
 
     try:
         for row in parsed_rows:
@@ -2305,65 +2137,35 @@ async def import_gift_orders_csv(
         for order in staged_orders:
             db.refresh(order)
 
-        checkout_by_id: dict[int, str | None] = {}
+        checkout_by_id: dict[int, str] = {}
 
-        if monthly:
-            assert_spending_limit_allows(
+        known_address = [
+            o
+            for o in staged_orders
+            if o.status == "pending_payment" and o.shipping_address
+        ]
+        needs_address = [o for o in staged_orders if o.status == "no_address"]
+
+        if known_address:
+            batch_checkout_url = create_checkout_session_for_orders(
+                known_address,
                 current_user,
                 db,
-                additional_gift_ids=[order.gift_id for order in staged_orders],
-                blocked_recipient_names=[
-                    order.recipient_name for order in staged_orders
-                ],
+                origin=request.headers.get("origin"),
             )
-            # One ops digest for the whole CSV — including rows still waiting
-            # on a recipient address — instead of one email per line.
-            notify_each = len(staged_orders) == 1
-            for order in staged_orders:
-                order = prepare_monthly_owed_order(
-                    order, db, notify_ops=notify_each
-                )
-                checkout_by_id[order.id] = None
-            if not notify_each:
-                from .fulfillment import dispatch_queued_fulfillment_batch
-
-                batch_items = []
-                for order in staged_orders:
-                    db.refresh(order)
-                    prospect = db.get(ProspectModel, order.prospect_id)
-                    if prospect is not None:
-                        batch_items.append((order, prospect))
-                dispatch_queued_fulfillment_batch(
-                    batch_items, owner=current_user, db=db
-                )
-        else:
-            known_address = [
-                o
-                for o in staged_orders
-                if o.status == "pending_payment" and o.shipping_address
-            ]
-            needs_address = [o for o in staged_orders if o.status == "no_address"]
-
-            if known_address:
-                batch_checkout_url = create_checkout_session_for_orders(
-                    known_address,
-                    current_user,
-                    db,
-                    origin=request.headers.get("origin"),
-                )
-                for order in known_address:
-                    db.refresh(order)
-                    checkout_by_id[order.id] = batch_checkout_url
-
-            for order in needs_address:
-                checkout_url = create_checkout_session_for_order(
-                    order,
-                    current_user,
-                    db,
-                    origin=request.headers.get("origin"),
-                )
+            for order in known_address:
                 db.refresh(order)
-                checkout_by_id[order.id] = checkout_url
+                checkout_by_id[order.id] = batch_checkout_url
+
+        for order in needs_address:
+            checkout_url = create_checkout_session_for_order(
+                order,
+                current_user,
+                db,
+                origin=request.headers.get("origin"),
+            )
+            db.refresh(order)
+            checkout_by_id[order.id] = checkout_url
 
         for order in staged_orders:
             db.refresh(order)
@@ -2403,7 +2205,7 @@ def _submit_shipping_for_order(
             note=order.note,
             already_submitted=True,
         )
-    if order.payment_status not in {"authorized", "owed"}:
+    if order.payment_status != "authorized":
         raise HTTPException(
             status_code=400,
             detail="This gift is not ready for an address yet. Please try again later.",
@@ -2417,15 +2219,13 @@ def _submit_shipping_for_order(
     if payload.recipient_name:
         values["recipient_name"] = payload.recipient_name.strip()
 
-    payment_status = order.payment_status
-
     # Atomic claim: only one concurrent submit can transition no_address → address set.
     result = db.execute(
         update(GiftOrderModel)
         .where(
             GiftOrderModel.id == order.id,
             GiftOrderModel.status == "no_address",
-            GiftOrderModel.payment_status == payment_status,
+            GiftOrderModel.payment_status == "authorized",
             or_(
                 GiftOrderModel.shipping_address.is_(None),
                 GiftOrderModel.shipping_address == "",
@@ -2444,20 +2244,6 @@ def _submit_shipping_for_order(
         )
 
     db.refresh(order)
-
-    if payment_status == "owed":
-        order = queue_owed_order_for_fulfillment(order, db)
-        record_address_outcome(order, "submit", channel, db)
-        _clear_address_request_token(order)
-        db.add(order)
-        db.commit()
-        db.refresh(order)
-        return AddressRequestPublicResponse(
-            recipient_name=order.recipient_name,
-            gift_id=order.gift_id,
-            note=order.note,
-            already_submitted=True,
-        )
 
     try:
         # Capture the held payment now that we have a ship-to address.
@@ -2775,7 +2561,7 @@ def _admin_apply_shipping_address(
     payload: AdminOrderUpdateRequest,
     db: Session,
 ) -> GiftOrderModel:
-    """Set or correct ship-to. Capture / queue when the order was waiting on address."""
+    """Set or correct ship-to. Capture when the order was waiting on address."""
     if order.status == "canceled":
         raise HTTPException(
             status_code=400,
@@ -2797,14 +2583,6 @@ def _admin_apply_shipping_address(
     db.refresh(order)
 
     if not was_waiting:
-        return order
-
-    if payment_status == "owed":
-        order = queue_owed_order_for_fulfillment(order, db)
-        _clear_address_request_token(order)
-        db.add(order)
-        db.commit()
-        db.refresh(order)
         return order
 
     if payment_status == "authorized":
@@ -2850,9 +2628,9 @@ def admin_update_gift_order(
 
     if payload.status is not None:
         # Unpaid orders stay in pre-pay statuses (or can be canceled). Paid
-        # orders — and monthly owed orders — move through fulfillment statuses.
+        # orders move through fulfillment statuses.
         unpaid_allowed = {"no_address", "pending_payment", "canceled"}
-        fulfillment_ok = order.payment_status in {"paid", "owed"}
+        fulfillment_ok = order.payment_status == "paid"
         if not fulfillment_ok and payload.status not in unpaid_allowed:
             raise HTTPException(
                 status_code=400,
@@ -2861,7 +2639,7 @@ def admin_update_gift_order(
         if fulfillment_ok and payload.status in {"no_address", "pending_payment"}:
             raise HTTPException(
                 status_code=400,
-                detail="Paid or monthly owed orders cannot return to a pre-payment status.",
+                detail="Paid orders cannot return to a pre-payment status.",
             )
         if payload.status == "canceled":
             close_checkout_before_cancel(order, db)

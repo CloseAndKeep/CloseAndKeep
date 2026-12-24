@@ -67,7 +67,6 @@ def test_descriptions_do_not_tell_the_model_how_to_behave(rpc):
 def test_instructions_ask_for_a_yes_between_draft_and_confirm(rpc):
     text = rpc("initialize")["instructions"]
     assert text.index("draft_gift_order") < text.index("explicit yes") < text.index("confirm_gift_order")
-    assert "monthly billing" in text
 
 
 @pytest.mark.parametrize("name", [n for n, h in EXPECTED_HINTS.items() if h["readOnlyHint"]])

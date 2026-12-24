@@ -35,9 +35,6 @@ from ..shipping_address import (
 from ..stripe_payments import (
     AUTO_ORDER_GIFT_IDS,
     create_checkout_session_for_order,
-    prepare_monthly_owed_order,
-    user_has_saved_payment_method,
-    user_uses_monthly_billing,
     _gift_label,
 )
 from .contact_quality import (
@@ -71,7 +68,7 @@ DEFAULT_TRIGGER_STAGE = "Demo Completed"
 DEFAULT_REGIFT_WINDOW_DAYS = 90
 REGIFT_SKIP_STATUS = "skipped_regift"
 RETRYABLE_EVENT_STATUSES = frozenset({"error", "held", "held_junk"})
-_SUCCESSFUL_PAYMENT_STATUSES = frozenset({"paid", "authorized", "owed"})
+_SUCCESSFUL_PAYMENT_STATUSES = frozenset({"paid", "authorized"})
 _SUCCESSFUL_ORDER_STATUSES = frozenset({"queued", "shipped", "delivered"})
 _PLACEHOLDER_EMAIL_SUFFIXES = ("@unknown.salesforce", "@unknown.hubspot")
 
@@ -425,33 +422,6 @@ def _create_auto_order(
     db.refresh(order)
 
     order_url = f"{settings.web_base_url.rstrip('/')}/orders/{order.id}"
-    monthly = user_uses_monthly_billing(owner) and user_has_saved_payment_method(owner)
-
-    if monthly:
-        try:
-            order = prepare_monthly_owed_order(order, db)
-        except HTTPException as exc:
-            logger.warning(
-                "Auto-order blocked by spending limit order_id=%s detail=%s",
-                order.id,
-                exc.detail,
-            )
-            db.delete(order)
-            db.commit()
-            return {
-                "status": "error",
-                "reason": "spending_limit",
-                "detail": exc.detail,
-            }
-        return {
-            "status": "auto_ordered",
-            "order_id": order.id,
-            "billing": "monthly",
-            "payment_status": order.payment_status,
-            "order_status": order.status,
-            "has_shipping_address": has_address,
-            "order_url": order_url,
-        }
 
     try:
         checkout_url = create_checkout_session_for_order(order, owner, db)
@@ -471,7 +441,6 @@ def _create_auto_order(
     return {
         "status": "auto_ordered",
         "order_id": order.id,
-        "billing": "per_order",
         "checkout_url": checkout_url,
         "order_url": order_url,
         "order_status": order.status,
