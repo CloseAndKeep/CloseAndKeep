@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { contactEmail } from "@/lib/site";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CopyInstructionsButton } from "@/components/ai-helper/copy-instructions-button";
@@ -45,6 +46,58 @@ function loadInstructionsText(): string {
     "utf8",
   );
 }
+
+const EXAMPLE_PROMPTS = [
+  {
+    prompt: "What cookie packs can I send, and what do they cost?",
+    result: "Lists the packs with current prices.",
+  },
+  {
+    prompt:
+      "Send 4 cookies to Dana Lee at dana@acme.com. Say thanks for the demo, and ask for the address by email.",
+    result:
+      "Finds or adds Dana as a prospect and drafts the gift. After you say yes, it places the order and gives you the Stripe link. Dana gets the email once you finish checkout.",
+  },
+  {
+    prompt: "Which of my gifts are still waiting for an address?",
+    result: "Checks your recent orders and lists the ones with no address yet.",
+  },
+];
+
+const TROUBLESHOOTING = [
+  {
+    problem: "It says guest accounts can’t connect, or asks you to verify your email",
+    fix: "Sign up for a full CloseAndKeep account, click the link in the verification email, then connect again.",
+  },
+  {
+    problem: "“We could not verify the app asking to connect”",
+    fix: "We couldn’t reach the AI app’s website to check that the request is real. Wait a minute, then start again from your AI app.",
+  },
+  {
+    problem: "“This Connect link does not match the app it claims to be from”",
+    fix: "Don’t continue from that link. Open your AI app yourself and connect from its settings.",
+  },
+  {
+    problem: "It worked before, but now it asks you to connect again",
+    fix: "Access ends after 30 days without use, or when you disconnect. Connect again from your AI app’s settings.",
+  },
+  {
+    problem: "Your prospects or orders are missing",
+    fix: "You may have connected a different CloseAndKeep account. Disconnect, log in to the right account on our website, then connect again.",
+  },
+  {
+    problem: "“Draft expired” or “Draft already used”",
+    fix: "Drafts last 10 minutes and work once. Ask the AI to draft the gift again.",
+  },
+  {
+    problem: "The recipient didn’t get the address email",
+    fix: "It’s sent after you finish the Stripe checkout. Ask the AI for the order’s status, and have the recipient check spam.",
+  },
+  {
+    problem: "You need to change or cancel an order",
+    fix: "The AI can’t do that. Email support before the gift ships.",
+  },
+];
 
 export default function DevelopersAiPage() {
   const instructionsText = loadInstructionsText();
@@ -121,9 +174,9 @@ export default function DevelopersAiPage() {
         </div>
 
         <p className="text-sm text-stone-600">
-          After Connect, say something like “Send 4 cookies to Dana at dana@acme.com — thanks for
-          the demo.” The AI drafts the gift, you confirm, then you get a Stripe pay link. If you use
-          monthly billing, there is no pay link: the gift is queued as soon as you confirm.
+          Ask for a gift in your own words. The AI drafts it, you confirm, then you get a Stripe pay
+          link. If you use monthly billing, there is no pay link: the gift is queued as soon as you
+          confirm.
         </p>
         <div className="text-sm text-stone-700">
           <p>Once connected, your AI can:</p>
@@ -139,12 +192,49 @@ export default function DevelopersAiPage() {
               AI connections
             </Link>
             . Need help? See{" "}
-            <Link href="/support" className="font-medium text-wood-dark hover:underline">
-              Support
-            </Link>
+            <a href="#troubleshooting" className="font-medium text-wood-dark hover:underline">
+              Troubleshooting
+            </a>
             .
           </p>
         </div>
+      </section>
+
+      <section id="examples" className="mt-12 space-y-4 text-sm leading-relaxed text-stone-700">
+        <h2 className="font-display text-2xl text-espresso">Things to ask</h2>
+        <ul className="space-y-4">
+          {EXAMPLE_PROMPTS.map(({ prompt, result }) => (
+            <li key={prompt}>
+              <p className="font-medium text-espresso">“{prompt}”</p>
+              <p className="mt-1">{result}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section
+        id="troubleshooting"
+        className="mt-12 space-y-4 text-sm leading-relaxed text-stone-700"
+      >
+        <h2 className="font-display text-2xl text-espresso">Troubleshooting</h2>
+        <dl className="space-y-4">
+          {TROUBLESHOOTING.map(({ problem, fix }) => (
+            <div key={problem}>
+              <dt className="font-medium text-espresso">{problem}</dt>
+              <dd className="mt-1">{fix}</dd>
+            </div>
+          ))}
+        </dl>
+        <p>
+          Still stuck? Email{" "}
+          <a
+            href={`mailto:${contactEmail}`}
+            className="font-medium text-wood-dark hover:underline"
+          >
+            {contactEmail}
+          </a>{" "}
+          with the AI app you use and the exact message you see.
+        </p>
       </section>
 
       <section id="ai-helper" className="mt-16 space-y-3 text-sm leading-relaxed text-stone-700">
