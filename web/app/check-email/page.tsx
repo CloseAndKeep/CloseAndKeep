@@ -22,7 +22,7 @@ function CheckEmailContent() {
   const [email, setEmail] = useState(initialEmail);
   const [error, setError] = useState<string | null>(
     sendFailed
-      ? "We created your account but could not send the verification email. Tap resend below, or check that Resend is configured on the API."
+      ? "We created your account but could not send the verification email."
       : null,
   );
   const [message, setMessage] = useState<string | null>(null);
@@ -69,7 +69,7 @@ function CheckEmailContent() {
                   for <span className="font-medium text-stone-800">{initialEmail}</span>
                 </>
               ) : null}
-              .
+              . Use resend below once email sending is working.
             </>
           ) : (
             <>
