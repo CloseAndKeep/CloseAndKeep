@@ -1,6 +1,6 @@
 # AI Helper: Order Cookies — plan
 
-Replaces the **seller-facing** “install skill + API key + host secrets/allowlist” story with pasteable **chat instructions**. The AI never calls CloseAndKeep; it only returns a prefill link. The seller clicks → confirms → pays on Stripe.
+Replaces the **seller-facing** “install skill + API key + host secrets/allowlist” story with pasteable **chat instructions**. The AI never calls CloseAndKeep; it only returns a prefill link. The seller clicks → confirms → the card on file is charged (the first order pays on Stripe Checkout, which saves the card).
 
 API skill `skills/closeandkeep-orders/` stays for power users / custom CRM — demoted under Developers, not the lead path.
 
@@ -26,7 +26,7 @@ Do not call the helper a “skill” in seller copy. Skills imply tool/API acces
 
 1. Company admin opens `/developers/ai` → **Copy instructions** (or download `.txt`) → paste once into a shared Claude Project / ChatGPT custom GPT.
 2. AE: “Send 4 cookies to Dana…” → AI replies with only a `/send?…` link (alias of `/orders/new`).
-3. AE clicks → login if needed (`?next=` preserves the URL) → Review already filled → Pay.
+3. AE clicks → login if needed (`?next=` preserves the URL) → Review already filled → submit (card on file, or Stripe Checkout the first time).
 
 No API key, no Connect, no Cloud Agent allowlist.
 

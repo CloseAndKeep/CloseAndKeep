@@ -248,7 +248,7 @@ Text for the listing form:
 
 - **Name:** CloseAndKeep
 - **One-liner:** Send cookie gifts to your prospects and check on orders, right from your chat.
-- **Description:** CloseAndKeep helps sales teams follow up with a box of cookies and a personal note. Ask Claude to find or add a prospect, draft a gift, and place the order once you approve it. You can enter the shipping address or have CloseAndKeep email the recipient for it. You pay for each order on Stripe's checkout page, so card numbers never go in the chat. You can also see pack prices, list recent orders, and check whether an order is paid. Orders can't be changed or canceled from Claude; email support for that.
+- **Description:** CloseAndKeep helps sales teams follow up with a box of cookies and a personal note. Ask Claude to find or add a prospect, draft a gift, and place the order once you approve it. You can enter the shipping address or have CloseAndKeep email the recipient for it. Your first order goes through Stripe Checkout, which saves your card; later orders are charged to that card, so card numbers never go in the chat. You can also see pack prices, list recent orders, and check whether an order is paid. Orders can't be changed or canceled from Claude; email support for that.
 - **Before connecting:** a free CloseAndKeep account with a verified email. Guest accounts can't connect.
 - **Reads or writes:** both.
 

@@ -2,7 +2,7 @@
 
 CloseAndKeep helps sales teams send cookie gifts after a pitch, track prospects, and (optionally) trigger those gifts from Salesforce or HubSpot.
 
-> Maintainers: when you change signup, orders, order status emails, CSV import, Integrations, Profile (photo, password, auto-order), promo codes at checkout, or CRM-related settings, update this file in the same change. See `.cursor/rules/user-guide.mdc`.
+> Maintainers: when you change signup, orders, order status emails, CSV import, Integrations, Profile (photo, card on file, password, auto-order), promo codes at checkout, or CRM-related settings, update this file in the same change. See `.cursor/rules/user-guide.mdc`.
 
 ---
 
@@ -24,15 +24,16 @@ The Dashboard shows open, won, and lost counts plus your overall win rate. It al
 1. **Prospects** → add someone you’re working. Search by name or email, and filter the list by Open, Won, or Lost.
 2. **Orders** → **Send cookies** (or start from the prospect — name, email, and pack are filled in).
 3. Choose pack size (**4** or **12** cookies), add a note up to **150 characters** (Crumbl’s gift-note limit; you can save cookie-note templates and reuse them on new orders), enter shipping (company is optional — use it for office / building delivery) or skip address so we email them for it. If they never reply, that link lasts about **7 days**; if it expires, the order is canceled.
-4. Your first order opens Stripe Checkout. If you entered the address, you pay there; if you skipped it, Checkout only saves your card. Either way Checkout saves your card for later orders. Have a code? Enter it on the Stripe checkout page. After Checkout — or if you leave it — you stay signed in and land on **Orders** (`/orders`).
+4. Your first order opens Stripe Checkout. If you entered the address, you pay there; if you skipped it, Checkout only saves your card. Either way Checkout saves your card for later orders. Have a code? Enter it on the Stripe checkout page. After Checkout — or if you leave it — you stay signed in and land on **Orders** (`/orders`), which says **Payment received.** or, when Checkout only saved your card, **Card saved.**
 
 **How payment works:**
 
-- **Card on file.** After your first Checkout, each new order is charged to your saved card when you place it. You are not sent to Checkout again.
-- **Address requests.** If you skip the address, we email the recipient once your card is saved, and charge your card when they send their address.
-- **Declined card.** If your card is declined when you place an order, you go to Checkout to pay with another card, which becomes your new card on file. If it is declined when a recipient sends their address, we email you a link to the order, where **Complete checkout** pays for it.
-- **Confirming a payment.** Now and then Stripe takes a moment to confirm a charge. The order shows that we're confirming the payment; you can't pay for it again or cancel it until Stripe answers, usually within minutes.
+- **Card on file.** After your first Checkout, each new order is charged to your saved card when you place it. You are not sent to Checkout again; the order's page opens and says **Charged to your card on file.** See or change the card under **Profile** → **Card on file**.
+- **Address requests.** If you skip the address, we email the recipient once your card is saved, and charge your card when they send their address. Until your card is saved, the order's page shows **Payment required** with **Complete checkout**.
+- **Declined card.** If your card is declined when you place an order, the form says so and opens Checkout to pay with another card, which becomes your new card on file. If it is declined when a recipient sends their address, we email you a link to the order, which says your card was declined; **Complete checkout** there pays for it.
+- **Confirming a payment.** Now and then Stripe takes a moment to confirm a charge. The order shows that we're confirming the payment; you can't pay for it again or cancel it until Stripe answers, usually within minutes. If placing an order ends while its charge is being confirmed, you land on that order. A CSV import that ends that way lands on **Orders**, which says we're confirming your payment; open an order to see when it's paid.
 - **Complete checkout.** On an unpaid order, **Complete checkout** pays it the same way placing it does: with a card on file it charges the card (or emails the recipient for their address), otherwise it opens Checkout.
+- **Payment column.** **Orders** and each order's page show where payment stands: **Paid**, **Confirming**, **Declined**, **Needs checkout**, **Waiting on address** or **Canceled**. **Declined** and **Needs checkout** are highlighted because they need you to **Complete checkout**.
 - **Card brand changed.** If your bank reissues your card under a different brand (for example, Visa to Mastercard), we remove it and email you to add your card again. Until then, new orders go to Checkout.
 - Card numbers never touch CloseAndKeep; Stripe stores the card. Orders placed from connected AI tools, CRM auto-orders, and CSV import use the same card.
 
@@ -98,9 +99,10 @@ Bob Jones,bob@example.com,12,,,,,,,
 
 From Excel, use **File → Save As** and choose **CSV UTF-8 (Comma delimited) (*.csv)**. Older Excel lists that type as **CSV (Comma delimited) (*.csv)**. From Google Sheets, use **File → Download → Comma-separated values (.csv)**. Uploading the workbook (`.xlsx`, `.xlsm`, or `.xls`) will not import, and renaming it to `.csv` does not convert it. Sheets can use commas, semicolons, or tabs; a title row above the headers is fine. If a column is named something like `Number of Cookies (4 or 12)`, the error names that column. Rename it to `Cookies`.
 4. If it succeeds:
-   - **Card on file** → rows with an address are charged to it together, and recipients without an address are emailed right away.
+   - **Card on file** → rows with an address are charged to it together. Recipients without an address are emailed right away; rows without an email get a redeem code for you to share (open the order to see it).
    - **No card on file** → one Stripe checkout covers the whole file: it charges for rows with an address and saves your card. After it, we email recipients without an address. You stay signed in and return to **Orders**.
    - **Rows without street/city/state/ZIP** are charged when the recipient sends an address. If they do not reply within about **7 days**, that order is canceled.
+   - When a checkout is needed, the results show one **Complete checkout** button for the whole file.
 
 ### Limits & notes
 
@@ -256,7 +258,7 @@ If your team will not Connect anything, use **AI Helper** instead:
 
 ## Profile
 
-Open **Profile** from the nav to manage your account, photo, password, and (if Salesforce or HubSpot is connected) auto-order.
+Open **Profile** from the nav to manage your account, photo, card on file, password, and (if Salesforce or HubSpot is connected) auto-order.
 
 ### Account details
 
@@ -277,6 +279,16 @@ Your profile shows:
 Your photo can appear in recipient emails (for example address-request messages) so the gift feels more personal. Without a photo, initials are shown on your Profile instead.
 
 Guests do not use this full Profile flow the same way as registered accounts.
+
+### Card on file
+
+**Card on file** shows the card each gift order is charged to, by brand and last 4 digits. Stripe stores the card; CloseAndKeep never sees the full number.
+
+- **Replace card** opens Stripe Checkout to save a different card. Nothing is charged.
+- **Remove card** removes it after you confirm. Your next order asks for a card at checkout. Orders still waiting on a recipient's address keep waiting; when the address arrives, we email you to complete checkout.
+- With no card on file, **Add card** opens Stripe Checkout to save one. You also save one at checkout on your next order. If we emailed you to add your card again (after your bank changed its brand), use **Add card** here.
+
+After Checkout you come back to **Profile**, which says **Card saved.** If you leave Checkout, nothing changes. If the card can't be loaded, **Retry** tries again. How we use the card is in the **Terms of Service**, section 3.3 (`/terms#saved-card`).
 
 ### Change password
 
@@ -300,6 +312,6 @@ After Salesforce or HubSpot is connected, Profile shows auto-order controls:
 1. Sign up and verify email
 2. On **Profile**: upload a photo (optional) so recipients see you on gift emails
 3. Add a prospect and send one test order
-4. (Optional) Import a small CSV to learn batch checkout
+4. (Optional) Import a small CSV to see how a batch of orders is paid
 5. (Optional) Custom CRM: add a **Send cookies** button plus Cookie note and street/city/state/ZIP. Salesforce/HubSpot: add the **Demo Completed** stage (or your chosen name) and make sure deals have a contact with name + email
 6. (Optional) Connect Salesforce or HubSpot → save stage recipes → **Check setup** → try **Sync now**

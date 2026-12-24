@@ -132,8 +132,9 @@ export default function HomePage() {
             Order cookies from Claude, ChatGPT, or Cursor
           </h2>
           <p className="mt-4 max-w-2xl text-stone-600">
-            Connect your AI once, ask it to send a thank-you pack after the demo, confirm the draft,
-            and pay on Stripe. No API key to paste.
+            Connect your AI once, ask it to send a thank-you pack after the demo, and confirm the
+            draft. Your first order saves your card at Stripe checkout; later orders are charged to
+            it. No API key to paste.
           </p>
           <AiDemoVideo />
           <div className="mt-8 flex flex-wrap items-center gap-3">

@@ -5,7 +5,7 @@ import { getSiteUrl } from "@/lib/site";
 export const metadata: Metadata = {
   title: "API",
   description:
-    "Create CloseAndKeep gift orders from agents or scripts. API keys open Checkout links card data stays with Stripe.",
+    "Create CloseAndKeep gift orders from agents or scripts. Orders are charged to the card on file; card data stays with Stripe.",
   alternates: {
     canonical: "/developers",
   },
@@ -13,7 +13,7 @@ export const metadata: Metadata = {
     url: "/developers",
     title: "CloseAndKeep API",
     description:
-      "Create gift orders via API. Humans pay on Stripe Checkout; fulfillment stays separate for a future bakery integration.",
+      "Create gift orders via API. Orders are charged to the card on file, or a human pays on Stripe Checkout; fulfillment stays separate for a future bakery integration.",
   },
 };
 
@@ -25,8 +25,9 @@ export default function DevelopersDocsPage() {
     <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6">
       <h1 className="font-display text-4xl tracking-tight text-espresso">API</h1>
       <p className="mt-4 max-w-2xl text-lg text-stone-600">
-        Create prospects and gift orders from an agent or script. CloseAndKeep returns a Stripe
-        Checkout URL a human completes payment. Card numbers never touch your key or our API.
+        Create prospects and gift orders from an agent or script. Each order is charged to the
+        account&apos;s card on file. Without one, CloseAndKeep returns a Stripe Checkout URL where a
+        human pays and saves a card. Card numbers never touch your key or our API.
       </p>
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <Link
@@ -64,7 +65,10 @@ export default function DevelopersDocsPage() {
             <code className="rounded bg-stone-100 px-1.5 py-0.5 text-xs">Authorization: Bearer cak_…</code>
             . Keys cannot call admin routes; create/order endpoints are rate-limited.
           </li>
-          <li>Create a prospect, then a gift order. Open the returned Checkout URL to pay.</li>
+          <li>
+            Create a prospect, then a gift order. It is charged to your card on file; if the response
+            has a Checkout URL instead, open it to pay.
+          </li>
           <li>
             After payment succeeds the order becomes <code className="text-xs">queued</code> for
             fulfillment (manual today; bakery API can plug in later without changing this flow).
@@ -100,7 +104,7 @@ export default function DevelopersDocsPage() {
       </section>
 
       <section className="mt-12 space-y-4 text-sm leading-relaxed text-stone-700">
-        <h2 className="font-display text-2xl text-espresso">Create an order + Checkout URL</h2>
+        <h2 className="font-display text-2xl text-espresso">Create an order</h2>
         <pre className="overflow-x-auto rounded-2xl bg-espresso px-4 py-4 text-xs leading-relaxed text-cream">
 {`curl -s -X POST "${apiBase}/gift-orders" \\
   -H "Authorization: Bearer cak_YOUR_KEY" \\
@@ -127,17 +131,35 @@ export default function DevelopersDocsPage() {
           for shipping.
         </p>
         <p>
-          Response includes <code className="text-xs">checkout_url</code>. Open it in a browser to
-          pay. Poll{" "}
+          The order is charged to your card on file, and{" "}
+          <code className="text-xs">checkout_url</code> is null. Without a card on file, or if it is
+          declined, open <code className="text-xs">checkout_url</code> in a browser to pay and save a
+          card. An address request is charged when the recipient sends the address. Poll{" "}
           <code className="text-xs">GET /gift-orders/{"{id}"}</code> for{" "}
-          <code className="text-xs">payment_status</code> and <code className="text-xs">status</code>.
+          <code className="text-xs">payment_state</code> (<code className="text-xs">paid</code>,{" "}
+          <code className="text-xs">confirming</code>, <code className="text-xs">declined</code>,{" "}
+          <code className="text-xs">needs_checkout</code>,{" "}
+          <code className="text-xs">awaiting_address</code>, <code className="text-xs">canceled</code>)
+          and <code className="text-xs">status</code>.
+        </p>
+        <p>
+          A <code className="text-xs">409</code> means a charge for the order is still being
+          confirmed. The order exists, so don&apos;t create it again: its{" "}
+          <code className="text-xs">detail</code> is{" "}
+          <code className="text-xs">{'{"message": "…", "order_id": 12}'}</code>. Poll that order
+          instead. An error from <code className="text-xs">POST /gift-orders/import</code> that
+          keeps orders names them the same way:{" "}
+          <code className="text-xs">{'{"message": "…", "order_ids": [12, 13]}'}</code>.
         </p>
       </section>
 
       <section className="mt-12 space-y-3 text-sm leading-relaxed text-stone-700">
         <h2 className="font-display text-2xl text-espresso">What this API does not do</h2>
         <ul className="list-disc space-y-2 pl-5">
-          <li>It does not accept card numbers. Per-order payment is Stripe Checkout.</li>
+          <li>
+            It does not accept card numbers. Cards are saved in Stripe Checkout and charged per
+            order.
+          </li>
           <li>
             It does not call the bakery yet paid orders queue for fulfillment so a vendor API can
             be added without changing how partners create orders.

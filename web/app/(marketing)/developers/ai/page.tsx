@@ -56,7 +56,7 @@ const EXAMPLE_PROMPTS = [
     prompt:
       "Send 4 cookies to Dana Lee at dana@acme.com. Say thanks for the demo, and ask for the address by email.",
     result:
-      "Finds or adds Dana as a prospect and drafts the gift. After you say yes, it places the order and gives you the Stripe link. Dana gets the email once you finish checkout.",
+      "Finds or adds Dana as a prospect and drafts the gift. After you say yes, it places the order and Dana gets the email. Your card on file is charged when Dana sends the address. Without a card on file, it gives you a Stripe link first.",
   },
   {
     prompt: "Which of my gifts are still waiting for an address?",
@@ -91,7 +91,7 @@ const TROUBLESHOOTING = [
   },
   {
     problem: "The recipient didn’t get the address email",
-    fix: "It’s sent after you finish the Stripe checkout. Ask the AI for the order’s status, and have the recipient check spam.",
+    fix: "Without a card on file, it’s sent after you finish the Stripe checkout. Ask the AI for the order’s status, and have the recipient check spam.",
   },
   {
     problem: "You need to change or cancel an order",
@@ -170,8 +170,8 @@ export default function DevelopersAiPage() {
         </div>
 
         <p className="text-sm text-stone-600">
-          Ask for a gift in your own words. The AI drafts it, you confirm, then you get a Stripe pay
-          link.
+          Ask for a gift in your own words. The AI drafts it, you confirm, and the order is charged
+          to your card on file. Your first order gives you a Stripe link to pay and save your card.
         </p>
         <div className="text-sm text-stone-700">
           <p>Once connected, your AI can:</p>
@@ -257,8 +257,8 @@ export default function DevelopersAiPage() {
         <h2 className="font-display text-2xl text-espresso">Privacy</h2>
         <p>
           Recipient name, email, address, and gift note go to the AI host you connect (and to
-          CloseAndKeep when an order is created). Cards stay with Stripe. Prefer per-order Checkout
-          while using AI.
+          CloseAndKeep when an order is created). Cards stay with Stripe: orders are charged to the card
+          you saved at checkout, so card numbers never go in the chat.
         </p>
       </section>
 
