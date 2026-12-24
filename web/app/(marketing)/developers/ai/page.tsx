@@ -171,8 +171,7 @@ export default function DevelopersAiPage() {
 
         <p className="text-sm text-stone-600">
           Ask for a gift in your own words. The AI drafts it, you confirm, then you get a Stripe pay
-          link. If you use monthly billing, there is no pay link: the gift is queued as soon as you
-          confirm.
+          link.
         </p>
         <div className="text-sm text-stone-700">
           <p>Once connected, your AI can:</p>

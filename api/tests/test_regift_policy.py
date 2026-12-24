@@ -37,17 +37,13 @@ def _seed_crm(user_id: int) -> int:
         db.close()
 
 
-def _enable_auto_order(user_id: int, *, monthly: bool = True) -> None:
+def _enable_auto_order(user_id: int) -> None:
     db = SessionLocal()
     try:
         user = db.get(UserModel, user_id)
         assert user is not None
         user.auto_order_enabled = True
         user.auto_order_gift_id = "cookies-4"
-        if monthly:
-            user.billing_mode = "monthly"
-            user.stripe_customer_id = "cus_test_123"
-            user.stripe_default_payment_method_id = "pm_test_card"
         db.add(user)
         db.commit()
     finally:
@@ -82,6 +78,7 @@ def test_regift_skips_second_opportunity_within_90_days(auth_client, stripe_stub
     assert first.status_code == 200, first.text
     assert first.json()["status"] == "auto_ordered"
     first_order_id = first.json()["order_id"]
+    mark_order_paid_db(first_order_id)
 
     second = _post_stage(auth_client, connection_id, "006REGIFT2")
     assert second.status_code == 200, second.text
@@ -142,6 +139,7 @@ def test_regift_same_opportunity_refire_skips(auth_client, stripe_stub, monkeypa
 
     first = _post_stage(auth_client, connection_id, "006SAMEOPP")
     assert first.json()["status"] == "auto_ordered"
+    mark_order_paid_db(first.json()["order_id"])
     second = _post_stage(auth_client, connection_id, "006SAMEOPP")
     assert second.status_code == 200
     assert second.json()["status"] == "skipped_regift"
@@ -170,7 +168,7 @@ def test_regift_matches_manual_gift_same_email(auth_client, stripe_stub, monkeyp
 def test_retry_error_event_creates_order(auth_client, stripe_stub, monkeypatch):
     me = auth_client.get("/auth/me").json()
     connection_id = _seed_crm(me["user_id"])
-    _enable_auto_order(me["user_id"], monthly=False)
+    _enable_auto_order(me["user_id"])
     monkeypatch.setattr("app.integrations.reminders.send_auto_order_checkout", lambda **_k: None)
 
     with patch(
@@ -251,7 +249,7 @@ def test_retry_success_event_rejected(auth_client, stripe_stub, monkeypatch):
 def test_retry_scoped_to_owner(auth_client, make_client, stripe_stub, monkeypatch):
     me = auth_client.get("/auth/me").json()
     connection_id = _seed_crm(me["user_id"])
-    _enable_auto_order(me["user_id"], monthly=False)
+    _enable_auto_order(me["user_id"])
     monkeypatch.setattr("app.integrations.reminders.send_auto_order_checkout", lambda **_k: None)
 
     with patch(

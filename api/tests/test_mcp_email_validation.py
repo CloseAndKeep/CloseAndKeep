@@ -184,7 +184,7 @@ def test_valid_draft_then_confirm(call, prospect_id, stripe_stub, build, overrid
     draft = call("draft_gift_order", build(prospect_id, **overrides))
     assert draft["isError"] is False, draft
     body = draft["structuredContent"]
-    assert set(body) == {"draft_id", "summary", "expires_in_seconds", "monthly_billing"}
+    assert set(body) == {"draft_id", "summary", "expires_in_seconds"}
     assert summary_line in body["summary"].splitlines()
 
     confirm = call("confirm_gift_order", {"draft_id": body["draft_id"]})

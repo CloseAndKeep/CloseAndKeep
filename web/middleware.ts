@@ -40,8 +40,6 @@ export const config = {
     "/orders/:path*",
     "/follow-ups",
     "/follow-ups/:path*",
-    "/billing",
-    "/billing/:path*",
     "/api-keys",
     "/api-keys/:path*",
     "/ai-connections",

@@ -124,8 +124,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "type": "boolean",
                 "description": "If true, the recipient is emailed for their shipping address "
                 "once the seller finishes Stripe Checkout, which holds the card and charges it "
-                "when the address arrives. With monthly billing, the email goes out as soon as "
-                "the order is placed.",
+                "when the address arrives.",
             },
             "recipient_email": {
                 "type": "string",
@@ -144,8 +143,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "confirm_gift_order",
         "Place gift order",
         "Places the gift order for a draft_id from draft_gift_order. Each draft works once. "
-        "Returns checkout_url, the Stripe page where the seller pays. If the seller uses "
-        "monthly billing, checkout_url is null and the gift is queued right away.",
+        "Returns checkout_url, the Stripe page where the seller pays.",
         properties={
             "draft_id": {"type": "string", "description": "draft_id from draft_gift_order"},
         },
@@ -197,10 +195,8 @@ SERVER_INSTRUCTIONS = (
     "CloseAndKeep sends cookie gifts to a sales rep's prospects. To send one: "
     "1) find the person with list_prospects, or add them with create_prospect; "
     "2) call draft_gift_order; 3) show the seller the draft summary and get their explicit yes; "
-    "4) call confirm_gift_order. That yes matters most with monthly billing, where confirming "
-    "queues the gift with no payment page. Otherwise the seller pays on the returned "
-    "checkout_url, so card numbers are never needed in chat. Orders can't be changed or "
-    "canceled with these tools."
+    "4) call confirm_gift_order. The seller pays on the returned checkout_url, so card "
+    "numbers are never needed in chat. Orders can't be changed or canceled with these tools."
 )
 
 
@@ -321,7 +317,7 @@ def _validate_draft_payload(user: UserModel, args: dict[str, Any], db: Session) 
     return payload
 
 
-def _draft_summary(payload: dict[str, Any], prospect: ProspectModel, monthly: bool) -> str:
+def _draft_summary(payload: dict[str, Any], prospect: ProspectModel) -> str:
     pack = "4-pack" if payload["gift_id"] == "cookies-4" else "12-pack"
     lines = [
         f"Send {pack} cookies to {payload['recipient_name']} ({prospect.email}).",
@@ -337,17 +333,7 @@ def _draft_summary(payload: dict[str, Any], prospect: ProspectModel, monthly: bo
             f"{payload.get('shipping_street')}, {payload.get('shipping_city')}, "
             f"{payload.get('shipping_state')} {payload.get('shipping_postal_code')}."
         )
-    if monthly:
-        action = (
-            "email the recipient right away"
-            if payload.get("request_recipient_address")
-            else "queue the gift"
-        )
-        lines.append(
-            f"WARNING: Monthly billing is on — confirming will {action} without a "
-            "Stripe Checkout click. Prefer per-order payment while using AI."
-        )
-    elif payload.get("request_recipient_address"):
+    if payload.get("request_recipient_address"):
         lines.append(
             "After confirm you will get a Stripe Checkout link. Checkout holds your card and "
             "then the address email goes out. Your card is charged when they give an address."
@@ -364,10 +350,7 @@ def draft_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) ->
     prospect = db.get(ProspectModel, payload["prospect_id"])
     assert prospect is not None
 
-    from .stripe_payments import user_has_saved_payment_method, user_uses_monthly_billing
-
-    monthly = user_uses_monthly_billing(auth.user) and user_has_saved_payment_method(auth.user)
-    summary = _draft_summary(payload, prospect, monthly)
+    summary = _draft_summary(payload, prospect)
     draft_id = f"drf_{token_urlsafe(18)}"
     record = McpOrderDraftModel(
         draft_id=draft_id,
@@ -382,7 +365,6 @@ def draft_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) ->
         "draft_id": draft_id,
         "summary": summary,
         "expires_in_seconds": int(DRAFT_TTL.total_seconds()),
-        "monthly_billing": monthly,
     }
 
 
@@ -406,25 +388,18 @@ class _ToolRequest(Request):
         super().__init__(scope)
 
 
-def _placed_message(*, address_requested: bool, has_checkout: bool) -> str:
-    if has_checkout and address_requested:
+def _placed_message(*, address_requested: bool) -> str:
+    if address_requested:
         return (
             "The recipient has not been emailed yet. They are emailed for a shipping address "
             "once the seller finishes Stripe Checkout. Checkout places a hold on the card, not "
             "a charge. The card is charged when the recipient gives an address. If they "
             "decline, the hold is released."
         )
-    if has_checkout:
-        return (
-            "The gift is not paid for yet. Paying on the Stripe Checkout link charges the card "
-            "right away, and the gift is then queued."
-        )
-    if address_requested:
-        return (
-            "Monthly billing is on, so there is no Checkout link. The recipient has been "
-            "emailed for a shipping address, and the gift is queued when they give one."
-        )
-    return "Monthly billing is on; the gift was queued without a Checkout link."
+    return (
+        "The gift is not paid for yet. Paying on the Stripe Checkout link charges the card "
+        "right away, and the gift is then queued."
+    )
 
 
 def confirm_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) -> dict[str, Any]:
@@ -464,10 +439,7 @@ def confirm_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) 
     return {
         "order": {k: body[k] for k in ("id", "prospect_id", "gift_id", "recipient_name", "status", "payment_status", "note")},
         "checkout_url": body.get("checkout_url"),
-        "message": _placed_message(
-            address_requested=payload.request_recipient_address,
-            has_checkout=bool(body.get("checkout_url")),
-        ),
+        "message": _placed_message(address_requested=payload.request_recipient_address),
     }
 
 

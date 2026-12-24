@@ -16,13 +16,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .models import GiftOrderModel, UserModel
-from .stripe_payments import (
-    assert_spending_limit_allows,
-    create_checkout_session_for_order,
-    prepare_monthly_owed_order,
-    user_has_saved_payment_method,
-    user_uses_monthly_billing,
-)
+from .stripe_payments import create_checkout_session_for_order
 
 
 def is_expired_address_hold(order: GiftOrderModel) -> bool:
@@ -74,23 +68,18 @@ def _mint_redeem_code(db: Session) -> str:
     raise HTTPException(status_code=500, detail="Unable to allocate a redeem code.")
 
 
-def _uses_monthly_owed(user: UserModel) -> bool:
-    return user_uses_monthly_billing(user) and user_has_saved_payment_method(user)
-
-
 def resend_address_request(
     order_id: int,
     user: UserModel,
     db: Session,
     *,
     origin: str | None = None,
-) -> tuple[GiftOrderModel, str | None]:
+) -> tuple[GiftOrderModel, str]:
     """Start a new address-request on an expired-hold order.
 
-    Per-order: new authorize Checkout (does not revive the canceled PaymentIntent).
-    Monthly owed: mint a new token and email the recipient — no Checkout.
+    Opens a new authorize Checkout (does not revive the canceled PaymentIntent).
 
-    Returns ``(order, checkout_url)``. ``checkout_url`` is None for monthly owed.
+    Returns ``(order, checkout_url)``.
     """
     order = db.get(GiftOrderModel, order_id)
     if not order or order.owner_user_id != user.id:
@@ -112,15 +101,6 @@ def resend_address_request(
             detail="A recipient email is required to resend the address request.",
         )
 
-    monthly = _uses_monthly_owed(user)
-    if monthly:
-        assert_spending_limit_allows(
-            user,
-            db,
-            additional_gift_ids=[order.gift_id],
-            blocked_recipient_names=[order.recipient_name],
-        )
-
     token, expires_at = _mint_address_request_token()
     order.address_request_token = token
     order.redeem_code = _mint_redeem_code(db)
@@ -133,15 +113,9 @@ def resend_address_request(
     # Dead hold / session must not be reused — Stripe cannot revive a canceled PI.
     order.stripe_payment_intent_id = None
     order.stripe_checkout_session_id = None
-    if not monthly:
-        order.billing_period = None
     db.add(order)
     db.commit()
     db.refresh(order)
-
-    if monthly:
-        order = prepare_monthly_owed_order(order, db)
-        return order, None
 
     checkout_url = create_checkout_session_for_order(order, user, db, origin=origin)
     db.refresh(order)

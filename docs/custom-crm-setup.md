@@ -64,7 +64,7 @@ Skip **Continue as guest**. Guests cannot create API keys, and the session canno
 
 ### Step 5. You land on the Dashboard
 
-After a full signup, the left nav includes **Dashboard**, **Prospects**, **Orders**, **Follow-ups**, **Integrations**, **Payments**, **API keys**, and **Profile**.
+After a full signup, the left nav includes **Dashboard**, **Prospects**, **Orders**, **Follow-ups**, **Integrations**, **API keys**, and **Profile**.
 
 ![Dashboard](images/07-dashboard.png)
 
@@ -87,21 +87,7 @@ In the left nav, click **API keys**.
 
 If you lose it, revoke the old key and create a new one.
 
-Creating an API key unlocks **Monthly billing** on **Profile**. You can still pay per order if you skip the next step.
-
-### Step 7. (Optional) Pay monthly instead of per order
-
-Open **Profile**. After Step 6 you should see **Monthly billing**.
-
-1. Click **Add card** and save a card on Stripe Checkout (card numbers stay with Stripe).
-2. Check **Pay monthly**.
-3. Optionally set a **Max spending limit**.
-
-When Pay monthly is on, **Send cookies** in your CRM will **not** return a Checkout link. Orders accrue and the saved card is charged at month end. You can still **Pay now** on Profile anytime.
-
-If you leave Pay monthly off, each Send cookies click returns a Stripe Checkout URL the rep opens to pay.
-
-### Step 8. Skip the Salesforce / HubSpot buttons
+### Step 7. Skip the Salesforce / HubSpot buttons
 
 **Integrations** is only for Salesforce and HubSpot OAuth. Your custom CRM should **not** click **Connect Salesforce** or **Connect HubSpot**.
 
@@ -109,7 +95,7 @@ If you leave Pay monthly off, each Send cookies click returns a Stripe Checkout 
 
 Your connection is the API key from Step 6.
 
-### Step 9. (Optional) Send one test gift by hand
+### Step 8. (Optional) Send one test gift by hand
 
 Before wiring the CRM, confirm the account works:
 
@@ -156,9 +142,7 @@ The button should:
 1. Sit on the deal (or opportunity) record so a rep can click it without leaving the CRM.
 2. Label: **Send cookies**. If this deal already created an order, label it **Send cookies again** and confirm before creating another.
 3. On click: disable the button, show “Sending…”, then call CloseAndKeep (prospect, then gift order).
-4. After success:
-   - If the response includes `checkout_url` → show a **Pay for cookies** link that opens that URL (new tab).
-   - If `checkout_url` is null → monthly billing is on. Show success such as “Cookies queued — billed monthly on CloseAndKeep.” Do **not** treat null as an error.
+4. After success, show a **Pay for cookies** link that opens the response's `checkout_url` (new tab).
 5. If contact name or email is missing, show an error and do not call the API.
 
 Also make sure the deal has a **contact name** and **contact email**. Email is required to create a prospect, and it is how we request a shipping address when street/city/state/ZIP are blank.
@@ -167,12 +151,11 @@ Also make sure the deal has a **contact name** and **contact email**. Email is r
 
 1. Your CRM creates (or reuses) a CloseAndKeep **prospect**.
 2. Your CRM creates a **gift order** with the note, optional company, and street/city/state/ZIP (or address-request).
-3. If the account pays **per order**, CloseAndKeep returns a **Stripe Checkout URL**. The CRM shows **Pay for cookies**.
-4. If **Pay monthly** is on in CloseAndKeep Profile, `checkout_url` is null. The order is queued and billed at month end. The CRM should show success, not an error.
+3. CloseAndKeep returns a **Stripe Checkout URL**. The CRM shows **Pay for cookies**.
 
 Card numbers never go through your CRM or the CloseAndKeep API.
 
-Paid (or monthly-owed) orders move toward fulfillment (`queued` after payment, or after monthly authorization).
+Paid orders move toward fulfillment (`queued` after payment).
 
 ---
 
@@ -188,7 +171,7 @@ You are updating our custom CRM so that when a rep clicks a "Send cookies" butto
 - Base URL: https://api.closeandkeep.com
 - Auth: Authorization: Bearer <API_KEY>  (key starts with cak_)
 - Content-Type: application/json
-- Do NOT send or store credit card numbers. Payment is Stripe Checkout per order, or monthly billing on the CloseAndKeep Profile (saved card). Never charge a card from the CRM.
+- Do NOT send or store credit card numbers. Payment is Stripe Checkout per order. Never charge a card from the CRM.
 - Do NOT use Salesforce/HubSpot OAuth. Custom CRMs use API keys only.
 - Live docs: https://www.closeandkeep.com/developers
 - Gift ids: cookies-4 (default) or cookies-12. Confirm prices with GET https://api.closeandkeep.com/gifts (public, no auth).
@@ -218,9 +201,7 @@ On the deal/opportunity detail page, next to Cookie note / address:
    - Disable the button and show "Sending…".
    - Call POST /prospects (or reuse cak_prospect_id), then POST /gift-orders.
    - Re-enable the button when the request finishes.
-6. After a successful create:
-   - If checkout_url is a string: show a **Pay for cookies** button/link that opens checkout_url in a new tab.
-   - If checkout_url is null: monthly billing is enabled on the CloseAndKeep account. Show a success message: "Cookies queued — billed monthly on CloseAndKeep." Do NOT treat null checkout_url as an error.
+6. After a successful create, show a **Pay for cookies** button/link that opens checkout_url in a new tab.
 7. If this deal already created a CloseAndKeep order, change the label to **Send cookies again** and confirm before creating another order.
 8. Surface API error bodies (400/401/404/429) next to the button.
 
@@ -279,14 +260,13 @@ Default note if cookie_note is blank:
 note and recipient_name must not be blank/whitespace.
 gift_id must be cookies-4 or cookies-12.
 
-### 3) Show checkout or monthly success
+### 3) Show checkout
 
-The create-order response includes checkout_url (string or null).
-- If checkout_url is set: show a "Pay for cookies" button/link that opens it in a new tab.
-- If checkout_url is null: monthly billing is on. Show success ("Cookies queued — billed monthly"). Do not error.
+The create-order response includes checkout_url.
+- Show a "Pay for cookies" button/link that opens it in a new tab.
 - Do not try to charge a card via the API.
 - Optionally poll GET /gift-orders/{id} for payment_status and status.
-- After per-order payment succeeds, status becomes queued. Monthly orders use payment_status "owed" until the month-end charge.
+- After payment succeeds, status becomes queued.
 
 ## Implementation notes
 
@@ -302,7 +282,7 @@ The create-order response includes checkout_url (string or null).
 1. Open a test deal with name, email, cookie_note, and either street/city/state/ZIP or blank address fields. Confirm a **Send cookies** button is visible on the deal (not a stage change). Click it.
 2. Confirm a prospect appears at https://www.closeandkeep.com/prospects
 3. Confirm an order appears under Orders.
-4. If checkout_url is set, open it and complete Stripe Checkout. If checkout_url is null, confirm the CRM shows monthly-queued success (not an error).
+4. Open checkout_url and complete Stripe Checkout.
 ````
 
 Live request examples (same as [the API page](https://www.closeandkeep.com/developers)):
@@ -318,10 +298,9 @@ Live request examples (same as [the API page](https://www.closeandkeep.com/devel
 1. In your CRM, open a test deal with a real contact name and email you control.
 2. Fill **Cookie note**. Optional: fill **Cookie company** for office / building delivery. Leave street / city / state / ZIP blank the first time (tests the “email them for shipping” path).
 3. Click **Send cookies** (the button on the deal — not a stage change).
-4. If you are paying per order, confirm the CRM shows a **Pay for cookies** / Checkout link and complete Stripe Checkout.
-5. If you turned on **Pay monthly**, confirm the CRM shows queued/billed-monthly success (no Checkout link).
-6. In CloseAndKeep, open **Prospects** and **Orders** and confirm the records exist.
-7. Confirm the recipient gets the address-request email (if address was blank).
+4. Confirm the CRM shows a **Pay for cookies** / Checkout link and complete Stripe Checkout.
+5. In CloseAndKeep, open **Prospects** and **Orders** and confirm the records exist.
+6. Confirm the recipient gets the address-request email (if address was blank).
 
 If the CRM call fails, check:
 

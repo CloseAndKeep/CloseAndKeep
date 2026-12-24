@@ -41,7 +41,7 @@ def send_due_address_request_followups(db: Session) -> dict[str, int]:
     candidates = db.scalars(
         select(GiftOrderModel).where(
             GiftOrderModel.status == "no_address",
-            GiftOrderModel.payment_status.in_(["authorized", "owed"]),
+            GiftOrderModel.payment_status == "authorized",
             or_(
                 GiftOrderModel.shipping_address.is_(None),
                 GiftOrderModel.shipping_address == "",
@@ -68,7 +68,7 @@ def send_due_address_request_followups(db: Session) -> dict[str, int]:
             .where(
                 GiftOrderModel.id == order.id,
                 GiftOrderModel.status == "no_address",
-                GiftOrderModel.payment_status.in_(["authorized", "owed"]),
+                GiftOrderModel.payment_status == "authorized",
                 GiftOrderModel.address_request_followup_sent_at.is_(None),
                 or_(
                     GiftOrderModel.shipping_address.is_(None),
@@ -117,14 +117,14 @@ def expire_due_address_request_holds(db: Session) -> dict[str, int]:
     """Cancel holds past address_request_expires_at and email the AE once.
 
     Approach B: expire_address_request_hold returns True only on the
-    no_address+(authorized|owed) → canceled transition, so a later webhook
+    no_address+authorized → canceled transition, so a later webhook
     or public-token hit will not send a second seller email.
     """
     now = datetime.now(UTC)
     candidates = db.scalars(
         select(GiftOrderModel).where(
             GiftOrderModel.status == "no_address",
-            GiftOrderModel.payment_status.in_(["authorized", "owed"]),
+            GiftOrderModel.payment_status == "authorized",
             GiftOrderModel.address_request_expires_at.is_not(None),
             GiftOrderModel.address_request_expires_at <= now,
         )

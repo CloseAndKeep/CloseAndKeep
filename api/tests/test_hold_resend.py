@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from conftest import create_prospect, signup
+from conftest import signup
 
 from app.db import SessionLocal
-from app.models import GiftOrderModel, UserModel
+from app.models import GiftOrderModel
 
 
 def _request_payload(prospect_id: int, **overrides) -> dict:
@@ -52,17 +52,6 @@ def _expire_hold(order_id: int, auth_client) -> None:
         db.add(row)
         db.commit()
     assert auth_client.get(f"/public/address-requests/{token}").status_code == 404
-
-
-def _enable_monthly_with_pm(user_id: int) -> None:
-    with SessionLocal() as db:
-        user = db.get(UserModel, user_id)
-        assert user is not None
-        user.billing_mode = "monthly"
-        user.stripe_customer_id = "cus_test_123"
-        user.stripe_default_payment_method_id = "pm_test_card"
-        db.add(user)
-        db.commit()
 
 
 def test_expired_holds_empty_for_fresh_seller(auth_client):
@@ -197,51 +186,6 @@ def test_resend_creates_new_authorize_checkout(
 
     queue = auth_client.get("/gift-orders/expired-holds")
     assert queue.json() == []
-
-
-def test_resend_monthly_owed_mints_token_without_checkout(
-    auth_client, stripe_stub, monkeypatch
-):
-    import app.stripe_payments as sp
-
-    recipient_mail: dict = {}
-    monkeypatch.setattr(
-        sp, "send_recipient_address_request", lambda **kw: recipient_mail.update(kw)
-    )
-    monkeypatch.setattr(sp, "send_seller_address_hold_expired", lambda **kw: None)
-
-    me = auth_client.get("/auth/me").json()
-    _enable_monthly_with_pm(me["user_id"])
-    prospect = create_prospect(auth_client)
-
-    created = auth_client.post(
-        "/gift-orders",
-        json=_request_payload(prospect["id"]),
-    )
-    assert created.status_code == 201, created.text
-    assert created.json()["checkout_url"] is None
-    assert created.json()["payment_status"] == "owed"
-    order_id = created.json()["id"]
-    assert not stripe_stub.session_create_calls
-
-    _expire_hold(order_id, auth_client)
-    recipient_mail.clear()
-    stripe_stub.session_create_calls.clear()
-
-    resp = auth_client.post(f"/gift-orders/{order_id}/resend-address")
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    assert body["checkout_url"] is None
-    assert body["status"] == "no_address"
-    assert body["payment_status"] == "owed"
-    assert recipient_mail["recipient_email"] == "dana@example.com"
-    assert "/ship/" in recipient_mail["address_form_url"]
-    assert not stripe_stub.session_create_calls
-
-    with SessionLocal() as db:
-        row = db.get(GiftOrderModel, order_id)
-        assert row.address_request_token
-        assert row.stripe_payment_intent_id is None
 
 
 def test_resend_rejects_active_hold(auth_client, prospect_id, stripe_stub, monkeypatch):

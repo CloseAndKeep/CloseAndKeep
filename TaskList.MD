@@ -199,7 +199,6 @@ Billing is **one-time per gift order** via Stripe Checkout (`mode: payment`). No
 - [x] `/gifts` (redirects to `/orders/new`)
 - [x] `/orders`, `/orders/new`, `/orders/[id]` (wired to API)
 - [x] `/follow-ups` — placeholder “coming soon” (**deferred** backend; no mock data)
-- [x] `/billing` (payment history, wired to API)
 - [x] `/api-keys` (create / list / revoke)
 - [x] `/ship/[token]` (public recipient address form)
 - [x] `/support` and `/developers` (marketing)

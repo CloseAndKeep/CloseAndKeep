@@ -100,16 +100,6 @@ def test_needs_attention_buckets(auth_client, prospect_id):
         address_request_expires_at=now + timedelta(days=4),
         requested_at=now - timedelta(minutes=4),
     )
-    owed_id = _insert_order(
-        owner_user_id=owner_id,
-        prospect_id=prospect_id,
-        recipient_name="Owed Pat",
-        status="no_address",
-        payment_status="owed",
-        address_request_token="tok_owed",
-        address_request_expires_at=now + timedelta(days=3),
-        requested_at=now - timedelta(minutes=3),
-    )
     expired_id = _insert_order(
         owner_user_id=owner_id,
         prospect_id=prospect_id,
@@ -153,10 +143,7 @@ def test_needs_attention_buckets(auth_client, prospect_id):
         _item(unpaid_address_id, "Unpaid Address", "no_address"),
         _item(unpaid_id, "Unpaid Dana", "pending_payment"),
     ]
-    assert body["no_address"] == [
-        _item(owed_id, "Owed Pat", "no_address"),
-        _item(waiting_id, "Waiting Sam", "no_address"),
-    ]
+    assert body["no_address"] == [_item(waiting_id, "Waiting Sam", "no_address")]
     assert body["just_shipped"] == [_item(shipped_id, "Shipped Riley", "shipped")]
     assert expired_id not in {item["id"] for item in body["no_address"]}
     assert expired_id not in {item["id"] for item in body["unpaid"]}

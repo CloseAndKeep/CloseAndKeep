@@ -52,9 +52,6 @@ def _enable_auto_order(user_id: int, *, gift_id: str = "cookies-4") -> None:
     try:
         user = db.get(UserModel, user_id)
         assert user is not None
-        user.billing_mode = "monthly"
-        user.stripe_customer_id = "cus_test_123"
-        user.stripe_default_payment_method_id = "pm_test_card"
         user.auto_order_enabled = True
         user.auto_order_gift_id = gift_id
         db.add(user)
