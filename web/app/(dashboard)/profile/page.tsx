@@ -1,9 +1,14 @@
 "use client";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Camera, UserRound } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { apiFetch, fetchErrorMessage } from "@/lib/api";
+import { fulfillReturningCheckout } from "@/lib/checkout-return";
+import { useReloadOnPageRestore } from "@/lib/page-restore";
 
 type MeResponse = {
   user_id: number;
@@ -18,6 +23,27 @@ type MeResponse = {
   crm_connected?: boolean;
 };
 
+/** GET /auth/me/payment-method: the card on file, or null. */
+type SavedCard = {
+  brand: string | null;
+  last4: string | null;
+};
+
+const CARD_BRAND_LABELS: Record<string, string> = {
+  amex: "American Express",
+  diners: "Diners Club",
+  discover: "Discover",
+  jcb: "JCB",
+  mastercard: "Mastercard",
+  unionpay: "UnionPay",
+  visa: "Visa",
+};
+
+function savedCardLabel(card: SavedCard): string {
+  const brand = card.brand ? (CARD_BRAND_LABELS[card.brand] ?? card.brand) : "Card";
+  return card.last4 ? `${brand} ending in ${card.last4}` : brand;
+}
+
 function initialsFor(name: string | null, email: string): string {
   const trimmed = (name || "").trim();
   if (trimmed) {
@@ -31,6 +57,11 @@ function initialsFor(name: string | null, email: string): string {
 }
 
 export default function ProfilePage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  // Stripe Checkout returns here after saving a card (success) or backing out (cancel).
+  const checkoutReturn = searchParams.get("payment");
+  const checkoutSessionId = searchParams.get("session_id");
   const fileRef = useRef<HTMLInputElement>(null);
   const [me, setMe] = useState<MeResponse | null>(null);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
@@ -48,6 +79,15 @@ export default function ProfilePage() {
   const [billingError, setBillingError] = useState<string | null>(null);
   const [billingSuccess, setBillingSuccess] = useState<string | null>(null);
   const [billingLoading, setBillingLoading] = useState(false);
+
+  const [savedCard, setSavedCard] = useState<SavedCard | null>(null);
+  const [cardLoading, setCardLoading] = useState(true);
+  const [cardLoadError, setCardLoadError] = useState<string | null>(null);
+  const [cardReloads, setCardReloads] = useState(0);
+  const [cardSaved, setCardSaved] = useState(false);
+  const [cardBusy, setCardBusy] = useState(false);
+  const [cardError, setCardError] = useState<string | null>(null);
+  useReloadOnPageRestore();
 
   useEffect(() => {
     return () => {
@@ -93,6 +133,52 @@ export default function ProfilePage() {
       active = false;
     };
   }, []);
+
+  // Handle the Checkout return first, then clean the URL; the card loads once it is clean.
+  useEffect(() => {
+    if (!checkoutReturn) return;
+    let active = true;
+
+    async function handleCheckoutReturn() {
+      if (checkoutReturn === "success" && checkoutSessionId) {
+        const charged = await fulfillReturningCheckout(checkoutSessionId);
+        if (!active) return;
+        setCardSaved(charged !== null);
+      }
+      router.replace("/profile");
+    }
+
+    void handleCheckoutReturn();
+    return () => {
+      active = false;
+    };
+  }, [checkoutReturn, checkoutSessionId, router]);
+
+  useEffect(() => {
+    if (checkoutReturn) return;
+    let active = true;
+
+    async function loadCard() {
+      setCardLoading(true);
+      setCardLoadError(null);
+      try {
+        const card = await apiFetch<SavedCard | null>("/auth/me/payment-method", {
+          errorMessage: "Unable to load your card on file.",
+        });
+        if (!active) return;
+        setSavedCard(card);
+      } catch (loadError) {
+        if (!active) return;
+        setCardLoadError(fetchErrorMessage(loadError, "Unable to load your card on file."));
+      }
+      setCardLoading(false);
+    }
+
+    void loadCard();
+    return () => {
+      active = false;
+    };
+  }, [checkoutReturn, cardReloads]);
 
   async function refreshAvatar(hasAvatar: boolean) {
     if (!hasAvatar) {
@@ -150,6 +236,42 @@ export default function ProfilePage() {
       );
     } finally {
       setUploading(false);
+    }
+  }
+
+  async function addCard() {
+    setCardBusy(true);
+    setCardError(null);
+    try {
+      const data = await apiFetch<{ checkout_url: string }>("/auth/me/payment-method/setup", {
+        method: "POST",
+        errorMessage: "Unable to start checkout.",
+      });
+      window.location.href = data.checkout_url;
+    } catch (setupError) {
+      setCardError(fetchErrorMessage(setupError, "Unable to start checkout."));
+      setCardBusy(false);
+    }
+  }
+
+  async function removeCard() {
+    if (!window.confirm("Remove your card on file? Your next order will ask for a card at checkout.")) {
+      return;
+    }
+    setCardBusy(true);
+    setCardError(null);
+    try {
+      const updated = await apiFetch<MeResponse>("/auth/me/payment-method", {
+        method: "DELETE",
+        errorMessage: "Unable to remove your card.",
+      });
+      setMe(updated);
+      setSavedCard(null);
+      setCardSaved(false);
+    } catch (removeError) {
+      setCardError(fetchErrorMessage(removeError, "Unable to remove your card."));
+    } finally {
+      setCardBusy(false);
     }
   }
 
@@ -319,6 +441,66 @@ export default function ProfilePage() {
         )}
       </div>
 
+      {!loading && me && !me.is_guest ? (
+        <div className="mt-6 rounded-2xl border border-stone-200/90 bg-white/90 p-8 shadow-sm">
+          <h2 className="font-display text-xl text-espresso">Card on file</h2>
+          <p className="mt-1 text-sm text-stone-600">
+            Each gift order is charged to this card. Stripe stores it; we never see the full
+            number.{" "}
+            <Link href="/terms#saved-card" className="text-wood-dark hover:underline">
+              How we use your card
+            </Link>
+          </p>
+
+          <div className="mt-6 space-y-4">
+            {cardSaved ? (
+              <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+                Card saved.
+              </p>
+            ) : null}
+            {cardError ? (
+              <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+                {cardError}
+              </p>
+            ) : null}
+
+            {cardLoading ? (
+              <p className="text-sm text-stone-500">Loading card…</p>
+            ) : cardLoadError ? (
+              <>
+                <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+                  {cardLoadError}
+                </p>
+                <Button variant="secondary" onClick={() => setCardReloads((count) => count + 1)}>
+                  Retry
+                </Button>
+              </>
+            ) : savedCard ? (
+              <>
+                <p className="text-base text-espresso">{savedCardLabel(savedCard)}</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="secondary" disabled={cardBusy} onClick={() => void addCard()}>
+                    Replace card
+                  </Button>
+                  <Button variant="ghost" disabled={cardBusy} onClick={() => void removeCard()}>
+                    Remove card
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-sm text-stone-600">
+                  No card on file. You&apos;ll add one at checkout on your next order.
+                </p>
+                <Button disabled={cardBusy} onClick={() => void addCard()}>
+                  Add card
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+      ) : null}
+
       {!loading && me && !me.is_guest && me.crm_connected ? (
         <div className="mt-6 rounded-2xl border border-stone-200/90 bg-white/90 p-8 shadow-sm">
           <h2 className="font-display text-xl text-espresso">Auto-order</h2>
@@ -357,7 +539,8 @@ export default function ProfilePage() {
                     When a deal hits your trigger stage, create a cookie order
                     using Cookie Note and street / city / state / ZIP from the CRM.
                     If those address fields are blank, we email the recipient for
-                    shipping; otherwise the order is ready to pay.
+                    shipping; otherwise we charge your card on file, or email you a
+                    checkout link if there is none.
                   </span>
                 </span>
               </label>
