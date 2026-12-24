@@ -35,6 +35,7 @@ from ..shipping_address import (
 from ..stripe_payments import (
     AUTO_ORDER_GIFT_IDS,
     _gift_label,
+    discard_unplaced_orders,
     order_url,
     place_orders,
 )
@@ -411,8 +412,7 @@ def _create_auto_order(
     except HTTPException:
         # Nothing was charged and no one was emailed.
         logger.exception("Auto-order payment failed order_id=%s", order.id)
-        db.delete(order)
-        db.commit()
+        discard_unplaced_orders([order], db)
         return {"status": "error", "reason": "checkout_failed"}
 
     if checkout_url:
@@ -422,7 +422,7 @@ def _create_auto_order(
             gift_label=_gift_label(gift_id),
             checkout_url=checkout_url,
             order_url=order_url(order.id),
-            kind="declined" if had_card else ("pay" if has_address else "add_card"),
+            kind=_auto_order_checkout_kind(had_card, owner, has_address),
         )
     return {
         "status": "auto_ordered",
@@ -432,6 +432,16 @@ def _create_auto_order(
         "order_status": order.status,
         "has_shipping_address": has_address,
     }
+
+
+def _auto_order_checkout_kind(had_card: bool, owner: UserModel, has_address: bool) -> str:
+    """Why the seller is needed in Checkout: send_auto_order_checkout's ``kind``."""
+    if had_card and owner.stripe_default_payment_method_id:
+        return "declined"
+    if had_card:
+        # The card was dropped with a replaced Stripe customer, so it was never charged.
+        return "add_card"
+    return "pay" if has_address else "add_card"
 
 
 def process_stage_completed_reminder(

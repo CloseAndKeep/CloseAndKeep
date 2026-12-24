@@ -95,6 +95,7 @@ from .stripe_payments import (
     close_checkout_before_cancel,
     complete_checkout,
     create_checkout_session,
+    discard_unplaced_orders,
     ensure_stripe_webhook_configured,
     forget_card_after_brand_change,
     fulfill_checkout,
@@ -103,6 +104,7 @@ from .stripe_payments import (
     order_payment_state,
     order_url,
     place_orders,
+    release_waiting_order_from_checkout,
     remove_saved_card,
     saved_card_summary,
     settle_saved_card_charge,
@@ -1540,9 +1542,10 @@ def setup_my_payment_method(
 @app.get("/auth/me/payment-method", response_model=SavedCardResponse | None)
 def get_my_payment_method(
     current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> dict[str, str | None] | None:
     """Brand and last 4 digits of the card on file, or null when there is none."""
-    return saved_card_summary(current_user)
+    return saved_card_summary(current_user, db)
 
 
 @app.delete("/auth/me/payment-method")
@@ -1711,10 +1714,12 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)) -> dic
 )
 def fulfill_my_checkout(
     session_id: str,
+    request: Request,
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> CheckoutReturnResponse:
     """Fulfill the Checkout the seller just returned from, before the page renders."""
+    _enforce_order_create_rate_limit(request, current_user)
     return CheckoutReturnResponse(charged=fulfill_returning_checkout(session_id, current_user, db))
 
 
@@ -2002,8 +2007,7 @@ def create_gift_order(
     except HTTPException:
         # Payment could not start (e.g. Stripe not configured). Don't leave
         # behind an unpayable pending order.
-        db.delete(order)
-        db.commit()
+        discard_unplaced_orders([order], db)
         raise
 
     db.refresh(order)
@@ -2182,11 +2186,7 @@ async def import_gift_orders_csv(
     except Exception:
         # Roll back any orders created for this batch so a failed Stripe setup
         # does not leave unpaid orphans behind.
-        for order in staged_orders:
-            db_order = db.get(GiftOrderModel, order.id) if order.id else None
-            if db_order:
-                db.delete(db_order)
-        db.commit()
+        discard_unplaced_orders(staged_orders, db)
         raise
 
     return GiftOrderImportResponse(created=created, batch_checkout_url=batch_checkout_url)
@@ -2267,7 +2267,7 @@ def _decline_gift_order(
             note=order.note,
             already_submitted=True,
         )
-    close_checkout_before_cancel(order, db)
+    release_waiting_order_from_checkout(order, db)
     order.payment_status = "canceled"
     order.status = "canceled"
     record_address_outcome(order, "decline", channel, db)

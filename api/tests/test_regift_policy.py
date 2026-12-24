@@ -393,3 +393,23 @@ def test_regift_ignores_an_order_still_waiting_on_checkout(auth_client, stripe_s
 
     second = _post_stage(auth_client, connection_id, "006UNPAID2")
     assert second.json()["status"] == "auto_ordered"
+
+
+def test_auto_order_card_dropped_with_replaced_customer_asks_to_add_card(
+    auth_client, stripe_stub, monkeypatch
+):
+    me = auth_client.get("/auth/me").json()
+    connection_id = _seed_crm(me["user_id"])
+    _enable_auto_order(me["user_id"])
+    save_card_db("seller@example.com")
+    stripe_stub.retrieved_customer = None  # the stored customer is gone, so a new one is made
+    checkout_emails: list[dict] = []
+    monkeypatch.setattr(
+        "app.integrations.reminders.send_auto_order_checkout",
+        lambda **kw: checkout_emails.append(kw),
+    )
+
+    _post_stage(auth_client, connection_id, "006NEWCUSTOMER", **SHIP_TO)
+
+    assert [kw["kind"] for kw in checkout_emails] == ["add_card"]
+    assert stripe_stub.payment_intent_create_calls == []

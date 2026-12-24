@@ -215,11 +215,23 @@ class GiftOrderModel(Base):
     stripe_payment_intent_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     stripe_price_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # Set while a saved-card charge for this order awaits Stripe's outcome; cleared
-    # when it settles. The key is the charge's idempotency key.
+    # when it settles. The key is the charge's idempotency key, stored with the exact
+    # request parameters so a lost request can be re-sent unchanged.
     saved_card_charge_started_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
     saved_card_charge_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    saved_card_charge_customer_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    saved_card_charge_payment_method_id: Mapped[str | None] = mapped_column(
+        String(255), nullable=True
+    )
+    saved_card_charge_amount: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    saved_card_charge_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    saved_card_charge_context: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # Last time a lost charge was re-sent or looked up, so polling can't flood Stripe.
+    saved_card_charge_reconciled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # Set when the last saved-card charge was declined; the seller must pay another way.
     saved_card_declined_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

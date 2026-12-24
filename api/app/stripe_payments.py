@@ -5,13 +5,13 @@ from __future__ import annotations
 import logging
 import time
 from collections import Counter
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from urllib.parse import urlparse
 
 import stripe
 from fastapi import HTTPException
-from sqlalchemy import case, select, update
+from sqlalchemy import case, or_, select, update
 from sqlalchemy.orm import Session
 
 from .config import GIFT_CATALOG, settings, stripe_price_for_gift
@@ -261,13 +261,14 @@ def send_address_request_for_order(order: GiftOrderModel, db: Session) -> GiftOr
     return order
 
 
-def _close_checkout(order: GiftOrderModel, db: Session) -> bool:
+def _close_checkout(order: GiftOrderModel, db: Session, *, canceling: bool = False) -> bool:
     """Close the order's Checkout so it can't be paid there any more.
 
     Returns True when that Checkout already paid for this order (it is fulfilled
-    here). Otherwise the order leaves the session, and other orders on an expired
-    batch Checkout get a new one. Raises HTTPException while a payment is still
-    processing or when Stripe can't confirm the Checkout is closed.
+    here; an order being canceled gets no address request). Otherwise the order
+    leaves the session, and other orders on an expired batch Checkout get a new
+    one. Raises HTTPException while a payment is still processing or when Stripe
+    can't confirm the Checkout is closed.
     """
     session_id = order.stripe_checkout_session_id
     if not session_id:
@@ -285,7 +286,8 @@ def _close_checkout(order: GiftOrderModel, db: Session) -> bool:
             session = None
         status = _field(session, "status")
         if status == "complete" and _field(session, "payment_status") != "unpaid":
-            fulfill_checkout(session_id, db)
+            canceled_id = order.id if canceling else None
+            fulfill_checkout(session_id, db, no_address_request_for=canceled_id)
             line_items = _order_ids_from_metadata(_field(session, "metadata"), _LINE_ITEM_ORDER_IDS)
             return order.id in line_items
         if status == "complete":
@@ -310,6 +312,11 @@ def _close_checkout(order: GiftOrderModel, db: Session) -> bool:
     return False
 
 
+_ALREADY_PAID_NOT_CANCELED = (
+    "This order was already paid for, so it was not canceled. No refund was made."
+)
+
+
 def close_checkout_before_cancel(order: GiftOrderModel, db: Session) -> None:
     """Make sure an unpaid order can't still be paid for once it is canceled.
 
@@ -319,15 +326,33 @@ def close_checkout_before_cancel(order: GiftOrderModel, db: Session) -> None:
     """
     if order.payment_status != "pending" or order.status == "canceled":
         return
+    reconcile_saved_card_charge([order], db)
+    if order.payment_status == "paid":
+        raise HTTPException(status_code=409, detail=_ALREADY_PAID_NOT_CANCELED)
     _refuse_while_charging([order])
-    if _close_checkout(order, db):
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                "This order was already paid for, so it was not canceled. "
-                "No refund was made."
-            ),
-        )
+    if _close_checkout(order, db, canceling=True):
+        raise HTTPException(status_code=409, detail=_ALREADY_PAID_NOT_CANCELED)
+
+
+def release_waiting_order_from_checkout(order: GiftOrderModel, db: Session) -> None:
+    """Take an order waiting on its address out of its Checkout, for a recipient's decline.
+
+    It was never a line item, so nothing was paid for it and the decline doesn't
+    depend on Stripe. The session is expired only when no other uncanceled order
+    uses it; if Stripe fails, the decline still goes ahead.
+    """
+    session_id = order.stripe_checkout_session_id
+    if not session_id:
+        return
+    _unlink_from_checkout([order], session_id, db)
+    if any(o.status != "canceled" for o in _orders_sharing_checkout_session(session_id, db)):
+        return
+    try:
+        ensure_stripe_configured()
+        # Stripe: API reference > Expire a Checkout Session
+        stripe.checkout.Session.expire(session_id)
+    except (stripe.error.StripeError, HTTPException):
+        logger.exception("Couldn't expire Checkout session=%s after a decline", session_id)
 
 
 def _replace_shared_checkout(session_id: str, canceled: GiftOrderModel, db: Session) -> None:
@@ -454,7 +479,9 @@ def _unlink_from_checkout(orders: list[GiftOrderModel], session_id: str, db: Ses
     return unlinked
 
 
-def fulfill_checkout(session_id: str, db: Session) -> None:
+def fulfill_checkout(
+    session_id: str, db: Session, *, no_address_request_for: int | None = None
+) -> None:
     """Fulfill a completed Checkout Session. Safe to call repeatedly or concurrently.
 
     The webhook, the Checkout landing page and the order page call this. The
@@ -463,7 +490,8 @@ def fulfill_checkout(session_id: str, db: Session) -> None:
     address get their address request and leave the session. The card Checkout
     saved becomes the seller's card on file.
     """
-    _fulfill_session(_retrieve_checkout_for_fulfillment(session_id), db)
+    session = _retrieve_checkout_for_fulfillment(session_id)
+    _fulfill_session(session, db, no_address_request_for=no_address_request_for)
 
 
 def fulfill_returning_checkout(session_id: str, user: UserModel, db: Session) -> bool:
@@ -498,7 +526,9 @@ def _retrieve_checkout_for_fulfillment(session_id: str) -> object:
     )
 
 
-def _fulfill_session(session: object, db: Session) -> None:
+def _fulfill_session(
+    session: object, db: Session, *, no_address_request_for: int | None = None
+) -> None:
     # An open setup-mode session already reports no_payment_required, so check status too.
     if _field(session, "status") != "complete" or _field(session, "payment_status") == "unpaid":
         return
@@ -519,7 +549,8 @@ def _fulfill_session(session: object, db: Session) -> None:
         db.commit()
         _mark_orders_paid(paid, db)
     for order in waiting:
-        send_address_request_for_order(order, db)
+        if order.id != no_address_request_for:
+            send_address_request_for_order(order, db)
     # The card is saved, so these orders no longer depend on the session.
     _unlink_from_checkout(waiting, session_id, db)
 
@@ -576,7 +607,12 @@ def _detach_payment_method(payment_method_id: str) -> None:
 
 
 def sync_order_payment_from_stripe(order: GiftOrderModel, db: Session) -> GiftOrderModel:
-    """Fulfill the order's Checkout from the order page, in case the webhook is late."""
+    """Catch up on the order's payment from the order page, in case a webhook is late.
+
+    Reconciles a saved-card charge whose answer was lost, then fulfills the order's
+    Checkout.
+    """
+    reconcile_saved_card_charge([order], db)
     if order.payment_status == "paid" or not order.stripe_checkout_session_id:
         return order
     fulfill_checkout(order.stripe_checkout_session_id, db)
@@ -847,17 +883,24 @@ def create_checkout_session(
 
 
 _CARD_DECLINED = "Your card on file was declined."
-# Who hears about a failed saved-card charge: at placement the seller is on the
-# page and goes to Checkout; after an address arrives they get an email.
+_CANT_BE_CHARGED = "Your card on file can't be charged."
+# The step a charge is made at. It is part of the idempotency key, so the same
+# orders charged at placement and again after an address arrives are two requests.
 _PLACEMENT = "placement"
 _ADDRESS = "address"
+# Stripe: Error handling. A request whose answer was lost is re-sent with the same
+# key and parameters within the first 24 hours (while Stripe keeps the key), or
+# reconciled before the operation is repeated.
+_RECONCILE_AFTER = timedelta(minutes=2)
+_RECONCILE_EVERY = timedelta(minutes=1)
+_RESEND_UNTIL = timedelta(hours=23)
 
 
 class SavedCardChargeFailed(Exception):
     """The card on file couldn't pay, and nothing was charged.
 
     ``message`` is safe to show the seller. ``first_report`` is False when the
-    payment_intent.payment_failed webhook settled this decline first.
+    payment_intent.payment_failed webhook settled this decline first (and emailed).
     """
 
     def __init__(self, message: str, *, first_report: bool = True) -> None:
@@ -877,31 +920,118 @@ def _charge_idempotency_key(
     return f"saved-card-charge-{sha256(request.encode()).hexdigest()}"
 
 
-def _start_charge(orders: list[GiftOrderModel], key: str, db: Session) -> None:
+def _claim_charge(orders: list[GiftOrderModel], db: Session) -> datetime:
+    """Mark the orders as being charged before any Stripe call, or raise 409.
+
+    One conditional UPDATE, so of two requests charging the same order only one
+    goes on. Returns the claim time, which identifies this claim until the request
+    parameters are recorded.
+    """
+    claimed_at = datetime.now(UTC)
+    claimed = db.execute(
+        update(GiftOrderModel)
+        .where(
+            GiftOrderModel.id.in_([o.id for o in orders]),
+            GiftOrderModel.saved_card_charge_started_at.is_(None),
+        )
+        .values(saved_card_charge_started_at=claimed_at, saved_card_charge_reconciled_at=None)
+    ).rowcount
+    db.commit()
+    if claimed != len(orders):
+        _release_claim(orders, claimed_at, db)
+        raise HTTPException(status_code=409, detail=_CHARGE_IN_FLIGHT)
+    return claimed_at
+
+
+def _release_claim(orders: list[GiftOrderModel], claimed_at: datetime, db: Session) -> None:
+    """Undo a claim made before any charge request was sent."""
+    db.execute(
+        update(GiftOrderModel)
+        .where(
+            GiftOrderModel.id.in_([o.id for o in orders]),
+            GiftOrderModel.saved_card_charge_started_at == claimed_at,
+            GiftOrderModel.saved_card_charge_key.is_(None),
+        )
+        .values(saved_card_charge_started_at=None)
+        # Compared in SQL only: SQLite returns these timestamps without a time zone.
+        .execution_options(synchronize_session=False)
+    )
+    db.commit()
     for order in orders:
-        order.saved_card_charge_started_at = datetime.now(UTC)
+        db.refresh(order)
+
+
+def _record_charge_request(
+    orders: list[GiftOrderModel],
+    *,
+    key: str,
+    customer_id: str,
+    payment_method_id: str,
+    amount: int,
+    currency: str,
+    context: str,
+    db: Session,
+) -> None:
+    """Store the key and exact parameters before sending, so a lost request can be re-sent."""
+    for order in orders:
         order.saved_card_charge_key = key
+        order.saved_card_charge_customer_id = customer_id
+        order.saved_card_charge_payment_method_id = payment_method_id
+        order.saved_card_charge_amount = amount
+        order.saved_card_charge_currency = currency
+        order.saved_card_charge_context = context
         order.saved_card_declined_at = None
     db.commit()
 
 
+def _charge_request(orders: list[GiftOrderModel]) -> dict:
+    """PaymentIntent.create parameters for the recorded charge; identical on every send."""
+    first = orders[0]
+    key = first.saved_card_charge_key
+    return {
+        "amount": first.saved_card_charge_amount,
+        "currency": first.saved_card_charge_currency,
+        "customer": first.saved_card_charge_customer_id,
+        "payment_method": first.saved_card_charge_payment_method_id,
+        "off_session": True,
+        "confirm": True,
+        "metadata": {
+            "user_id": str(first.owner_user_id),
+            "payment": _SAVED_CARD_CHARGE,
+            "charge_context": first.saved_card_charge_context,
+            "saved_card_charge_key": key,
+            **_order_ids_metadata(_CHARGED_ORDER_IDS, orders),
+        },
+        "idempotency_key": key,
+    }
+
+
 def _settle_charge(
-    orders: list[GiftOrderModel], key: str, db: Session, *, declined: bool = False
+    orders: list[GiftOrderModel], key: str | None, db: Session, *, declined: bool = False
 ) -> bool:
     """Clear the charge's in-flight mark, noting a decline. True only for the first caller.
 
-    The synchronous charge and its payment_intent webhook both call this, so
-    whichever settles the charge second changes nothing.
+    The synchronous charge, its payment_intent webhook and reconciliation all call
+    this, so whichever settles the charge second changes nothing.
     """
     settled = db.execute(
         update(GiftOrderModel)
         .where(
             GiftOrderModel.id.in_([o.id for o in orders]),
-            GiftOrderModel.saved_card_charge_key == key,
+            GiftOrderModel.saved_card_charge_started_at.is_not(None),
+            GiftOrderModel.saved_card_charge_key.is_(None)
+            if key is None
+            else GiftOrderModel.saved_card_charge_key == key,
         )
         .values(
             saved_card_charge_started_at=None,
             saved_card_charge_key=None,
+            saved_card_charge_customer_id=None,
+            saved_card_charge_payment_method_id=None,
+            saved_card_charge_amount=None,
+            saved_card_charge_currency=None,
+            saved_card_charge_context=None,
+            saved_card_charge_reconciled_at=None,
             saved_card_declined_at=datetime.now(UTC) if declined else None,
         )
     ).rowcount
@@ -937,6 +1067,33 @@ def _tell_seller_payment_needed(orders: list[GiftOrderModel], reason: str, db: S
     )
 
 
+def _settle_decline_by_email(
+    orders: list[GiftOrderModel], key: str | None, reason: str, db: Session
+) -> None:
+    """Settle a decline away from the seller's request: the first settler emails them."""
+    if _settle_charge(orders, key, db, declined=True):
+        _tell_seller_payment_needed(orders, reason, db)
+
+
+def _settle_intent(orders: list[GiftOrderModel], intent: object, key: str, db: Session) -> None:
+    """Settle the charge by the PaymentIntent's status; anything else waits for its webhook."""
+    status = _field(intent, "status")
+    if status == "succeeded":
+        _record_saved_card_payment(orders, str(_field(intent, "id")), key, db)
+    elif status in {"requires_payment_method", "canceled"}:
+        _settle_decline_by_email(orders, key, _CARD_DECLINED, db)
+    else:
+        # Payment status updates: a processing payment settles by webhook.
+        order_ids = [o.id for o in orders]
+        logger.info("Card on file charge pending orders=%s status=%s", order_ids, status)
+
+
+def _decline_reason(exc: stripe.error.StripeError) -> str:
+    # A CardError is a decline (402). An InvalidRequestError means the card can't be
+    # used at all, for example it was detached in the Stripe Dashboard.
+    return _CARD_DECLINED if isinstance(exc, stripe.error.CardError) else _CANT_BE_CHARGED
+
+
 def _charge_not_attempted(exc: stripe.error.StripeError) -> HTTPException:
     """Stripe didn't run the charge, so placing the order fails cleanly."""
     if isinstance(exc, stripe.error.RateLimitError):
@@ -956,83 +1113,81 @@ def charge_saved_card(
     """Charge the seller's card on file once for ``orders``; success marks them paid.
 
     Raises SavedCardChargeFailed when there is no card or it can't be charged,
-    and HTTPException when Stripe didn't run the charge. A failed charge is never
-    retried automatically. When Stripe's answer is lost, or the payment is still
-    processing, the orders keep their in-flight mark and settle_saved_card_charge
-    settles them from the webhook.
+    and HTTPException when Stripe didn't run the charge (or another request is
+    charging these orders: 409). A failed charge is never retried automatically.
+    When Stripe's answer is lost, or the payment is still processing, the orders
+    keep their in-flight mark until the webhook or reconcile_saved_card_charge
+    settles them.
     """
     if not user.stripe_default_payment_method_id:
         raise SavedCardChargeFailed("There is no card on file.")
-    amount, currency = _expected_amount_for_orders(orders)
+    orders = sorted(orders, key=lambda o: o.id)
+    order_ids = [o.id for o in orders]
+    claimed_at = _claim_charge(orders, db)
     try:
+        amount, currency = _expected_amount_for_orders(orders)
         customer_id = _ensure_stripe_customer(user, db)
     except stripe.error.StripeError as exc:
+        _release_claim(orders, claimed_at, db)
         logger.exception("Couldn't look up the Stripe customer for user_id=%s", user.id)
         raise _charge_not_attempted(exc) from exc
+    except HTTPException:
+        _release_claim(orders, claimed_at, db)
+        raise
     # A replaced Stripe customer drops the card, which belonged to the old one.
     payment_method_id = user.stripe_default_payment_method_id
     if not payment_method_id:
+        _release_claim(orders, claimed_at, db)
         raise SavedCardChargeFailed("There is no card on file.")
 
     key = _charge_idempotency_key(orders, payment_method_id, amount, currency, context)
-    order_ids = [o.id for o in orders]
-    _start_charge(orders, key, db)
+    _record_charge_request(
+        orders,
+        key=key,
+        customer_id=customer_id,
+        payment_method_id=payment_method_id,
+        amount=amount,
+        currency=currency,
+        context=context,
+        db=db,
+    )
     try:
         # Stripe: Set up future payments > Charge the payment method later
-        intent = stripe.PaymentIntent.create(
-            amount=amount,
-            currency=currency,
-            customer=customer_id,
-            payment_method=payment_method_id,
-            off_session=True,
-            confirm=True,
-            metadata={
-                "user_id": str(user.id),
-                "payment": _SAVED_CARD_CHARGE,
-                "charge_context": context,
-                "saved_card_charge_key": key,
-                **_order_ids_metadata(_CHARGED_ORDER_IDS, orders),
-            },
-            idempotency_key=key,
-        )
-    except stripe.error.CardError as exc:
+        intent = stripe.PaymentIntent.create(**_charge_request(orders))
+    except (stripe.error.CardError, stripe.error.InvalidRequestError) as exc:
         # A failed attempt returns 402 and leaves the PaymentIntent requires_payment_method.
-        logger.warning("Card on file declined orders=%s code=%s", order_ids, exc.code)
+        logger.warning("Card on file can't pay orders=%s code=%s", order_ids, exc.code)
         first_report = _settle_charge(orders, key, db, declined=True)
-        raise SavedCardChargeFailed(_CARD_DECLINED, first_report=first_report) from exc
-    except stripe.error.InvalidRequestError as exc:
-        # For example, the card was detached in the Stripe Dashboard.
-        logger.warning("Card on file can't be charged orders=%s code=%s", order_ids, exc.code)
-        first_report = _settle_charge(orders, key, db, declined=True)
-        raise SavedCardChargeFailed(
-            "Your card on file can't be charged.", first_report=first_report
-        ) from exc
+        raise SavedCardChargeFailed(_decline_reason(exc), first_report=first_report) from exc
     except (stripe.error.APIConnectionError, stripe.error.APIError):
         # Stripe: Error handling. The charge may or may not have happened, and the SDK
         # already retried with the same idempotency key. The orders stay marked until
-        # payment_intent.succeeded or payment_intent.payment_failed arrives
-        # (Payment status updates > Monitor a PaymentIntent with webhooks).
+        # payment_intent.succeeded or payment_intent.payment_failed arrives (Payment
+        # status updates > Monitor a PaymentIntent with webhooks), or until
+        # reconcile_saved_card_charge re-sends or looks up the request.
         logger.exception("Card on file charge outcome unknown orders=%s", order_ids)
         return
+    except stripe.error.IdempotencyError as exc:
+        # Stripe: Error handling. Another request with this key is still running, so
+        # this charge may happen: leave it marked in flight.
+        logger.warning("Card on file charge already in progress orders=%s", order_ids)
+        raise HTTPException(status_code=409, detail=_CHARGE_IN_FLIGHT) from exc
     except stripe.error.StripeError as exc:
-        # Stripe: Error handling. Rate limit, authentication, permission and
-        # idempotency errors mean Stripe didn't run the charge.
+        # Stripe: Error handling. Rate limit, authentication and permission errors
+        # mean Stripe didn't run the charge.
         logger.exception("Stripe didn't run the card on file charge orders=%s", order_ids)
         _settle_charge(orders, key, db)
         raise _charge_not_attempted(exc) from exc
-    if _field(intent, "status") == "succeeded":
-        _record_saved_card_payment(orders, intent["id"], key, db)
-    else:
-        # Payment status updates: a processing payment settles by webhook.
-        logger.info("Card on file charge pending orders=%s status=%s", order_ids, intent["status"])
+    _settle_intent(orders, intent, key, db)
 
 
 def settle_saved_card_charge(event_type: str, payment_intent: object, db: Session) -> None:
     """Settle a saved-card charge from its payment_intent webhook.
 
     Same outcome as the synchronous charge, through the same functions, so
-    whichever arrives second changes nothing. PaymentIntents created by Checkout
-    carry no saved-card marker; fulfill_checkout covers them.
+    whichever arrives second changes nothing. A decline the webhook settles first
+    is emailed to the seller, who is no longer waiting on the request. PaymentIntents
+    created by Checkout carry no saved-card marker; fulfill_checkout covers them.
     """
     metadata = _field(payment_intent, "metadata")
     if _field(metadata, "payment") != _SAVED_CARD_CHARGE:
@@ -1043,10 +1198,111 @@ def settle_saved_card_charge(event_type: str, payment_intent: object, db: Sessio
     key = str(_field(metadata, "saved_card_charge_key"))
     if event_type == "payment_intent.succeeded":
         _record_saved_card_payment(orders, str(_field(payment_intent, "id")), key, db)
-    elif _settle_charge(orders, key, db, declined=True):
-        # At placement the seller is on the page, which opens Checkout for them.
-        if _field(metadata, "charge_context") == _ADDRESS:
-            _tell_seller_payment_needed(orders, _CARD_DECLINED, db)
+    else:
+        _settle_decline_by_email(orders, key, _CARD_DECLINED, db)
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def _claim_reconcile_attempt(order: GiftOrderModel, now: datetime, db: Session) -> bool:
+    """True when the order's charge is old enough to reconcile and wasn't tried this minute.
+
+    One conditional UPDATE, so polling the order page sends Stripe at most one
+    request a minute.
+    """
+    claimed = db.execute(
+        update(GiftOrderModel)
+        .where(
+            GiftOrderModel.id == order.id,
+            GiftOrderModel.saved_card_charge_started_at <= now - _RECONCILE_AFTER,
+            or_(
+                GiftOrderModel.saved_card_charge_reconciled_at.is_(None),
+                GiftOrderModel.saved_card_charge_reconciled_at <= now - _RECONCILE_EVERY,
+            ),
+        )
+        .values(saved_card_charge_reconciled_at=now)
+        # Compared in SQL only: SQLite returns these timestamps without a time zone.
+        .execution_options(synchronize_session=False)
+    ).rowcount
+    db.commit()
+    db.refresh(order)
+    return bool(claimed)
+
+
+def _charge_group(order: GiftOrderModel, db: Session) -> list[GiftOrderModel]:
+    """Every order one saved-card charge covers, in the order its request lists them."""
+    if not order.saved_card_charge_key:
+        return [order]
+    return list(
+        db.scalars(
+            select(GiftOrderModel)
+            .where(GiftOrderModel.saved_card_charge_key == order.saved_card_charge_key)
+            .order_by(GiftOrderModel.id)
+        )
+    )
+
+
+def reconcile_saved_card_charge(orders: list[GiftOrderModel], db: Session) -> None:
+    """Settle saved-card charges whose answer never came. Never raises.
+
+    Stripe: Error handling ("retry a connection error with the same key and
+    parameters within the first 24 hours ... or reconcile it before repeating the
+    operation"). Runs once a charge is two minutes old, at most once a minute.
+    Younger than 23 hours, the recorded request is re-sent unchanged with its key.
+    Older, the customer's PaymentIntents since the charge started are listed and
+    matched on the key; with no match nothing was charged and the seller is told.
+    """
+    now = datetime.now(UTC)
+    for order in orders:
+        if not order.saved_card_charge_started_at or not _claim_reconcile_attempt(order, now, db):
+            continue
+        group = _charge_group(order, db)
+        try:
+            _reconcile_charge(group, now, db)
+        except (stripe.error.StripeError, HTTPException):
+            logger.exception("Couldn't reconcile the saved-card charge for order_id=%s", order.id)
+
+
+def _reconcile_charge(group: list[GiftOrderModel], now: datetime, db: Session) -> None:
+    key = group[0].saved_card_charge_key
+    if key is None:
+        # Claimed, but the request was never sent (the process stopped first).
+        _settle_decline_by_email(group, None, "We couldn't charge your card.", db)
+        return
+    ensure_stripe_configured()
+    started_at = _as_utc(group[0].saved_card_charge_started_at)
+    if now - started_at < _RESEND_UNTIL:
+        try:
+            # Stripe: Error handling > retry with the same key and parameters
+            intent = stripe.PaymentIntent.create(**_charge_request(group))
+        except (stripe.error.CardError, stripe.error.InvalidRequestError) as exc:
+            _settle_decline_by_email(group, key, _decline_reason(exc), db)
+            return
+        _settle_intent(group, intent, key, db)
+        return
+    # Stripe: Error handling > reconcile before repeating. List, not Search: Search
+    # is eventually consistent.
+    intents = stripe.PaymentIntent.list(
+        customer=group[0].saved_card_charge_customer_id,
+        created={"gte": int(started_at.timestamp())},
+        limit=100,
+    )
+    match = next(
+        (
+            intent
+            for intent in intents.auto_paging_iter()
+            if _field(_field(intent, "metadata"), "saved_card_charge_key") == key
+        ),
+        None,
+    )
+    if match is not None:
+        _settle_intent(group, match, key, db)
+    elif _settle_charge(group, key, db):
+        _tell_seller_payment_needed(
+            group, "We couldn't confirm a charge to your card, so nothing was charged.", db
+        )
 
 
 def place_orders(
@@ -1082,6 +1338,20 @@ def place_orders(
     return checkout_url
 
 
+def discard_unplaced_orders(orders: list[GiftOrderModel], db: Session) -> None:
+    """Delete new orders whose payment couldn't start (place_orders raised).
+
+    An order with a saved-card charge in flight is kept: Stripe may still charge it.
+    """
+    order_ids = [o.id for o in orders if o.id]
+    db.rollback()
+    for order_id in order_ids:
+        order = db.get(GiftOrderModel, order_id)
+        if order and order.saved_card_charge_started_at is None and order.payment_status != "paid":
+            db.delete(order)
+    db.commit()
+
+
 def complete_checkout(
     order: GiftOrderModel, user: UserModel, db: Session, *, origin: str | None
 ) -> str | None:
@@ -1092,6 +1362,7 @@ def complete_checkout(
     decline, or with no card, Checkout takes a card. Returns the Checkout URL, or
     None when nothing more is needed from the seller.
     """
+    reconcile_saved_card_charge([order], db)
     _check_payable([order], user)
     if order.saved_card_declined_at or not user.stripe_default_payment_method_id:
         return create_checkout_session([order], user, db, origin=origin)
@@ -1105,8 +1376,9 @@ def order_payment_state(order: GiftOrderModel, owner: UserModel | None) -> str:
 
     paid; confirming (a saved-card charge awaits Stripe); declined (the card on
     file was declined, so the seller pays in Checkout); awaiting_address (the
-    recipient was asked for an address and the card on file is charged when it
-    arrives); needs_checkout (the seller hasn't paid yet); canceled.
+    recipient was emailed, or the seller holds their redeem code, and the card on
+    file is charged when the address arrives); needs_checkout (the seller hasn't
+    paid yet); canceled.
     """
     if order.status == "canceled" or order.payment_status == "canceled":
         return "canceled"
@@ -1116,8 +1388,13 @@ def order_payment_state(order: GiftOrderModel, owner: UserModel | None) -> str:
         return "confirming"
     if order.saved_card_declined_at:
         return "declined"
+    recipient_asked = order.address_request_sent_at is not None or (
+        # Without an email the seller shares the redeem code themselves.
+        not order.recipient_email and order.redeem_code is not None
+    )
     if (
         order.status == "no_address"
+        and recipient_asked
         and not order.stripe_checkout_session_id
         and owner is not None
         and owner.stripe_default_payment_method_id
@@ -1143,13 +1420,15 @@ def charge_after_address(order: GiftOrderModel, db: Session) -> None:
     except SavedCardChargeFailed as exc:
         if exc.first_report:
             _tell_seller_payment_needed([order], exc.message, db)
-    except HTTPException:
-        # Nothing was charged. The recipient still sees success.
+    except HTTPException as exc:
+        # The recipient still sees success.
         logger.exception("Couldn't charge the card on file for order_id=%s", order.id)
-        _tell_seller_payment_needed([order], "Our payment processor didn't respond.", db)
+        if exc.status_code != 409:
+            # Nothing was charged. (409: a charge is already in flight and will settle.)
+            _tell_seller_payment_needed([order], "Our payment processor didn't respond.", db)
 
 
-def saved_card_summary(user: UserModel) -> dict[str, str | None] | None:
+def saved_card_summary(user: UserModel, db: Session) -> dict[str, str | None] | None:
     """Brand and last 4 digits of the card on file, read from Stripe and never stored."""
     if not user.stripe_customer_id or not user.stripe_default_payment_method_id:
         return None
@@ -1159,6 +1438,16 @@ def saved_card_summary(user: UserModel) -> dict[str, str | None] | None:
         payment_method = stripe.Customer.retrieve_payment_method(
             user.stripe_customer_id, user.stripe_default_payment_method_id
         )
+    except stripe.error.InvalidRequestError as exc:
+        if exc.code != "resource_missing":
+            raise HTTPException(
+                status_code=502, detail="Unable to load your card. Try again shortly."
+            ) from exc
+        # Detached outside the app, for example in the Stripe Dashboard.
+        logger.warning("Card on file is gone for user_id=%s; forgetting it", user.id)
+        user.stripe_default_payment_method_id = None
+        db.commit()
+        return None
     except stripe.error.StripeError as exc:
         logger.exception("Could not read the card on file for user_id=%s", user.id)
         raise HTTPException(

@@ -690,8 +690,7 @@ _AUTO_ORDER_CHECKOUT_COPY = {
     "pay": ("Complete payment", "Complete payment to send this gift.", "Complete payment"),
     "add_card": (
         "Add your card",
-        "Add your card so we can send this gift. We email them for their shipping address "
-        "and charge your card when they reply.",
+        "Add your card so we can send this gift.",
         "Add your card",
     ),
     "declined": (

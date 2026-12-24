@@ -351,6 +351,23 @@ def test_payment_method_endpoint_reports_a_stripe_failure(auth_client, stripe_st
     assert auth_client.get("/auth/me/payment-method").status_code == 502
 
 
+def test_card_removed_in_the_dashboard_is_forgotten(auth_client, stripe_stub, monkeypatch):
+    def gone(customer_id, payment_method_id, **_kwargs):
+        raise stripe.error.InvalidRequestError(
+            f"No such PaymentMethod: '{payment_method_id}'", "payment_method", code="resource_missing"
+        )
+
+    monkeypatch.setattr(stripe.Customer, "retrieve_payment_method", staticmethod(gone))
+    save_card_db(SELLER)
+
+    resp = auth_client.get("/auth/me/payment-method")
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json() is None
+    assert _card_on_file() is None
+    assert auth_client.get("/auth/me").json()["has_saved_card"] is False
+
+
 def test_setup_endpoint_opens_setup_checkout_back_to_profile(auth_client, stripe_stub):
     resp = auth_client.post("/auth/me/payment-method/setup")
 

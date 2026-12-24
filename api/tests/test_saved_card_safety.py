@@ -207,8 +207,9 @@ def test_processing_charge_is_confirming_until_it_fails(
 
     fetched = auth_client.get(f"/gift-orders/{order['id']}").json()
     assert (fetched["payment_status"], fetched["payment_state"]) == ("pending", "declined")
-    # The charge was made at placement, so the order page tells the seller, not an email.
-    assert mail["payment_needed"] == []
+    # The webhook settled the decline, so the seller has left the page: email them once.
+    (sent,) = mail["payment_needed"]
+    assert sent["order_ids"] == [order["id"]]
 
 
 def test_address_charge_failure_by_webhook_emails_the_seller_once(
@@ -272,7 +273,6 @@ def test_canceled_order_paid_by_a_late_charge_asks_ops_to_refund(
         (stripe.error.RateLimitError("Too many requests"), 503),
         (stripe.error.AuthenticationError("Invalid API key"), 502),
         (stripe.error.PermissionError("Not allowed"), 502),
-        (stripe.error.IdempotencyError("Key reused"), 502),
     ],
 )
 def test_charge_stripe_did_not_run_fails_placement_cleanly(

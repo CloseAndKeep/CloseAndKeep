@@ -15,6 +15,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from types import SimpleNamespace
+
 import pytest
 
 # --- Environment setup (must run before `app.*` is imported) -----------------
@@ -122,6 +124,9 @@ class StripeStub:
         self.payment_intent_create_calls: list[dict] = []
         # Raised by the next PaymentIntent.create calls (see decline_saved_card).
         self.payment_intent_error: Exception | None = None
+        # PaymentIntent.list (reconciling a lost charge) returns these.
+        self.payment_intent_list_calls: list[dict] = []
+        self.listed_payment_intents: list[dict] = []
         self.payment_method_retrieve_calls: list[tuple[str, str]] = []
         self.payment_method_detach_calls: list[str] = []
         self.retrieved_payment_method = {
@@ -241,6 +246,11 @@ class StripeStub:
             raise self.payment_intent_error
         return {"id": f"pi_test_{len(self.payment_intent_create_calls)}", "status": "succeeded"}
 
+    def _payment_intent_list(self, **params):
+        self.payment_intent_list_calls.append(params)
+        intents = list(self.listed_payment_intents)
+        return SimpleNamespace(auto_paging_iter=lambda: iter(intents))
+
     def _customer_payment_method_retrieve(self, customer_id, payment_method_id, **_kwargs):
         self.payment_method_retrieve_calls.append((customer_id, payment_method_id))
         return {**self.retrieved_payment_method, "id": payment_method_id}
@@ -279,6 +289,7 @@ def stripe_stub(monkeypatch):
     monkeypatch.setattr(stripe.Customer, "retrieve", staticmethod(stub._customer_retrieve))
     monkeypatch.setattr(stripe.Price, "retrieve", staticmethod(stub._price_retrieve))
     monkeypatch.setattr(stripe.PaymentIntent, "create", staticmethod(stub._payment_intent_create))
+    monkeypatch.setattr(stripe.PaymentIntent, "list", staticmethod(stub._payment_intent_list))
     monkeypatch.setattr(
         stripe.Customer,
         "retrieve_payment_method",

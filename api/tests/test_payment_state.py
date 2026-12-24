@@ -27,6 +27,9 @@ def _order(**values) -> SimpleNamespace:
         "saved_card_charge_started_at": None,
         "saved_card_declined_at": None,
         "stripe_checkout_session_id": "cs_test_created",
+        "address_request_sent_at": None,
+        "recipient_email": "dana@example.com",
+        "redeem_code": "ABCD1234",
     }
     return SimpleNamespace(**{**unpaid, **values})
 
@@ -42,14 +45,30 @@ NO_CARD = SimpleNamespace(stripe_default_payment_method_id=None)
         (_order(payment_status="paid", status="queued"), CARD, "paid"),
         (_order(saved_card_charge_started_at=NOW), CARD, "confirming"),
         (_order(saved_card_declined_at=NOW), CARD, "declined"),
-        (_order(status="no_address", stripe_checkout_session_id=None), CARD, "awaiting_address"),
+        (
+            _order(status="no_address", stripe_checkout_session_id=None, address_request_sent_at=NOW),
+            CARD,
+            "awaiting_address",
+        ),
+        # No email: the seller holds the redeem code to share.
+        (
+            _order(status="no_address", stripe_checkout_session_id=None, recipient_email=None),
+            CARD,
+            "awaiting_address",
+        ),
+        # The recipient hasn't been emailed yet.
+        (_order(status="no_address", stripe_checkout_session_id=None), CARD, "needs_checkout"),
         (_order(status="canceled", payment_status="canceled"), CARD, "canceled"),
         # Paid after it was canceled: still canceled (ops refunds it).
         (_order(status="canceled", payment_status="paid"), CARD, "canceled"),
         # Waiting on an address but still linked to a Checkout the seller never finished.
         (_order(status="no_address"), CARD, "needs_checkout"),
         # Waiting on an address, and the seller removed the card that would pay for it.
-        (_order(status="no_address", stripe_checkout_session_id=None), NO_CARD, "needs_checkout"),
+        (
+            _order(status="no_address", stripe_checkout_session_id=None, address_request_sent_at=NOW),
+            NO_CARD,
+            "needs_checkout",
+        ),
         # A charge awaiting Stripe wins over an earlier decline.
         (_order(saved_card_charge_started_at=NOW, saved_card_declined_at=NOW), CARD, "confirming"),
     ],
@@ -259,3 +278,15 @@ def test_landing_page_unknown_checkout_is_not_found(
     monkeypatch.setattr(stripe.checkout.Session, "retrieve", staticmethod(missing))
 
     assert _return_from_checkout(auth_client, "cs_test_missing").status_code == 404
+
+
+def test_landing_page_is_rate_limited(auth_client, prospect_id, stripe_stub, mail, monkeypatch):
+    from app.config import settings
+
+    create_order(auth_client, prospect_id)
+    stripe_stub.complete_session()
+    # Placing the order used one request of the shared order limit.
+    monkeypatch.setattr(settings, "rate_limit_order_create", 2)
+
+    assert _return_from_checkout(auth_client).status_code == 200
+    assert _return_from_checkout(auth_client).status_code == 429
