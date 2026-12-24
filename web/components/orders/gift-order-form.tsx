@@ -330,8 +330,7 @@ export function GiftOrderForm() {
           <p className="mt-2 text-xs text-stone-500">
             {requestAddress
               ? "You authorize payment at checkout. We charge only after the recipient submits their address."
-              : "You pay once at Stripe checkout. Fulfillment starts after payment."}{" "}
-            Have a code? Enter it on the Stripe checkout page.
+              : "You pay once at Stripe checkout. Fulfillment starts after payment."}
           </p>
         </div>
         <Button type="submit" className="w-full" disabled={submitting}>
