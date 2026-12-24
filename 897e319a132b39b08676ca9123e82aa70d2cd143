@@ -1,0 +1,39 @@
+.cursor/rules/api.mdc
+  s_a8dfc8313bdfbc::t_5c5481d2a9f7e8 15-16,36,42-43
+.cursor/skills/lab-notes/SKILL.md
+  s_a8dfc8313bdfbc::t_53b3a245fb356a 31
+Architecture.MD
+  s_a8dfc8313bdfbc::t_ecb12f02ad0522 19,25,27,31,162,166,280-281,359
+DECISIONS.md
+  s_a8dfc8313bdfbc::t_134f8e9d4ea954 37,39,41,101-107
+SoftwareRequirements.MD
+  s_a8dfc8313bdfbc::t_fd6e505f96e449 135-136,140-141,149,154-155,158-159,267,462
+TaskList.MD
+  s_a8dfc8313bdfbc::t_ec7a2915e70f94 29,32,185,250
+Test.MD
+  s_a8dfc8313bdfbc::t_b9f3fc3c82226d 148,150,158,160-163,389
+USER_GUIDE.md
+  s_a8dfc8313bdfbc::t_7a15335a92e58c 18,26-27,33,37,39,71,92,150,224
+api/README.md
+  s_a8dfc8313bdfbc::t_582c526542fe20 70-71,112-114,139
+docs/next-feature-brief.md
+  s_a8dfc8313bdfbc::t_64bc7e911ec254 11,28,44
+render.yaml
+  s_a8dfc8313bdfbc::t_755eada075bbf3 119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "897e319a132b39b08676ca9123e82aa70d2cd143",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

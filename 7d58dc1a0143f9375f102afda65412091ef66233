@@ -1,0 +1,47 @@
+api/app/dashboard.py
+  s_a8dfc8313bdfbc::t_38f4df05ff3033 12,118
+api/app/hold_resend.py
+  s_a8dfc8313bdfbc::t_a798844f3f679f 19,77,80,82
+api/app/integrations/reminders.py
+  s_a8dfc8313bdfbc::t_0da7c2c61ae06b 71
+api/app/jobs/address_request_followups.py
+  s_a8dfc8313bdfbc::t_d55be51d4d046e 44,71,120,127
+api/app/main.py
+  s_a8dfc8313bdfbc::t_eb4e38072573bb 1210,1917,2140-2147,2149-2151,2154,2156,2158-2168,2208,2228,2564,2631,2633,2642
+api/app/mcp_tools.py
+  s_a8dfc8313bdfbc::t_2dfb18a424daea 127,146,198-199,320,336,353,391-392,399-402,442
+api/app/notify_dead_letter.py
+  s_a8dfc8313bdfbc::t_6e9e807cde5e7c 17
+api/app/stripe_payments.py
+  s_a8dfc8313bdfbc::t_8df726c1edcb13 1,193,450,454,735,1000
+api/tests/test_auto_order_junk.py
+  s_a8dfc8313bdfbc::t_9dfc5b9ea84116 132
+api/tests/test_cancel_unpaid_checkout.py
+  s_a8dfc8313bdfbc::t_3861c6078263e1 233
+api/tests/test_dashboard_attention.py
+  s_a8dfc8313bdfbc::t_3a2708a0d308a4 146
+api/tests/test_dashboard_close_rates.py
+  s_a8dfc8313bdfbc::t_f97409f3143aff 62,78
+api/tests/test_hold_resend.py
+  s_a8dfc8313bdfbc::t_8408ccc123b161 7,10
+api/tests/test_mcp_email_validation.py
+  s_a8dfc8313bdfbc::t_7283d47d4f79d0 187
+api/tests/test_regift_policy.py
+  s_a8dfc8313bdfbc::t_d1e84acc1348fe 40,81,142,171,252
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7d58dc1a0143f9375f102afda65412091ef66233",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
