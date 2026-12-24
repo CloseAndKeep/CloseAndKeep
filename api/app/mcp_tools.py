@@ -8,7 +8,7 @@ from secrets import token_urlsafe
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
@@ -355,17 +355,23 @@ def list_gifts(_auth: McpAuthContext, _args: dict[str, Any], _db: Session) -> di
 
 def list_prospects(auth: McpAuthContext, args: dict[str, Any], db: Session) -> dict[str, Any]:
     _require_scope(auth, "orders:read")
-    q = (args.get("q") or "").strip().lower()
+    q = (args.get("q") or "").strip()
+    filters = [ProspectModel.owner_user_id == auth.user.id]
+    if q:
+        filters.append(
+            or_(
+                ProspectModel.name.icontains(q, autoescape=True),
+                ProspectModel.email.icontains(q, autoescape=True),
+            )
+        )
     rows = db.scalars(
         select(ProspectModel)
-        .where(ProspectModel.owner_user_id == auth.user.id)
+        .where(*filters)
         .order_by(ProspectModel.id.desc())
         .limit(100)
     ).all()
     prospects = []
     for row in rows:
-        if q and q not in row.email.lower() and q not in row.name.lower():
-            continue
         prospects.append(
             {
                 "id": row.id,
@@ -431,25 +437,24 @@ def get_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) -> d
 
 def list_gift_orders(auth: McpAuthContext, args: dict[str, Any], db: Session) -> dict[str, Any]:
     _require_scope(auth, "orders:read")
-    q = (args.get("q") or "").strip().lower()
+    q = (args.get("q") or "").strip()
     limit = int(args.get("limit") or 20)
     limit = max(1, min(limit, 50))
+    filters = [GiftOrderModel.owner_user_id == auth.user.id]
+    if q:
+        filters.append(
+            or_(
+                GiftOrderModel.recipient_name.icontains(q, autoescape=True),
+                GiftOrderModel.recipient_email.icontains(q, autoescape=True),
+            )
+        )
     rows = db.scalars(
         select(GiftOrderModel)
-        .where(GiftOrderModel.owner_user_id == auth.user.id)
+        .where(*filters)
         .order_by(GiftOrderModel.id.desc())
-        .limit(100)
+        .limit(limit)
     ).all()
-    orders = []
-    for row in rows:
-        if q:
-            hay = f"{row.recipient_name} {row.recipient_email or ''}".lower()
-            if q not in hay:
-                continue
-        orders.append(_order_dict(row))
-        if len(orders) >= limit:
-            break
-    return {"orders": orders}
+    return {"orders": [_order_dict(row) for row in rows]}
 
 
 TOOL_HANDLERS = {
