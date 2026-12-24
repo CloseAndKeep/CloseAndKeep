@@ -38,7 +38,7 @@ export function GoogleAccountCard({ connected }: { connected: boolean }) {
       <p className="mt-1 text-sm text-stone-600">
         {connected
           ? "Connected. You can log in with your Google account."
-          : "Connect your Google account to log in without a password."}
+          : "Connect your Google account to log in with one click."}
       </p>
       {justConnected ? (
         <p className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">

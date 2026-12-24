@@ -24,7 +24,7 @@ from .api_keys import (
     list_api_keys,
     revoke_api_key,
 )
-from .auth_email import send_email_verification
+from .auth_email import send_email_verification, send_magic_link
 from .config import is_known_gift, settings
 from .analytics import record_address_open, record_address_outcome, summarize_analytics
 from .dashboard import list_needs_attention, summarize_dashboard
@@ -38,7 +38,7 @@ from .csv_import import (
 )
 from .gift_notes import GIFT_NOTE_MAX_LENGTH
 from .db import SessionLocal
-from . import google_auth
+from . import google_auth, magic_link
 from .integrations import hubspot as hs
 from .integrations import salesforce as sf
 from .integrations.reminders import (
@@ -192,6 +192,20 @@ app.include_router(mcp_router)
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
+
+
+class MagicLinkRequest(BaseModel):
+    email: EmailStr
+    name: str | None = Field(default=None, max_length=255)
+    company: str | None = Field(default=None, max_length=255)
+    next: str | None = None
+    origin: str | None = None
+
+
+class MagicLinkConfirmRequest(BaseModel):
+    token: str = Field(min_length=1, max_length=512)
+    name: str | None = Field(default=None, max_length=255)
+    company: str | None = Field(default=None, max_length=255)
 
 
 class GoogleLinkRequest(BaseModel):
@@ -1366,6 +1380,65 @@ def signup(
         "verification_required": True,
         "email_sent": email_sent,
     }
+
+
+@app.post("/auth/magic-link")
+def request_magic_link(
+    payload: MagicLinkRequest, request: Request, db: Session = Depends(get_db)
+) -> dict[str, str]:
+    """Email a login link. Answers the same way whether or not an account exists."""
+    email = _normalize_email(payload.email)
+    _enforce_auth_rate_limit(request)
+    limiter.check(
+        f"magic-link:email:{email}",
+        limit=settings.rate_limit_magic_link_email,
+        window_seconds=settings.rate_limit_magic_link_email_window_seconds,
+    )
+    url = magic_link.create_link(
+        db,
+        email=email,
+        name=(payload.name or "").strip() or None,
+        company=(payload.company or "").strip() or None,
+        next_path=payload.next,
+        origin=payload.origin,
+    )
+    if not send_magic_link(
+        to_email=email, link_url=url, ttl_minutes=magic_link.LINK_TTL_MINUTES
+    ):
+        raise HTTPException(
+            status_code=503, detail="We could not send the email right now. Try again."
+        )
+    return {"message": "Check your email for a login link."}
+
+
+@app.post("/auth/magic-link/confirm")
+def confirm_magic_link(
+    payload: MagicLinkConfirmRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Use a login link. New accounts may first be asked for a name and company."""
+    _enforce_auth_rate_limit(request)
+    try:
+        user, next_path = magic_link.use_link(
+            db,
+            token=payload.token.strip(),
+            name=(payload.name or "").strip() or None,
+            company=(payload.company or "").strip() or None,
+        )
+        db.commit()
+    except magic_link.DetailsRequiredError:
+        return {"status": "details_required"}
+    except (magic_link.InvalidLinkError, IntegrityError) as exc:
+        # An IntegrityError means another sign-in just created the same account.
+        db.rollback()
+        raise HTTPException(
+            status_code=400, detail="This login link has expired or was already used."
+        ) from exc
+    db.refresh(user)
+    _start_user_session(user, request, response, db)
+    return {"status": "ok", "next_path": next_path}
 
 
 def _google_redirect(origin: str, path: str, **params: str) -> RedirectResponse:

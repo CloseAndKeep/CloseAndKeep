@@ -47,8 +47,8 @@ export default function PrivacyPage() {
           <ul className="mt-2 list-disc space-y-1 pl-5">
             <li>
               <span className="font-medium text-espresso">Account information:</span> name, work
-              email, company name, password (stored only as a secure hash), and a profile photo if
-              you add one.
+              email, company name, a password if you set one (stored only as a secure hash), and a
+              profile photo if you add one.
             </li>
             <li>
               <span className="font-medium text-espresso">Google sign-in:</span> if you sign in with
@@ -222,8 +222,8 @@ export default function PrivacyPage() {
 
           <h3 className="mt-4 font-medium text-espresso">5.1 Customers (Account Holders)</h3>
           <p className="mt-2">
-            You can view your account information and change your password and profile photo by
-            logging into your account. To access or correct other information, or to request deletion
+            You can view your account information and change your profile photo by logging into
+            your account. To access or correct other information, or to request deletion
             of your account, contact us at <ContactEmailLink />. Deletion is subject to our
             legitimate need to retain certain records (e.g., for tax purposes).
           </p>

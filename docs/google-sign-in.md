@@ -50,9 +50,9 @@ Local: open <http://localhost:3000>, not `127.0.0.1`.
 | First Google sign-in | Google controls the email | It does not |
 |----------------------|---------------------------|-------------|
 | No account | Created, verified, signed in | Created, must verify by our email |
-| Verified account | Connected and signed in | Log in with password, connect from Profile |
-| Unverified account | Old password, name, and company removed, then connected | Log in with password first |
-| Account connected to another Google user | Refused | Log in with password |
+| Verified account | Connected and signed in | Log in by email link, connect from Profile |
+| Unverified account | Old password, name, and company removed, then connected | Log in by email link first |
+| Account connected to another Google user | Refused | Log in by email link |
 
 - Google tokens are used once to read the ID token and are never stored.
-- Not built: disconnecting Google, adding a password to a Google-only account, and password reset.
+- Not built: disconnecting Google.

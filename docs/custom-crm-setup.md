@@ -35,30 +35,24 @@ Fill in:
 | **Name** | Required |
 | **Company** | Required |
 | **Email** | Use an inbox you can open now |
-| **Password** | At least **12 characters**, with at least **one letter** and **one number** |
-| **Confirm password** | Must match |
 
-Click **Create account**.
+Click **Email me a signup link**, or use **Sign in with Google** if you see it. (Older screenshots show password fields. You no longer need a password.)
 
-### Step 3. Verify your email
-
-You are sent to **Check your email**.
-
-![Check your email page](images/04-check-email.png)
+### Step 3. Open the link in your email
 
 1. Open the message from CloseAndKeep.
-2. Click the verification link.
-3. If nothing arrives, enter the same email and click **Resend verification email**. Check spam.
+2. Click **Log in**, then **Log in** again on the page that opens.
+3. If nothing arrives, check spam, then click **Send it again or change the email**.
 
-Until you verify, you cannot sign in to the dashboard.
+The link works once and expires after 15 minutes.
 
-### Step 4. Sign in
+### Step 4. Logging in later
 
 Go to **[https://www.closeandkeep.com/login](https://www.closeandkeep.com/login)** (or click **Log in** on the homepage).
 
 ![Login page](images/03-login.png)
 
-Enter your email and password, then click **Sign in**.
+Enter your email and click **Email me a login link**, or use Google.
 
 Skip **Continue as guest**. Guests cannot create API keys, and the session cannot be restored later.
 

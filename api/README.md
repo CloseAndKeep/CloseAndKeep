@@ -37,6 +37,7 @@ See `.env.example` for the full list. Important knobs:
 | `TRUST_PROXY` | Trust first `X-Forwarded-For` hop (set on Render) |
 | `REDIS_URL` | Optional shared rate-limit store (multi-worker / multi-instance) |
 | `RATE_LIMIT_AUTH_*` | Login / signup / guest IP + email buckets |
+| `RATE_LIMIT_MAGIC_LINK_EMAIL*` | Login-link emails per address (default 5 per 15 minutes) |
 | `RATE_LIMIT_ORDER_CREATE*` / `RATE_LIMIT_ORDER_CREATE_IP*` | Gift-order create limits |
 | `RATE_LIMIT_API_KEY_CREATE*` | API-key create limits |
 | `CSV_IMPORT_MAX_BYTES` / `CSV_IMPORT_MAX_ROWS` | Upload caps (defaults 256 KiB / 100 rows) |
@@ -51,6 +52,7 @@ See `.env.example` for the full list. Important knobs:
 **Auth**
 
 - `POST /auth/signup`, `POST /auth/login`, `POST /auth/verify-email`, `POST /auth/resend-verification`, `POST /auth/guest`, `POST /auth/logout`, `GET /auth/me`
+- `POST /auth/magic-link` — emails a one-time login link; `POST /auth/magic-link/confirm` — uses it (creates the account if needed)
 - `GET /auth/google/start` — redirects to Google; `GET /auth/google/callback` — signs in and redirects to web
 - `POST /auth/google/link` — signed-in user connects Google (returns the Google URL)
 

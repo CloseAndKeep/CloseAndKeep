@@ -10,6 +10,30 @@ from .order_email import _send
 logger = logging.getLogger(__name__)
 
 
+def send_magic_link(*, to_email: str, link_url: str, ttl_minutes: int) -> bool:
+    """Send a one-time login link. Returns True if Resend accepted it."""
+    expiry = f"This link works once and expires in {ttl_minutes} minutes."
+    ignore = "If you did not ask for it, you can ignore this message."
+    text_body = f"Log in to Close & Keep:\n\n{link_url}\n\n{expiry} {ignore}\n"
+    html_body = (
+        "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px;"
+        "line-height:1.5;color:#1c1917'>"
+        "<p>Use this button to log in to Close &amp; Keep:</p>"
+        f"<p><a href='{html.escape(link_url)}' style='display:inline-block;padding:10px 16px;"
+        "background:#8B5E3C;color:#fff;text-decoration:none;border-radius:8px'>"
+        "Log in</a></p>"
+        f"<p style='color:#57534e;font-size:13px'>{expiry} {ignore}</p>"
+        "</body></html>"
+    )
+    return _send(
+        to=to_email,
+        subject="Your Close & Keep login link",
+        text_body=text_body,
+        html_body=html_body,
+        context="magic-link",
+    )
+
+
 def send_email_verification(
     *,
     to_email: str,

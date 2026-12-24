@@ -114,7 +114,18 @@ See `api/tests/test_google_sign_in.py`.
 - [x] (I) Connecting from Profile works only in the same user's session
 - [ ] (E) User signs in with a real Google account and lands where they started
 
-### 1.5 Password reset
+### 1.5 Email login link
+
+See `api/tests/test_magic_link.py`.
+
+- [x] (I) Link creates an account or logs in to an existing one
+- [x] (I) Used, expired, and unknown links are rejected
+- [x] (I) Response does not reveal whether an account exists
+- [x] (I) Emails to one address are rate-limited
+- [x] (I) Using a link on an unverified account removes the password set before
+- [ ] (E) User receives a real email and logs in
+
+### 1.6 Password reset
 
 **Deferred** — no reset tokens/emails/routes. Keep rows unchecked until the feature ships.
 

@@ -20,6 +20,7 @@ from google.oauth2 import id_token as google_id_token
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .accounts import claim_unverified_account
 from .config import settings
 from .models import UserModel
 from .web_urls import safe_next_path, web_origin
@@ -248,14 +249,7 @@ def user_for_identity(db: Session, identity: GoogleIdentity) -> UserModel:
     if not identity.email_is_authoritative:
         raise GoogleSignInError("google_use_password")
     if user.email_verified_at is None:
-        # Whoever created this account never proved they own the address, so
-        # remove their way in before giving it to the real owner.
-        user.password_hash = None
-        user.name = identity.name
-        user.company = None
-        user.email_verification_token_hash = None
-        user.email_verification_expires_at = None
-        user.email_verified_at = datetime.now(UTC)
+        claim_unverified_account(user, name=identity.name, company=None)
     elif user.google_sub is not None:
         raise GoogleSignInError("google_other_account")
     user.google_sub = identity.sub

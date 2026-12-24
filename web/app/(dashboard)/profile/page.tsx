@@ -6,6 +6,7 @@ import { GoogleAccountCard } from "@/components/auth/google-account-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { apiFetch, fetchErrorMessage } from "@/lib/api";
 import { googleSignInEnabled } from "@/lib/google-sign-in";
+import { passwordSignInEnabled } from "@/lib/sign-in-options";
 
 type MeResponse = {
   user_id: number;
@@ -636,7 +637,7 @@ export default function ProfilePage() {
         </Suspense>
       ) : null}
 
-      {!loading && me && !me.is_guest && me.has_password ? (
+      {!loading && me && !me.is_guest && passwordSignInEnabled && me.has_password ? (
         <div className="mt-6 rounded-2xl border border-stone-200/90 bg-white/90 p-8 shadow-sm">
           <h2 className="font-display text-xl text-espresso">Change password</h2>
           <p className="mt-1 text-sm text-stone-600">

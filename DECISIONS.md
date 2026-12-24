@@ -51,6 +51,8 @@ Locked behaviors after medium-severity review:
 | Rate limits | Prefer shared store via `REDIS_URL` when scaling workers/instances; in-process limiter is fine for single-worker Render. |
 | Address tokens | Tokens expire after `ADDRESS_REQUEST_TTL_DAYS` (default 7, aligned with Stripe hold). Cleared after use, cancel, or auth expiry. |
 | Passwords | Min length `PASSWORD_MIN_LENGTH` (default 12); must include a letter and a digit. Duplicate signup returns a generic 400 (`unable to create account`) — no email enumeration. |
+| Login methods | Emailed one-time link or Google. Password forms are hidden in the web app (`NEXT_PUBLIC_PASSWORD_SIGN_IN=true` shows them); the password API still works. |
+| Email login links | Expire after 15 minutes and work once; only a hash is stored. The emailed page needs a click, because email scanners open links. New accounts are created when the link is used, not when it is requested. |
 | Google sign-in | Added to app-managed sessions instead of moving to an auth provider. Match accounts by Google `sub`; link by email only when Google controls the address (Gmail or Workspace). Details: `docs/google-sign-in.md`. |
 | Session cookie | `SESSION_COOKIE_SECURE` defaults to **true** when `APP_ENV=production` (override explicitly for local HTTP). |
 | Gift catalog (web) | Pack ids/labels live in `web/lib/gift-catalog.ts`; live prices from `GET /gifts`. |
