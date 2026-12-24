@@ -201,8 +201,8 @@ def test_fulfillment_notifies_without_shipping_address(monkeypatch):
         gift_id="cookies-4",
         recipient_name="X",
         note="n",
-        status="no_address",
-        payment_status="authorized",
+        status="queued",
+        payment_status="paid",
     )
     provider.submit_queued_order(
         order,
@@ -244,8 +244,8 @@ def test_fulfillment_batch_sends_one_email(monkeypatch):
                 gift_id="cookies-4",
                 recipient_name=f"R{i}",
                 note="n",
-                status="queued" if i == 1 else "no_address",
-                payment_status="paid" if i == 1 else "authorized",
+                status="queued",
+                payment_status="paid",
             ),
             SimpleNamespace(name=f"P{i}", email=f"p{i}@x.com", deal_status="open"),
         )

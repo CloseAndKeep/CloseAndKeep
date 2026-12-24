@@ -89,7 +89,7 @@ class Settings(BaseModel):
     csv_import_max_rows: int = int(os.getenv("CSV_IMPORT_MAX_ROWS", "100"))
     # Profile photo upload cap (stored in the users table for MVP).
     avatar_max_bytes: int = int(os.getenv("AVATAR_MAX_BYTES", str(2 * 1024 * 1024)))
-    # Address-request links expire with the Stripe authorize hold (~7 days).
+    # Days an address-request link stays valid.
     address_request_ttl_days: int = int(os.getenv("ADDRESS_REQUEST_TTL_DAYS", "7"))
     # Hours after the first address-request email before a follow-up is sent.
     address_request_followup_hours: int = int(

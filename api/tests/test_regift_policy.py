@@ -50,7 +50,22 @@ def _enable_auto_order(user_id: int) -> None:
         db.close()
 
 
-def _post_stage(client, connection_id: int, opportunity_id: str, email: str = "alex@acme.com"):
+# A usable CRM address, so the auto-order goes to Checkout.
+SHIP_TO = {
+    "cookie_street": "123 Main St",
+    "cookie_city": "Springfield",
+    "cookie_state": "IL",
+    "cookie_postal_code": "62704",
+}
+
+
+def _post_stage(
+    client,
+    connection_id: int,
+    opportunity_id: str,
+    email: str = "alex@acme.com",
+    **cookie_fields,
+):
     with patch("app.main.sf.verify_webhook_secret", return_value=True):
         return client.post(
             "/integrations/salesforce/events",
@@ -60,6 +75,7 @@ def _post_stage(client, connection_id: int, opportunity_id: str, email: str = "a
                 "stage_name": "Demo Completed",
                 "contact_name": "Alex Buyer",
                 "contact_email": email,
+                **cookie_fields,
             },
             headers={"X-Webhook-Secret": "test-secret"},
         )
@@ -172,10 +188,10 @@ def test_retry_error_event_creates_order(auth_client, stripe_stub, monkeypatch):
     monkeypatch.setattr("app.integrations.reminders.send_auto_order_checkout", lambda **_k: None)
 
     with patch(
-        "app.integrations.reminders.create_checkout_session_for_order",
+        "app.integrations.reminders.create_checkout_session_for_orders",
         side_effect=RuntimeError("stripe down"),
     ):
-        failed = _post_stage(auth_client, connection_id, "006RETRYERR")
+        failed = _post_stage(auth_client, connection_id, "006RETRYERR", **SHIP_TO)
     assert failed.status_code == 200, failed.text
     assert failed.json()["status"] == "error"
     event_id = failed.json()["event_id"]
@@ -253,10 +269,10 @@ def test_retry_scoped_to_owner(auth_client, make_client, stripe_stub, monkeypatc
     monkeypatch.setattr("app.integrations.reminders.send_auto_order_checkout", lambda **_k: None)
 
     with patch(
-        "app.integrations.reminders.create_checkout_session_for_order",
+        "app.integrations.reminders.create_checkout_session_for_orders",
         side_effect=RuntimeError("stripe down"),
     ):
-        failed = _post_stage(auth_client, connection_id, "006OWNERRETRY")
+        failed = _post_stage(auth_client, connection_id, "006OWNERRETRY", **SHIP_TO)
     event_id = failed.json()["event_id"]
 
     other = signup(make_client(), "regift-other@example.com")

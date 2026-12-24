@@ -189,7 +189,8 @@ def test_valid_draft_then_confirm(call, prospect_id, stripe_stub, build, overrid
 
     confirm = call("confirm_gift_order", {"draft_id": body["draft_id"]})
     assert confirm["isError"] is False, confirm
-    assert confirm["structuredContent"]["checkout_url"]
+    # Only a known address gets a checkout; an address request waits for the recipient.
+    assert bool(confirm["structuredContent"]["checkout_url"]) == (build is _ship_draft)
     assert confirm["structuredContent"]["order"]["prospect_id"] == prospect_id
     assert _count("GiftOrderModel") == 1
 
