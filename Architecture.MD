@@ -286,7 +286,7 @@ Responsibilities:
 - Store Stripe customer ID and card on file (payment method ID) on user
 - Store checkout session / payment intent IDs on orders
 - Fulfill exactly a Checkout's line items: match them and `amount_subtotal` to the orders the session was created for before marking paid
-- Mark orders while a saved-card charge awaits Stripe (key and exact request stored), re-send or reconcile a lost charge, and compute each order's `payment_state`
+- Mark orders while a saved-card charge awaits Stripe (key and exact request stored), re-send or reconcile a lost charge (on view and in an hourly sweep), and compute each order's `payment_state`
 - Expire an open Checkout Session before cancel (fail closed if Stripe can't)
 
 Important Stripe webhook events (MVP):
