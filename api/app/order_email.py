@@ -282,8 +282,8 @@ def send_ops_legacy_checkout_completed(
 ) -> bool:
     """Email ops that a Checkout from before the saved-card release was completed.
 
-    The app can't fulfill it, so ops marks the orders paid in admin, or captures or
-    refunds the payment in the Stripe Dashboard.
+    The app can't fulfill it, so ops refunds it (or cancels the hold) in the Stripe
+    Dashboard, cancels the orders in admin, and asks the seller to place them again.
     """
     to = list(settings.order_notification_to or [])
     if not to:
@@ -303,8 +303,9 @@ def send_ops_legacy_checkout_completed(
         "Payment_status": payment_status or "unknown",
         "Action": (
             "This Checkout was created before the saved-card release, so the app did not "
-            "mark its orders paid. Mark them paid in admin, or capture or refund the payment "
-            "in the Stripe Dashboard."
+            "mark its orders paid. In the Stripe Dashboard, refund the payment, or cancel it "
+            "if it is an uncaptured hold. Then cancel the orders in admin and ask the seller "
+            "to place them again."
         ),
     }
     esc = html.escape

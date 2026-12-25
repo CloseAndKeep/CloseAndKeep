@@ -81,3 +81,9 @@ def test_legacy_checkout_alert_goes_to_ops(sent, monkeypatch):
     assert email["subject"] == "Action needed — an old Stripe Checkout was completed (cs_test_old)"
     for text in ("pi_test_old", "7, 8", "24.00 USD", "unpaid"):
         assert text in email["text_body"]
+    # Only steps ops can take: there is no way to mark an order paid in admin.
+    assert "Mark them paid" not in email["text_body"]
+    assert (
+        "In the Stripe Dashboard, refund the payment, or cancel it if it is an uncaptured hold. "
+        "Then cancel the orders in admin and ask the seller to place them again."
+    ) in email["text_body"]

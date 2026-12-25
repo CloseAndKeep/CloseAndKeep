@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 
 import stripe
 from fastapi import HTTPException
-from sqlalchemy import case, or_, select, update
+from sqlalchemy import case, delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -552,23 +552,28 @@ def _retrieve_checkout_for_fulfillment(session_id: str) -> object:
     )
 
 
-def is_legacy_checkout(session: object) -> bool:
-    """A Checkout this app created before the saved-card release.
+# Session metadata only the previous release wrote: its order Checkouts listed
+# gift_order_ids, and its monthly-billing card setup named this purpose. Current
+# Checkouts write neither (gift_order_ids now appears only on PaymentIntents).
+_LEGACY_SESSION_ORDER_IDS = "gift_order_ids"
+_LEGACY_SETUP_PURPOSE = "save_payment_method"
 
-    Every Checkout the app creates names its user_id. Since the release it also
-    lists its line-item or waiting orders; older ones list only gift_order_ids (or,
-    for the removed card-only setup, nothing).
-    """
+
+def is_legacy_checkout(session: object) -> bool:
+    """A Checkout this app created before the saved-card release, by the markers it wrote."""
     metadata = _field(session, "metadata")
     return (
-        _field(metadata, "user_id") is not None
-        and _field(metadata, _order_ids_key(_LINE_ITEM_ORDER_IDS, 1)) is None
-        and _field(metadata, _order_ids_key(_WAITING_ORDER_IDS, 1)) is None
+        _field(metadata, _LEGACY_SESSION_ORDER_IDS) is not None
+        or _field(metadata, "purpose") == _LEGACY_SETUP_PURPOSE
     )
 
 
 def _claim_ops_notice(key: str, db: Session) -> bool:
-    """True for the first caller with this key, so one event emails ops once."""
+    """True for the first caller with this key, so one event emails ops once.
+
+    A caller whose email isn't sent calls _release_ops_notice, so a later delivery
+    of the event tries again.
+    """
     if db.scalar(select(OpsNoticeModel.id).where(OpsNoticeModel.key == key)) is not None:
         return False
     db.add(OpsNoticeModel(key=key))
@@ -578,6 +583,11 @@ def _claim_ops_notice(key: str, db: Session) -> bool:
         db.rollback()
         return False
     return True
+
+
+def _release_ops_notice(key: str, db: Session) -> None:
+    db.execute(delete(OpsNoticeModel).where(OpsNoticeModel.key == key))
+    db.commit()
 
 
 def _tell_ops_about_legacy_checkout(session: object, db: Session) -> None:
@@ -592,7 +602,7 @@ def _tell_ops_about_legacy_checkout(session: object, db: Session) -> None:
     payment_intent_id = (
         payment_intent if isinstance(payment_intent, str) else _field(payment_intent, "id")
     )
-    gift_order_ids = _order_ids_from_metadata(_field(session, "metadata"), _CHARGED_ORDER_IDS)
+    gift_order_ids = _order_ids_from_metadata(_field(session, "metadata"), _LEGACY_SESSION_ORDER_IDS)
     logger.error(
         "Completed Checkout from before the saved-card release session_id=%s "
         "payment_intent=%s gift_order_ids=%s payment_status=%s",
@@ -601,8 +611,12 @@ def _tell_ops_about_legacy_checkout(session: object, db: Session) -> None:
         gift_order_ids,
         _field(session, "payment_status"),
     )
-    if _claim_ops_notice(f"legacy-checkout:{session_id}", db):
-        send_ops_legacy_checkout_completed(
+    notice = f"legacy-checkout:{session_id}"
+    if not _claim_ops_notice(notice, db):
+        return
+    sent = False
+    try:
+        sent = send_ops_legacy_checkout_completed(
             session_id=session_id,
             payment_intent_id=payment_intent_id,
             gift_order_ids=gift_order_ids,
@@ -610,6 +624,10 @@ def _tell_ops_about_legacy_checkout(session: object, db: Session) -> None:
             currency=_field(session, "currency"),
             payment_status=_field(session, "payment_status"),
         )
+    finally:
+        if not sent:
+            # Not delivered: the next delivery of this event emails ops again.
+            _release_ops_notice(notice, db)
 
 
 def _fulfill_session(

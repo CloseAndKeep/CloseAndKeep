@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 import stripe
 from conftest import create_order
-from test_saved_card import _post_event, _row
+from test_saved_card import _card_on_file, _post_event, _row
 
 
 @pytest.fixture
@@ -15,7 +15,11 @@ def ops_emails(monkeypatch) -> list[dict]:
     import app.stripe_payments as sp
 
     sent: list[dict] = []
-    monkeypatch.setattr(sp, "send_ops_legacy_checkout_completed", lambda **kw: sent.append(kw))
+    def send(**kw) -> bool:
+        sent.append(kw)
+        return True
+
+    monkeypatch.setattr(sp, "send_ops_legacy_checkout_completed", send)
     return sent
 
 
@@ -71,6 +75,50 @@ def test_completed_legacy_checkout_emails_ops_once_and_marks_nothing_paid(
             "payment_status": "unpaid",
         }
     ]
+
+
+def test_failed_ops_email_is_retried_on_the_next_delivery(
+    auth_client, prospect_id, stripe_stub, mail, monkeypatch
+):
+    import app.stripe_payments as sp
+
+    order = create_order(auth_client, prospect_id)
+    stripe_stub.retrieved_session = _legacy_session(order)
+    results = iter([False, True])
+    attempts: list[str] = []
+
+    def send(**kw) -> bool:
+        attempts.append(kw["session_id"])
+        return next(results, True)
+
+    monkeypatch.setattr(sp, "send_ops_legacy_checkout_completed", send)
+    event = {"type": "checkout.session.completed", "data": {"object": {"id": "cs_test_created"}}}
+
+    for _ in range(3):
+        _post_event(auth_client, monkeypatch, event)
+
+    # The first send failed, the second went out, the third delivery sends nothing.
+    assert attempts == ["cs_test_created", "cs_test_created"]
+
+
+def test_card_saved_from_profile_is_not_a_legacy_checkout(
+    auth_client, stripe_stub, mail, ops_emails, monkeypatch
+):
+    """The setup endpoint's session names only user_id: it saves the card as usual."""
+    assert auth_client.post("/auth/me/payment-method/setup").status_code == 200
+    stripe_stub.complete_session("setup")
+
+    landing = auth_client.post("/billing/checkout-sessions/cs_test_created/fulfill")
+    _post_event(
+        auth_client,
+        monkeypatch,
+        {"type": "checkout.session.completed", "data": {"object": {"id": "cs_test_created"}}},
+    )
+
+    assert landing.status_code == 200, landing.text
+    assert landing.json() == {"charged": False}
+    assert _card_on_file() == "pm_test_new"
+    assert ops_emails == []
 
 
 def test_legacy_checkout_payment_failure_emails_ops(
@@ -135,6 +183,8 @@ def open_sessions(monkeypatch, stripe_stub):
         {"id": "cs_legacy_setup", "metadata": {"purpose": "save_payment_method", "user_id": "1"}},
         {"id": "cs_current", "metadata": {"line_item_order_ids": "2", "user_id": "1"}},
         {"id": "cs_current_setup", "metadata": {"waiting_order_ids": "3", "user_id": "1"}},
+        # The Profile card setup today: only user_id.
+        {"id": "cs_profile_setup", "metadata": {"user_id": "1"}},
         {"id": "cs_not_ours", "metadata": {}},
     ]
     calls = SimpleNamespace(listed=[], expired=[])
@@ -161,7 +211,8 @@ def test_script_dry_run_lists_legacy_sessions_without_expiring(open_sessions, ca
     assert open_sessions.expired == []
     out = capsys.readouterr().out
     assert "Would expire cs_legacy\n" in out and "Would expire cs_legacy_setup\n" in out
-    assert "cs_current" not in out and "cs_not_ours" not in out
+    for current in ("cs_current", "cs_profile_setup", "cs_not_ours"):
+        assert current not in out
 
 
 def test_script_apply_expires_only_legacy_sessions(open_sessions):
