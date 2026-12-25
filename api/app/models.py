@@ -349,6 +349,22 @@ class NotifyDeadLetterModel(Base):
     )
 
 
+class OpsNoticeModel(Base):
+    """One row per ops alert already sent, so retries of the same event email ops once."""
+
+    __tablename__ = "ops_notices"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    # e.g. legacy-checkout:cs_123
+    key: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(UTC),
+        server_default=func.now(),
+    )
+
+
 class McpOAuthClientModel(Base):
     """OAuth clients for MCP Connect (DCR and static)."""
 

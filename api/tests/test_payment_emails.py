@@ -59,3 +59,25 @@ def test_paid_after_cancel_alert_goes_to_ops(sent, monkeypatch):
     assert email["to"] == ["ops@example.com"]
     assert email["subject"] == "Refund needed — order #7 was paid after it was canceled"
     assert "pi_test_late" in email["text_body"]
+
+
+def test_legacy_checkout_alert_goes_to_ops(sent, monkeypatch):
+    from app.config import settings
+    from app.order_email import send_ops_legacy_checkout_completed
+
+    monkeypatch.setattr(settings, "order_notification_to", ["ops@example.com"])
+
+    assert send_ops_legacy_checkout_completed(
+        session_id="cs_test_old",
+        payment_intent_id="pi_test_old",
+        gift_order_ids=[7, 8],
+        amount_total=2400,
+        currency="usd",
+        payment_status="unpaid",
+    )
+
+    (email,) = sent
+    assert email["to"] == ["ops@example.com"]
+    assert email["subject"] == "Action needed — an old Stripe Checkout was completed (cs_test_old)"
+    for text in ("pi_test_old", "7, 8", "24.00 USD", "unpaid"):
+        assert text in email["text_body"]

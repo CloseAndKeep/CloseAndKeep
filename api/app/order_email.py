@@ -271,6 +271,62 @@ def send_ops_paid_after_cancel(
     )
 
 
+def send_ops_legacy_checkout_completed(
+    *,
+    session_id: str,
+    payment_intent_id: str | None,
+    gift_order_ids: list[int],
+    amount_total: int | None,
+    currency: str | None,
+    payment_status: str | None,
+) -> bool:
+    """Email ops that a Checkout from before the saved-card release was completed.
+
+    The app can't fulfill it, so ops marks the orders paid in admin, or captures or
+    refunds the payment in the Stripe Dashboard.
+    """
+    to = list(settings.order_notification_to or [])
+    if not to:
+        logger.warning("ORDER_NOTIFICATION_TO is empty; skipping legacy checkout email.")
+        return False
+    subject = f"Action needed — an old Stripe Checkout was completed ({session_id})"
+    amount = (
+        f"{amount_total / 100:.2f} {(currency or '').upper()}".strip()
+        if amount_total is not None
+        else "unknown"
+    )
+    fields = {
+        "Stripe_Checkout_Session": session_id,
+        "Stripe_PaymentIntent": payment_intent_id or "unknown",
+        "Gift_order_IDs": ", ".join(str(i) for i in gift_order_ids) or "none",
+        "Amount": amount,
+        "Payment_status": payment_status or "unknown",
+        "Action": (
+            "This Checkout was created before the saved-card release, so the app did not "
+            "mark its orders paid. Mark them paid in admin, or capture or refund the payment "
+            "in the Stripe Dashboard."
+        ),
+    }
+    esc = html.escape
+    rows = "".join(
+        f"<tr><th align='left' style='padding:4px 12px 4px 0'>{esc(label)}</th>"
+        f"<td style='padding:4px 0'>{esc(value)}</td></tr>"
+        for label, value in fields.items()
+    )
+    html_body = (
+        "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px'>"
+        f"<h2 style='margin:0 0 12px'>{esc(subject)}</h2>"
+        f"<table style='border-collapse:collapse'>{rows}</table></body></html>"
+    )
+    return _send(
+        to=to,
+        subject=subject,
+        text_body=_lines(**fields),
+        html_body=html_body,
+        context=f"ops-legacy-checkout session_id={session_id}",
+    )
+
+
 def send_new_orders_batch_notification(
     *,
     placed_by_email: str,

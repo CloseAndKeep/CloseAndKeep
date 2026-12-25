@@ -12,11 +12,13 @@ from urllib.parse import urlparse
 import stripe
 from fastapi import HTTPException
 from sqlalchemy import case, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .config import GIFT_CATALOG, settings, stripe_price_for_gift
-from .models import GiftOrderModel, ProspectModel, UserModel
+from .models import GiftOrderModel, OpsNoticeModel, ProspectModel, UserModel
 from .order_email import (
+    send_ops_legacy_checkout_completed,
     send_ops_paid_after_cancel,
     send_orderer_receipt,
     send_recipient_address_request,
@@ -270,6 +272,12 @@ def send_address_request_for_order(order: GiftOrderModel, db: Session) -> GiftOr
     return order
 
 
+_LEGACY_CHECKOUT_COMPLETED = (
+    "This order was already paid in an earlier checkout. We're confirming that payment, "
+    "so you don't need to pay again."
+)
+
+
 def _close_checkout(order: GiftOrderModel, db: Session, *, canceling: bool = False) -> bool:
     """Close the order's Checkout so it can't be paid there any more.
 
@@ -294,6 +302,14 @@ def _close_checkout(order: GiftOrderModel, db: Session, *, canceling: bool = Fal
             _replace_shared_checkout(session_id, order, db)
             session = None
         status = _field(session, "status")
+        if status == "complete" and is_legacy_checkout(session):
+            # Paid or authorized before the saved-card release: ops settles it by hand,
+            # so the seller isn't charged again. A cancel goes ahead (ops refunds).
+            _tell_ops_about_legacy_checkout(session, db)
+            if not canceling:
+                raise HTTPException(status_code=409, detail=_LEGACY_CHECKOUT_COMPLETED)
+            _unlink_from_checkout([order], session_id, db)
+            return False
         if status == "complete" and _field(session, "payment_status") != "unpaid":
             canceled_id = order.id if canceling else None
             fulfill_checkout(session_id, db, no_address_request_for=canceled_id)
@@ -522,7 +538,8 @@ def fulfill_returning_checkout(session_id: str, user: UserModel, db: Session) ->
     if not user.stripe_customer_id or _field(session, "customer") != user.stripe_customer_id:
         raise HTTPException(status_code=404, detail="Checkout not found.")
     _fulfill_session(session, db)
-    return _field(session, "mode") == "payment"
+    # A Checkout from before the saved-card release charged nothing the app recorded.
+    return _field(session, "mode") == "payment" and not is_legacy_checkout(session)
 
 
 def _retrieve_checkout_for_fulfillment(session_id: str) -> object:
@@ -535,11 +552,76 @@ def _retrieve_checkout_for_fulfillment(session_id: str) -> object:
     )
 
 
+def is_legacy_checkout(session: object) -> bool:
+    """A Checkout this app created before the saved-card release.
+
+    Every Checkout the app creates names its user_id. Since the release it also
+    lists its line-item or waiting orders; older ones list only gift_order_ids (or,
+    for the removed card-only setup, nothing).
+    """
+    metadata = _field(session, "metadata")
+    return (
+        _field(metadata, "user_id") is not None
+        and _field(metadata, _order_ids_key(_LINE_ITEM_ORDER_IDS, 1)) is None
+        and _field(metadata, _order_ids_key(_WAITING_ORDER_IDS, 1)) is None
+    )
+
+
+def _claim_ops_notice(key: str, db: Session) -> bool:
+    """True for the first caller with this key, so one event emails ops once."""
+    if db.scalar(select(OpsNoticeModel.id).where(OpsNoticeModel.key == key)) is not None:
+        return False
+    db.add(OpsNoticeModel(key=key))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return False
+    return True
+
+
+def _tell_ops_about_legacy_checkout(session: object, db: Session) -> None:
+    """A pre-release Checkout was completed. The app can't fulfill it, so ops settles it.
+
+    Its buyer may have been charged, or authorized (old hold sessions used manual
+    capture, which reports unpaid). No order is marked paid here. Webhook retries,
+    the landing page and the order page all land here; ops is emailed once.
+    """
+    session_id = str(_field(session, "id"))
+    payment_intent = _field(session, "payment_intent")
+    payment_intent_id = (
+        payment_intent if isinstance(payment_intent, str) else _field(payment_intent, "id")
+    )
+    gift_order_ids = _order_ids_from_metadata(_field(session, "metadata"), _CHARGED_ORDER_IDS)
+    logger.error(
+        "Completed Checkout from before the saved-card release session_id=%s "
+        "payment_intent=%s gift_order_ids=%s payment_status=%s",
+        session_id,
+        payment_intent_id,
+        gift_order_ids,
+        _field(session, "payment_status"),
+    )
+    if _claim_ops_notice(f"legacy-checkout:{session_id}", db):
+        send_ops_legacy_checkout_completed(
+            session_id=session_id,
+            payment_intent_id=payment_intent_id,
+            gift_order_ids=gift_order_ids,
+            amount_total=_field(session, "amount_total"),
+            currency=_field(session, "currency"),
+            payment_status=_field(session, "payment_status"),
+        )
+
+
 def _fulfill_session(
     session: object, db: Session, *, no_address_request_for: int | None = None
 ) -> None:
+    if _field(session, "status") != "complete":
+        return
+    if is_legacy_checkout(session):
+        _tell_ops_about_legacy_checkout(session, db)
+        return
     # An open setup-mode session already reports no_payment_required, so check status too.
-    if _field(session, "status") != "complete" or _field(session, "payment_status") == "unpaid":
+    if _field(session, "payment_status") == "unpaid":
         return
     session_id = str(_field(session, "id"))
 
@@ -572,6 +654,9 @@ def checkout_payment_failed(session_id: str, db: Session) -> None:
     ensure_stripe_configured()
     # Stripe: Fulfill orders > Create a payment event handler (async_payment_failed)
     session = stripe.checkout.Session.retrieve(session_id)
+    if is_legacy_checkout(session):
+        _tell_ops_about_legacy_checkout(session, db)
+        return
     if _field(session, "payment_status") != "unpaid":
         return
     metadata = _field(session, "metadata")
@@ -665,17 +750,22 @@ def _ensure_stripe_customer(current_user: UserModel, db: Session) -> str:
     return current_user.stripe_customer_id
 
 
-def _reuse_open_checkout_session(order: GiftOrderModel) -> str | None:
+def _reuse_open_checkout_session(order: GiftOrderModel, db: Session) -> str | None:
     """Return the URL of the order's existing Checkout Session if it is still open.
 
     Prevents repeated checkout attempts from creating multiple payable sessions
-    for the same order (which could let a user be charged more than once).
+    for the same order (which could let a user be charged more than once). A
+    Checkout from before the saved-card release is closed instead (a completed
+    one raises 409, see _close_checkout), so the new one replaces it.
     """
     if not order.stripe_checkout_session_id:
         return None
     try:
         session = stripe.checkout.Session.retrieve(order.stripe_checkout_session_id)
     except stripe.error.StripeError:
+        return None
+    if is_legacy_checkout(session):
+        _close_checkout(order, db)
         return None
     if _field(session, "status") == "open" and _field(session, "url"):
         return session["url"]
@@ -841,7 +931,7 @@ def create_checkout_session(
     # Reuse when every order already points at the same still-open session.
     session_ids = {o.stripe_checkout_session_id for o in orders}
     if len(session_ids) == 1 and None not in session_ids:
-        reusable_url = _reuse_open_checkout_session(orders[0])
+        reusable_url = _reuse_open_checkout_session(orders[0], db)
         if reusable_url:
             return reusable_url
 
