@@ -77,6 +77,30 @@ def test_completed_legacy_checkout_emails_ops_once_and_marks_nothing_paid(
     ]
 
 
+def test_truncated_legacy_order_ids_still_email_ops(
+    auth_client, admin_client, prospect_id, stripe_stub, mail, ops_emails, monkeypatch
+):
+    """The old code cut long id lists to 497 characters plus "..."."""
+    order = create_order(auth_client, prospect_id)
+    session = _legacy_session(order)
+    session["metadata"]["gift_order_ids"] = f"{order['id']},9999,10..."
+    stripe_stub.retrieved_session = session
+
+    _post_event(
+        auth_client,
+        monkeypatch,
+        {"type": "checkout.session.completed", "data": {"object": {"id": "cs_test_created"}}},
+    )
+    responses = [
+        auth_client.get(f"/gift-orders/{order['id']}"),
+        auth_client.post(f"/gift-orders/{order['id']}/checkout"),
+        admin_client.patch(f"/admin/gift-orders/{order['id']}", json={"status": "canceled"}),
+    ]
+
+    assert [r.status_code for r in responses] == [200, 409, 200]
+    assert [sent["gift_order_ids"] for sent in ops_emails] == [[order["id"], 9999]]
+
+
 def test_failed_ops_email_is_retried_on_the_next_delivery(
     auth_client, prospect_id, stripe_stub, mail, monkeypatch
 ):

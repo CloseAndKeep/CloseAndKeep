@@ -585,6 +585,16 @@ def _claim_ops_notice(key: str, db: Session) -> bool:
     return True
 
 
+def _legacy_order_ids(metadata: object) -> list[int]:
+    """The order ids a pre-release Checkout listed.
+
+    The old code cut a long list to its first 497 characters plus "...", so a
+    piece that isn't all digits is skipped.
+    """
+    pieces = str(_field(metadata, _LEGACY_SESSION_ORDER_IDS) or "").split(",")
+    return [int(piece) for piece in pieces if piece.strip().isdigit()]
+
+
 def _release_ops_notice(key: str, db: Session) -> None:
     db.execute(delete(OpsNoticeModel).where(OpsNoticeModel.key == key))
     db.commit()
@@ -602,7 +612,7 @@ def _tell_ops_about_legacy_checkout(session: object, db: Session) -> None:
     payment_intent_id = (
         payment_intent if isinstance(payment_intent, str) else _field(payment_intent, "id")
     )
-    gift_order_ids = _order_ids_from_metadata(_field(session, "metadata"), _LEGACY_SESSION_ORDER_IDS)
+    gift_order_ids = _legacy_order_ids(_field(session, "metadata"))
     logger.error(
         "Completed Checkout from before the saved-card release session_id=%s "
         "payment_intent=%s gift_order_ids=%s payment_status=%s",
