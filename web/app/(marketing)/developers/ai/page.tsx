@@ -67,7 +67,7 @@ const EXAMPLE_PROMPTS = [
 const TROUBLESHOOTING = [
   {
     problem: "It asks you to verify your email",
-    fix: "Sign up for a full CloseAndKeep account, click the link in the verification email, then connect again.",
+    fix: "Sign up for a full CloseAndKeep account, enter the code we email you, then connect again.",
   },
   {
     problem: "“We could not verify the app asking to connect”",

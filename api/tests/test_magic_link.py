@@ -1,4 +1,4 @@
-"""Log in and sign up with an emailed one-time link."""
+"""Log in and sign up with an emailed one-time link or 6-digit code."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import pytest
 from conftest import create_unverified_user, signup
 from sqlalchemy import func, select, update
 
+from app import magic_link
 from app.config import settings
 from app.db import SessionLocal
 from app.models import MagicLinkModel, UserModel
@@ -192,6 +193,131 @@ def test_unverified_account_goes_to_the_real_owner(client, outbox):
     assert (me["name"], me["company"]) == ("Riley Rep", "Acme")
 
 
+# --- 6-digit code ------------------------------------------------------------
+
+
+def _request_code(client, outbox, email="rep@acme.com", **extra) -> tuple[str, str]:
+    """Ask for a login email. Returns what the browser keeps and the emailed code."""
+    resp = client.post("/auth/magic-link", json={"email": email, "origin": WEB, **extra})
+    assert resp.status_code == 200, resp.text
+    return resp.json()["request_id"], outbox[-1]["code"]
+
+
+def _enter(client, request_id: str, code: str, **details):
+    return client.post(
+        "/auth/magic-link/code", json={"request_id": request_id, "code": code, **details}
+    )
+
+
+def _wrong(code: str) -> str:
+    return f"{(int(code) + 1) % 10**6:06d}"
+
+
+def test_code_signs_up_and_opens_the_page_login_started_from(client, outbox):
+    path = "/oauth/mcp/authorize?client_id=mcp_1"
+    request_id, code = _request_code(client, outbox, next=path, **DETAILS)
+    assert len(code) == 6 and code.isdigit()
+    assert _user_count() == 0
+    assert _enter(client, request_id, code).json() == {"status": "ok", "next_path": path}
+    me = client.get("/auth/me").json()
+    assert (me["email"], me["name"], me["company"]) == ("rep@acme.com", "Riley Rep", "Acme")
+
+
+def test_code_logs_in_an_existing_user(client, outbox, make_client):
+    signup(client, "rep@acme.com", name="Original")
+    browser = make_client()
+    request_id, code = _request_code(browser, outbox)
+    # People paste codes with spaces.
+    assert _enter(browser, request_id, f" {code[:3]} {code[3:]} ").json()["status"] == "ok"
+    assert browser.get("/auth/me").json()["name"] == "Original"
+
+
+def test_code_for_a_new_email_asks_for_details_first(client, outbox):
+    request_id, code = _request_code(client, outbox)
+    for _ in range(4):
+        assert _enter(client, request_id, _wrong(code)).status_code == 400
+    # A right code does not run out of tries while the details are filled in.
+    assert _enter(client, request_id, code).json() == {"status": "details_required"}
+    assert _enter(client, request_id, code, name="Riley").json()["status"] == "details_required"
+    assert _user_count() == 0
+    assert _enter(client, request_id, code, **DETAILS).json()["status"] == "ok"
+
+
+def test_code_works_only_in_the_browser_that_asked(client, outbox, make_client):
+    _, first = _request_code(client, outbox, **DETAILS)
+    other_id, _ = _request_code(make_client(), outbox, email="attacker@acme.com", **DETAILS)
+    assert _enter(client, "made-up", first).status_code == 400
+    assert _enter(client, other_id, first).status_code == 400
+    assert client.get("/auth/me").status_code == 401
+
+
+def test_code_and_link_can_only_be_used_once(client, outbox, make_client):
+    request_id, code = _request_code(client, outbox, **DETAILS)
+    token = outbox[-1]["link_url"].split("token=")[1].split("&")[0]
+    assert _enter(client, request_id, code).status_code == 200
+    assert _enter(make_client(), request_id, code).status_code == 400
+    assert _confirm(make_client(), token).status_code == 400
+
+    request_id, code = _request_code(client, outbox)
+    token = outbox[-1]["link_url"].split("token=")[1]
+    assert _confirm(client, token).status_code == 200
+    assert _enter(make_client(), request_id, code).status_code == 400
+
+
+def test_expired_code_is_rejected(client, outbox):
+    request_id, code = _request_code(client, outbox, **DETAILS)
+    with SessionLocal() as db:
+        db.execute(
+            update(MagicLinkModel).values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
+        )
+        db.commit()
+    assert _enter(client, request_id, code).status_code == 400
+    assert client.get("/auth/me").status_code == 401
+
+
+def test_code_stops_working_after_five_wrong_tries_but_the_link_does_not(client, outbox):
+    request_id, code = _request_code(client, outbox, **DETAILS)
+    for _ in range(5):
+        assert _enter(client, request_id, _wrong(code)).status_code == 400
+    assert _enter(client, request_id, code).status_code == 429
+    assert client.get("/auth/me").status_code == 401
+    token = outbox[-1]["link_url"].split("token=")[1].split("&")[0]
+    assert _confirm(client, token).status_code == 200
+
+
+def test_new_emails_do_not_give_unlimited_tries(client, outbox, monkeypatch):
+    monkeypatch.setattr(settings, "rate_limit_login_code_email", 3)
+    for _ in range(3):
+        request_id, code = _request_code(client, outbox, **DETAILS)
+        assert _enter(client, request_id, _wrong(code)).status_code == 400
+    request_id, code = _request_code(client, outbox, **DETAILS)
+    assert _enter(client, request_id, code).status_code == 429
+    # Other people are not affected.
+    request_id, code = _request_code(client, outbox, email="else@acme.com", **DETAILS)
+    assert _enter(client, request_id, code).status_code == 200
+
+
+def test_code_is_stored_like_a_password(client, outbox, _fast_code_hashing):
+    first_id, code = _request_code(client, outbox)
+    with SessionLocal() as db:
+        link = db.scalar(select(MagicLinkModel))
+    assert code not in link.code_hash
+    assert first_id != link.request_hash
+    # Salted, so the same code never has the same hash.
+    assert magic_link._hash_code(code, b"a" * 16) != magic_link._hash_code(code, b"b" * 16)
+    # OWASP's minimum for scrypt.
+    assert _fast_code_hashing == {"n": 2**14, "r": 8, "p": 5}
+
+
+def test_row_added_by_the_previous_version_has_no_code(client, outbox):
+    """While this deploys, the old version adds rows without a code."""
+    request_id, code = _request_code(client, outbox, **DETAILS)
+    with SessionLocal() as db:
+        db.execute(update(MagicLinkModel).values(code_hash=None))
+        db.commit()
+    assert _enter(client, request_id, code).status_code == 400
+
+
 # --- Requesting --------------------------------------------------------------
 
 
@@ -200,7 +326,9 @@ def test_response_does_not_reveal_whether_an_account_exists(client, outbox, make
     browser = make_client()
     known = browser.post("/auth/magic-link", json={"email": "known@acme.com"})
     unknown = browser.post("/auth/magic-link", json={"email": "unknown@acme.com"})
-    assert (known.status_code, known.json()) == (unknown.status_code, unknown.json())
+    assert known.status_code == unknown.status_code == 200
+    assert known.json()["message"] == unknown.json()["message"]
+    assert known.json().keys() == unknown.json().keys()
     assert len(outbox) == 2
 
 
@@ -239,7 +367,7 @@ def test_signup_and_login_links_are_worded_differently(client, outbox):
     ("is_signup", "subject", "button"),
     [
         (True, "Verify your Close & Keep email", "Verify email</a>"),
-        (False, "Your Close & Keep login link", "Log in</a>"),
+        (False, "Your Close & Keep login code", "Log in</a>"),
     ],
 )
 def test_email_contains_the_link_and_expiry(monkeypatch, is_signup, subject, button):
@@ -249,11 +377,13 @@ def test_email_contains_the_link_and_expiry(monkeypatch, is_signup, subject, but
     monkeypatch.setattr(auth_email, "_send", lambda **kw: sent.update(kw) or True)
     url = f"{WEB}/login/link#token=abc"
     assert auth_email.send_magic_link(
-        to_email="rep@acme.com", link_url=url, ttl_minutes=10, is_signup=is_signup
+        to_email="rep@acme.com", link_url=url, code="048213", ttl_minutes=10, is_signup=is_signup
     )
     assert sent["to"] == "rep@acme.com"
     assert sent["subject"] == subject
     assert button in sent["html_body"]
     for body in (sent["text_body"], sent["html_body"]):
         assert url in body
+        assert "048213" in body
+        assert "Never share this code" in body
         assert "10 minutes" in body

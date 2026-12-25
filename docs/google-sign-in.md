@@ -55,12 +55,16 @@ Each protection follows published guidance. Check these before changing one.
 | `__Host-` state cookie | [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) |
 | Fresh login and email notice when Google is added or removed | [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html); the 5 minutes is [django-allauth's default](https://docs.allauth.org/en/latest/account/configuration.html) |
 
-Email login links:
+Email login links and codes:
 
 | Protection | Source |
 |------------|--------|
 | The email must be entered to use a link opened on another device | [Firebase](https://firebase.google.com/docs/auth/web/email-link-auth#security_concerns) |
 | 10-minute limit | [OWASP ASVS 6.5.5](https://github.com/OWASP/ASVS/blob/master/5.0/en/0x15-V6-Authentication.md) |
+| Code: 6 random digits, works once | [OWASP ASVS 6.5.1, 6.5.3, 6.5.4](https://github.com/OWASP/ASVS/blob/master/5.0/en/0x15-V6-Authentication.md) |
+| Code stored with a salted password hash (scrypt) | [OWASP ASVS 6.5.2](https://github.com/OWASP/ASVS/blob/master/5.0/en/0x15-V6-Authentication.md), [settings](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#scrypt) |
+| Code works only in the browser that asked | [OWASP ASVS 6.6.2](https://github.com/OWASP/ASVS/blob/master/5.0/en/0x15-V6-Authentication.md) |
+| Few tries per code, and a daily limit per email | [OWASP ASVS 6.6.3](https://github.com/OWASP/ASVS/blob/master/5.0/en/0x15-V6-Authentication.md). [NIST](https://pages.nist.gov/800-63-4/sp800-63b/authenticators/) allows at most 100 wrong tries in a row; [Auth0](https://auth0.com/docs/authenticate/passwordless/authentication-methods/email-otp) allows 3 per code. We use 5 per code and 20 a day. |
 | Token after `#`, then cleared from the address bar | [W3C capability URLs](https://www.w3.org/2001/tag/doc/capability-urls/) |
 | `Referrer-Policy: no-referrer` | [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html) |
 | Limit per email and IP, plus a higher limit per email | [Laravel Fortify](https://laravel.com/docs/12.x/fortify#authentication-throttling), [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html) |

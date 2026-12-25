@@ -1,12 +1,19 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { AccountDetailsFields } from "@/components/auth/account-details-fields";
+import { LoginCodeForm } from "@/components/auth/login-code-form";
 import { Button } from "@/components/ui/button";
 import { apiFetch, fetchErrorMessage } from "@/lib/api";
-import { rememberLoginEmail } from "@/lib/magic-link";
+import {
+  clearPendingLogin,
+  loadPendingLogin,
+  rememberLoginEmail,
+  savePendingLogin,
+  type PendingLogin,
+} from "@/lib/magic-link";
 
-/** Asks for an email and sends a one-time login link to it. */
+/** Asks for an email, sends a one-time code and link to it, then takes the code. */
 export function MagicLinkForm({
   isSignup = false,
   getNextPath,
@@ -15,7 +22,7 @@ export function MagicLinkForm({
 }: {
   /** Also ask for the name and company a new account needs. */
   isSignup?: boolean;
-  /** Page to open after the link is used. */
+  /** Page to open after logging in. */
   getNextPath: () => string;
   /** Owned by the page, so its other sign-in options can show errors here too. */
   error: string | null;
@@ -24,15 +31,23 @@ export function MagicLinkForm({
   const [name, setName] = useState("");
   const [company, setCompany] = useState("");
   const [email, setEmail] = useState("");
-  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [pending, setPending] = useState<PendingLogin | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const saved = loadPendingLogin();
+    if (saved && saved.isSignup === isSignup) {
+      setPending(saved);
+      setEmail(saved.email);
+    }
+  }, [isSignup]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     onError(null);
     setLoading(true);
     try {
-      await apiFetch("/auth/magic-link", {
+      const result = await apiFetch<{ request_id: string }>("/auth/magic-link", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -44,7 +59,9 @@ export function MagicLinkForm({
         errorMessage: "Could not send the email.",
       });
       rememberLoginEmail(email.trim());
-      setSentTo(email.trim());
+      const sent = { requestId: result.request_id, email: email.trim(), isSignup };
+      savePendingLogin(sent);
+      setPending(sent);
     } catch (submitError) {
       onError(fetchErrorMessage(submitError, "Could not send the email."));
     } finally {
@@ -52,21 +69,18 @@ export function MagicLinkForm({
     }
   }
 
-  if (sentTo) {
+  if (pending) {
     return (
-      <div className="mt-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-        <p className="font-medium">Check your email</p>
-        <p className="mt-1 break-words">
-          We sent a link to {sentTo}.
-        </p>
-        <button
-          type="button"
-          className="mt-3 font-medium underline"
-          onClick={() => setSentTo(null)}
-        >
-          Send it again or change the email
-        </button>
-      </div>
+      <LoginCodeForm
+        pending={pending}
+        error={error}
+        onError={onError}
+        onRestart={() => {
+          clearPendingLogin();
+          onError(null);
+          setPending(null);
+        }}
+      />
     );
   }
 

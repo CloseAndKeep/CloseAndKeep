@@ -65,12 +65,20 @@ class SessionRecordModel(Base):
 
 
 class MagicLinkModel(Base):
-    """One-time login link. Deleted when used."""
+    """One login email: a link and a 6-digit code. Deleted when either is used."""
 
     __tablename__ = "magic_links"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    # Known only to the browser that asked. The code works only together with it.
+    request_hash: Mapped[str | None] = mapped_column(
+        String(64), unique=True, index=True, nullable=True
+    )
+    code_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    code_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     email: Mapped[str] = mapped_column(String(320), index=True, nullable=False)
     # Entered on the signup page; empty when the link was requested from login.
     name: Mapped[str | None] = mapped_column(String(255), nullable=True)
