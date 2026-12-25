@@ -34,6 +34,8 @@ See `.env.example` for the full list. Important knobs:
 | `DATABASE_URL` | Postgres (Neon) or SQLite for local/tests |
 | `ADMIN_EMAILS` | Comma-separated emails granted `admin` on signup/login (allowlist only; no domain catch-all) |
 | `SESSION_COOKIE_SECURE` | Defaults **true** when `APP_ENV=production` |
+| `SESSION_TTL_DAYS` | Days away before someone must log in again (default 30) |
+| `SESSION_RENEW_AFTER_HOURS` | How often using the site renews the login (default 24) |
 | `TRUST_PROXY` | Trust first `X-Forwarded-For` hop (set on Render) |
 | `REDIS_URL` | Optional shared rate-limit store (multi-worker / multi-instance) |
 | `RATE_LIMIT_AUTH_*` | Login / signup IP + email buckets |
