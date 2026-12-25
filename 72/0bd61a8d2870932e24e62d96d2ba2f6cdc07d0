@@ -1,0 +1,25 @@
+Architecture.MD
+  s_a8dfc8313bdfbc::t_77ad4ce9e03548 289
+DECISIONS.md
+  s_a8dfc8313bdfbc::t_77bcbbfbbd3418 116-118
+README.md
+  s_a8dfc8313bdfbc::t_2ed032f6001d5d 64
+api/README.md
+  s_a8dfc8313bdfbc::t_30f7d030524257 68,74,118,149
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "720bd61a8d2870932e24e62d96d2ba2f6cdc07d0",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

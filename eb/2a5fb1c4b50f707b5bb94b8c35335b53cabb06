@@ -1,0 +1,43 @@
+skills/closeandkeep-orders/evals.md
+  s_a8dfc8313bdfbc::t_18e476ec4c166e 5
+Architecture.MD
+  s_a8dfc8313bdfbc::t_215cd672a8a666 15,24-33,71,164,167-169,283-284,286,293-294,356,526-528,648
+AGENTS.md
+  s_a8dfc8313bdfbc::t_05489ba6b2222a 9,29
+docs/headless-ai-orders.md
+  s_a8dfc8313bdfbc::t_8e10c978935ddf 15,30-31,49,82,211-212,262,267
+skills/closeandkeep-orders/references/openapi-orders.yaml
+  s_a8dfc8313bdfbc::t_40c8683c46d2b7 6-8,71
+skills/closeandkeep-orders/SKILL.md
+  s_a8dfc8313bdfbc::t_4c151565b05001 95-96
+docs/mcp-orders.md
+  s_a8dfc8313bdfbc::t_ddbeff9140f8c4 15,31,33,35-37,44,109,279
+api/README.md
+  s_a8dfc8313bdfbc::t_3c25c5adb5e1d6 68,72,82-85,114-117,119-120,122
+DECISIONS.md
+  s_a8dfc8313bdfbc::t_e703136046d7c7 16,20-22,108-119
+.cursor/rules/api.mdc
+  s_a8dfc8313bdfbc::t_ba19afff9833f7 15
+README.md
+  s_a8dfc8313bdfbc::t_efbadf948e3fbe 77,85,97
+skills/closeandkeep-orders/references/api-cheat-sheet.md
+  s_a8dfc8313bdfbc::t_9c8dc4a794e78c 11
+USER_GUIDE.md
+  s_a8dfc8313bdfbc::t_a8fd1a71aa8bdb 27-34,98-100,157-158,232,241,250
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "eb2a5fb1c4b50f707b5bb94b8c35335b53cabb06",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,58 @@
+api/tests/test_mcp_payment_sync.py
+  s_a8dfc8313bdfbc::t_54e01a7db1929e 64,107-108,135,149
+api/tests/test_canceled_order_sync.py
+  s_a8dfc8313bdfbc::t_1604ad227aae34 79,86
+api/tests/test_mcp_email_validation.py
+  s_a8dfc8313bdfbc::t_f8679be29a90d9 192-193
+api/app/mcp_tools.py
+  s_a8dfc8313bdfbc::t_dcd90c7f7ca114 125-126,145-146,198-200,321,337-344,355,393-402,404-405,445-446
+api/tests/test_csv_import.py
+  s_a8dfc8313bdfbc::t_d8edd7147bb0fa 75-76,84,87,89,92,120,123,318,363-365,367,369,371-378
+api/tests/test_checkout.py
+  s_a8dfc8313bdfbc::t_cc61af6a01b6f2 41-47,50-54,73-75,94-96,203,239,242,246-247,249,253,263,282,351-352,365,369,391,455,462,481,496-498,502
+api/tests/test_mcp_order_messages.py
+  s_a8dfc8313bdfbc::t_77f2543cdd6d79 6,69,72-80,83-97,100-101,104-117,119-120,122-125
+api/app/stripe_payments.py
+  s_a8dfc8313bdfbc::t_e49246c5fc92e9 8,13,18-22,125-128,137-139,145-146,148-165,168-169,180,187-205,209,218-230,259-261,316,322,425-426,429-430,432-436,438-446,448-454,456,458-503,505,538-539,582-588,590-591,621-640,642,646,648,650-652,655-656,659,665-673,675,678-682,685-698,701,706-707,709-711,714-730,732-741,743-749,751-754,756-772,775-789,791-809,811-867
+api/app/integrations/reminders.py
+  s_a8dfc8313bdfbc::t_9bfbffd3e80df0 11,15,38-39,129-133,400,408-414,416,422,428
+api/tests/test_address_request.py
+  s_a8dfc8313bdfbc::t_c53968b88d5b09 46,57-62,155-157,161-164
+api/tests/conftest.py
+  s_a8dfc8313bdfbc::t_bd3d38b34cb0a0 120-160,175-176,199-212,242-248,347-359
+api/tests/test_gift_orders.py
+  s_a8dfc8313bdfbc::t_44a40b482311a4 161
+api/app/order_email.py
+  s_a8dfc8313bdfbc::t_db58f0155a62f1 779,784,886-924
+api/app/address_requests.py
+  s_a8dfc8313bdfbc::t_0def6d466a1021 67-68,75-80,100-101
+api/tests/test_regift_policy.py
+  s_a8dfc8313bdfbc::t_1f591489279d32 8,191,272,281-353
+api/tests/test_cancel_unpaid_checkout.py
+  s_a8dfc8313bdfbc::t_ad37a98bcfb102 50-51
+api/tests/test_address_request_resend.py
+  s_a8dfc8313bdfbc::t_7462d31e90d570 126-127
+api/tests/test_saved_card.py
+  s_a8dfc8313bdfbc::t_243ad2426abce6 1-375
+  s_a8dfc8313bdfbc::t_70f328ab81fd4a 376
+api/tests/test_medium_hardening.py
+  s_a8dfc8313bdfbc::t_afcb2cf2b84f27 60,63,95,98
+api/app/main.py
+  s_a8dfc8313bdfbc::t_a33cf3f005a722 4,20,93,95,97-98,100-103,1419-1421,1425-1426,1438,1449,1458,1497-1525,1542,1570,1659-1667,1924,1928-1941,1947,1954,1961,2092,2115-2121,2125,2129-2130,2200-2201,2236,2372,2488,2510-2512,2573
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b1a1720d296cabab47a26594a681bc290e84b182",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
