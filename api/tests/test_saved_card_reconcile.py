@@ -179,7 +179,9 @@ def test_old_lost_charge_found_in_stripe_settles_by_its_status(
     assert len(stripe_stub.payment_intent_create_calls) == 1
     (listed,) = stripe_stub.payment_intent_list_calls
     assert listed["customer"] == "cus_test_123"
-    assert listed["created"] == {"gte": int(started_at.replace(tzinfo=UTC).timestamp())}
+    # An hour early, for clock skew; the key match picks out our request.
+    since = started_at.replace(tzinfo=UTC) - timedelta(hours=1)
+    assert listed["created"] == {"gte": int(since.timestamp())}
     assert _row(order["id"]).stripe_payment_intent_id == "pi_test_found"
 
 
@@ -277,9 +279,13 @@ def test_idempotency_error_keeps_the_order_in_flight(auth_client, prospect_id, s
         },
     )
 
-    assert resp.status_code == 409
-    assert "Nothing was charged" not in resp.json()["detail"]
     (order,) = auth_client.get("/gift-orders").json()
+    assert resp.status_code == 409
+    # The order exists, so the client is told its id and can open it.
+    assert resp.json()["detail"] == {
+        "message": "We're confirming a payment for this order. Try again in a few minutes.",
+        "order_id": order["id"],
+    }
     assert order["payment_state"] == "confirming"
     assert _row(order["id"]).saved_card_charge_key
 
@@ -319,3 +325,220 @@ def test_waiting_order_charge_stays_in_one_group(auth_client, prospect_id, strip
     first, resent = stripe_stub.payment_intent_create_calls
     assert resent == first
     assert first["metadata"]["charge_context"] == "address"
+
+
+# --- A claim whose request was never recorded ---------------------------------------------
+
+
+def _claim_only(client, prospect_id: int, *, age: timedelta) -> dict:
+    """Place an order whose charge is claimed but never recorded (the process stopped)."""
+    import app.stripe_payments as sp
+    import pytest
+    from fastapi import HTTPException
+
+    save_card_db(SELLER)
+
+    def stop(*args, **kwargs):
+        raise HTTPException(status_code=500, detail="The process stopped.")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sp, "_record_charge_request", stop)
+        resp = client.post(
+            "/gift-orders",
+            json={
+                "prospect_id": prospect_id,
+                "gift_id": "cookies-4",
+                "recipient_name": "Dana Buyer",
+                "note": "Thanks!",
+                "shipping_address": ADDRESS,
+            },
+        )
+    assert resp.status_code == 500
+    (order,) = client.get("/gift-orders").json()
+    _age_charge(order["id"], age)
+    return order
+
+
+def test_unsent_claim_is_kept_for_ten_minutes(auth_client, prospect_id, stripe_stub, mail):
+    order = _claim_only(auth_client, prospect_id, age=timedelta(minutes=9))
+
+    assert _view(auth_client, order["id"])["payment_state"] == "confirming"
+    assert mail["payment_needed"] == []
+    assert stripe_stub.payment_intent_create_calls == []
+
+
+def test_unsent_claim_is_released_after_ten_minutes(auth_client, prospect_id, stripe_stub, mail):
+    order = _claim_only(auth_client, prospect_id, age=timedelta(minutes=11))
+
+    assert _view(auth_client, order["id"])["payment_state"] == "declined"
+    assert [sent["reason"] for sent in mail["payment_needed"]] == ["We couldn't charge your card."]
+    assert stripe_stub.payment_intent_create_calls == []
+
+
+def _prepare_slowly(monkeypatch, *, minutes: int) -> None:
+    """The customer lookup takes ``minutes``, and the order page is viewed meanwhile."""
+    import app.stripe_payments as sp
+    import pytest
+    from app.db import SessionLocal
+    from app.models import GiftOrderModel
+
+    original = sp._ensure_stripe_customer
+
+    class Later(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz) + timedelta(minutes=minutes)
+
+    def slow_customer_lookup(user, db):
+        with SessionLocal() as other, pytest.MonkeyPatch.context() as patch:
+            patch.setattr(sp, "datetime", Later)
+            sp.reconcile_saved_card_charge(other.query(GiftOrderModel).all(), other)
+        return original(user, db)
+
+    monkeypatch.setattr(sp, "_ensure_stripe_customer", slow_customer_lookup)
+
+
+def test_slow_preparation_keeps_the_claim_and_one_charge(
+    auth_client, prospect_id, stripe_stub, mail, monkeypatch
+):
+    save_card_db(SELLER)
+    _prepare_slowly(monkeypatch, minutes=3)
+    stripe_stub.lose_charge_response()
+
+    order = _place(auth_client, prospect_id)
+
+    assert order["payment_state"] == "confirming"
+    row = _row(order["id"])
+    assert row.saved_card_charge_started_at and row.saved_card_charge_key
+    assert mail["payment_needed"] == []
+    stripe_stub.payment_intent_error = None
+    assert auth_client.post(f"/gift-orders/{order['id']}/checkout").status_code == 409
+    assert len(stripe_stub.payment_intent_create_calls) == 1
+
+
+def test_claim_released_during_preparation_sends_no_charge(
+    auth_client, prospect_id, stripe_stub, mail, monkeypatch
+):
+    save_card_db(SELLER)
+    _prepare_slowly(monkeypatch, minutes=11)
+
+    resp = auth_client.post(
+        "/gift-orders",
+        json={
+            "prospect_id": prospect_id,
+            "gift_id": "cookies-4",
+            "recipient_name": "Dana Buyer",
+            "note": "Thanks!",
+            "shipping_address": ADDRESS,
+        },
+    )
+
+    assert resp.status_code == 201, resp.text
+    assert stripe_stub.payment_intent_create_calls == []
+    # Nothing was charged: the seller, who is here, pays at Checkout.
+    assert resp.json()["checkout_url"] == stripe_stub.created_session["url"]
+    # Only the release told the seller.
+    assert len(mail["payment_needed"]) == 1
+    row = _row(resp.json()["id"])
+    assert row.saved_card_charge_started_at is None and row.saved_card_charge_key is None
+
+
+# --- The hourly sweep ---------------------------------------------------------------------
+
+
+def test_sweep_requires_the_cron_secret_in_production(client, monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "app_env", "production")
+    monkeypatch.setattr(settings, "cron_secret", "expected-secret")
+
+    assert client.post("/internal/jobs/saved-card-reconcile").status_code == 401
+    ok = client.post(
+        "/internal/jobs/saved-card-reconcile", headers={"X-Cron-Secret": "expected-secret"}
+    )
+    assert ok.status_code == 200
+    assert ok.json() == {"candidates": 0, "settled": 0}
+
+
+def test_sweep_settles_a_lost_charge(auth_client, prospect_id, stripe_stub, mail):
+    order = _lost_charge(auth_client, prospect_id, stripe_stub)
+    _age_charge(order["id"], timedelta(minutes=5))
+
+    resp = auth_client.post("/internal/jobs/saved-card-reconcile")
+
+    assert resp.json() == {"candidates": 1, "settled": 1}
+    assert _row(order["id"]).payment_status == "paid"
+    first, resent = stripe_stub.payment_intent_create_calls
+    assert resent == first
+
+
+def test_sweep_skips_fresh_charges(auth_client, prospect_id, stripe_stub, mail):
+    order = _lost_charge(auth_client, prospect_id, stripe_stub)
+
+    resp = auth_client.post("/internal/jobs/saved-card-reconcile")
+
+    assert resp.json() == {"candidates": 1, "settled": 0}
+    assert len(stripe_stub.payment_intent_create_calls) == 1
+    assert _row(order["id"]).saved_card_charge_started_at is not None
+
+
+# --- A 409 on a new order names the orders that exist -------------------------------------
+
+
+def test_import_conflict_names_the_kept_orders(auth_client, stripe_stub, mail):
+    from test_saved_card_safety import _import
+
+    save_card_db(SELLER)
+    stripe_stub.payment_intent_error = stripe.error.IdempotencyError("In progress")
+
+    resp = _import(auth_client)
+
+    assert resp.status_code == 409
+    (kept,) = auth_client.get("/gift-orders").json()
+    assert kept["recipient_email"] == "jane@example.com"
+    assert resp.json()["detail"] == {
+        "message": "We're confirming a payment for this order. Try again in a few minutes.",
+        "order_ids": [kept["id"]],
+    }
+
+
+def test_mcp_confirm_conflict_names_the_order(auth_client, prospect_id, stripe_stub, mail):
+    save_card_db(SELLER)
+    key = auth_client.post("/api-keys", json={"name": "MCP key"}).json()["api_key"]
+
+    def call(name: str, arguments: dict) -> dict:
+        resp = auth_client.post(
+            "/mcp",
+            headers={"Authorization": f"Bearer {key}"},
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": name, "arguments": arguments},
+            },
+        )
+        return resp.json()["result"]
+
+    draft = call(
+        "draft_gift_order",
+        {
+            "prospect_id": prospect_id,
+            "gift_id": "cookies-4",
+            "recipient_name": "Dana Buyer",
+            "note": "Thanks for the demo!",
+            "shipping_street": "123 Main St",
+            "shipping_city": "Springfield",
+            "shipping_state": "IL",
+            "shipping_postal_code": "62704",
+        },
+    )["structuredContent"]
+    stripe_stub.payment_intent_error = stripe.error.IdempotencyError("In progress")
+
+    result = call("confirm_gift_order", {"draft_id": draft["draft_id"]})
+
+    (order,) = auth_client.get("/gift-orders").json()
+    assert result["isError"] is True
+    assert result["content"][0]["text"] == (
+        "We're confirming a payment for this order. Try again in a few minutes. "
+        f"(order_id: {order['id']})"
+    )

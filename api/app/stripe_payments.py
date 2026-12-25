@@ -26,6 +26,15 @@ from .order_email import (
 
 logger = logging.getLogger(__name__)
 
+# stripe-python waits 80 seconds for each attempt by default and retries twice
+# (stripe.max_network_retries). It has no per-request timeout, so the HTTP client's
+# applies to every request (stripe-python README: Configuring an HTTP client). A
+# request that times out raises APIConnectionError after the SDK's retries, which
+# every caller already handles. The timeout also bounds how long a saved-card
+# charge can stay claimed before its request is recorded: see _RELEASE_UNSENT_AFTER.
+STRIPE_TIMEOUT_SECONDS = 20
+stripe.default_http_client = stripe.RequestsClient(timeout=STRIPE_TIMEOUT_SECONDS)
+
 AUTO_ORDER_GIFT_IDS = frozenset({"cookies-4", "cookies-12"})
 
 
@@ -884,6 +893,7 @@ def create_checkout_session(
 
 _CARD_DECLINED = "Your card on file was declined."
 _CANT_BE_CHARGED = "Your card on file can't be charged."
+_UNSENT_CHARGE = "We couldn't charge your card."
 # The step a charge is made at. It is part of the idempotency key, so the same
 # orders charged at placement and again after an address arrives are two requests.
 _PLACEMENT = "placement"
@@ -894,6 +904,18 @@ _ADDRESS = "address"
 _RECONCILE_AFTER = timedelta(minutes=2)
 _RECONCILE_EVERY = timedelta(minutes=1)
 _RESEND_UNTIL = timedelta(hours=23)
+# A claim whose request was never recorded is released only after this long. Between
+# the claim and the record, charge_saved_card makes at most the catalog's Price
+# lookups (two prices) plus Customer.retrieve and Customer.create. Each takes at most
+# 3 attempts x STRIPE_TIMEOUT_SECONDS plus about 3 seconds of SDK backoff, so about
+# 63 seconds, and all four about 4 minutes. A claim older than 10 minutes therefore
+# belongs to a request that stopped. If a release still races a live request, the
+# conditional record in _record_charge_request stops that request from sending.
+_RELEASE_UNSENT_AFTER = timedelta(minutes=10)
+# Stripe: Error handling. List PaymentIntents from an hour before the charge started,
+# so a difference between our clock and Stripe's can't hide the one we sent. The
+# key match picks out our request.
+_LIST_CLOCK_SKEW = timedelta(hours=1)
 
 
 class SavedCardChargeFailed(Exception):
@@ -963,6 +985,7 @@ def _release_claim(orders: list[GiftOrderModel], claimed_at: datetime, db: Sessi
 
 def _record_charge_request(
     orders: list[GiftOrderModel],
+    claimed_at: datetime,
     *,
     key: str,
     customer_id: str,
@@ -971,17 +994,39 @@ def _record_charge_request(
     currency: str,
     context: str,
     db: Session,
-) -> None:
-    """Store the key and exact parameters before sending, so a lost request can be re-sent."""
-    for order in orders:
-        order.saved_card_charge_key = key
-        order.saved_card_charge_customer_id = customer_id
-        order.saved_card_charge_payment_method_id = payment_method_id
-        order.saved_card_charge_amount = amount
-        order.saved_card_charge_currency = currency
-        order.saved_card_charge_context = context
-        order.saved_card_declined_at = None
+) -> bool:
+    """Store the key and exact parameters before sending, so a lost request can be re-sent.
+
+    One conditional UPDATE on this claim. False, with nothing stored, when any order
+    no longer carries the claim (reconcile released it), so the request isn't sent.
+    """
+    recorded = db.execute(
+        update(GiftOrderModel)
+        .where(
+            GiftOrderModel.id.in_([o.id for o in orders]),
+            GiftOrderModel.saved_card_charge_started_at == claimed_at,
+            GiftOrderModel.saved_card_charge_key.is_(None),
+        )
+        .values(
+            saved_card_charge_key=key,
+            saved_card_charge_customer_id=customer_id,
+            saved_card_charge_payment_method_id=payment_method_id,
+            saved_card_charge_amount=amount,
+            saved_card_charge_currency=currency,
+            saved_card_charge_context=context,
+            saved_card_declined_at=None,
+        )
+        # Compared in SQL only: SQLite returns these timestamps without a time zone.
+        .execution_options(synchronize_session=False)
+    ).rowcount
+    if recorded != len(orders):
+        db.rollback()
+        _release_claim(orders, claimed_at, db)
+        return False
     db.commit()
+    for order in orders:
+        db.refresh(order)
+    return True
 
 
 def _charge_request(orders: list[GiftOrderModel]) -> dict:
@@ -1141,8 +1186,9 @@ def charge_saved_card(
         raise SavedCardChargeFailed("There is no card on file.")
 
     key = _charge_idempotency_key(orders, payment_method_id, amount, currency, context)
-    _record_charge_request(
+    if not _record_charge_request(
         orders,
+        claimed_at,
         key=key,
         customer_id=customer_id,
         payment_method_id=payment_method_id,
@@ -1150,7 +1196,14 @@ def charge_saved_card(
         currency=currency,
         context=context,
         db=db,
-    )
+    ):
+        # The claim was released before the request was sent, so nothing was charged.
+        logger.warning("Card on file charge claim was released before sending orders=%s", order_ids)
+        if any(o.saved_card_charge_started_at for o in orders):
+            # Another request has claimed these orders since.
+            raise HTTPException(status_code=409, detail=_CHARGE_IN_FLIGHT)
+        # Whoever released the claim told the seller.
+        raise SavedCardChargeFailed(_UNSENT_CHARGE, first_report=False)
     try:
         # Stripe: Set up future payments > Charge the payment method later
         intent = stripe.PaymentIntent.create(**_charge_request(orders))
@@ -1251,8 +1304,9 @@ def reconcile_saved_card_charge(orders: list[GiftOrderModel], db: Session) -> No
     parameters within the first 24 hours ... or reconcile it before repeating the
     operation"). Runs once a charge is two minutes old, at most once a minute.
     Younger than 23 hours, the recorded request is re-sent unchanged with its key.
-    Older, the customer's PaymentIntents since the charge started are listed and
-    matched on the key; with no match nothing was charged and the seller is told.
+    Older, the customer's PaymentIntents since an hour before the charge started are
+    listed and matched on the key; with no match nothing was charged and the seller is told.
+    A claim whose request was never recorded is released after 10 minutes.
     """
     now = datetime.now(UTC)
     for order in orders:
@@ -1267,12 +1321,13 @@ def reconcile_saved_card_charge(orders: list[GiftOrderModel], db: Session) -> No
 
 def _reconcile_charge(group: list[GiftOrderModel], now: datetime, db: Session) -> None:
     key = group[0].saved_card_charge_key
+    started_at = _as_utc(group[0].saved_card_charge_started_at)
     if key is None:
-        # Claimed, but the request was never sent (the process stopped first).
-        _settle_decline_by_email(group, None, "We couldn't charge your card.", db)
+        # Claimed, but the request was never recorded or sent (the process stopped first).
+        if now - started_at >= _RELEASE_UNSENT_AFTER:
+            _settle_decline_by_email(group, None, _UNSENT_CHARGE, db)
         return
     ensure_stripe_configured()
-    started_at = _as_utc(group[0].saved_card_charge_started_at)
     if now - started_at < _RESEND_UNTIL:
         try:
             # Stripe: Error handling > retry with the same key and parameters
@@ -1286,7 +1341,7 @@ def _reconcile_charge(group: list[GiftOrderModel], now: datetime, db: Session) -
     # is eventually consistent.
     intents = stripe.PaymentIntent.list(
         customer=group[0].saved_card_charge_customer_id,
-        created={"gte": int(started_at.timestamp())},
+        created={"gte": int((started_at - _LIST_CLOCK_SKEW).timestamp())},
         limit=100,
     )
     match = next(
@@ -1338,18 +1393,34 @@ def place_orders(
     return checkout_url
 
 
-def discard_unplaced_orders(orders: list[GiftOrderModel], db: Session) -> None:
+def discard_unplaced_orders(orders: list[GiftOrderModel], db: Session) -> list[int]:
     """Delete new orders whose payment couldn't start (place_orders raised).
 
     An order with a saved-card charge in flight is kept: Stripe may still charge it.
+    So is a paid one. Returns the ids of the orders kept.
     """
     order_ids = [o.id for o in orders if o.id]
     db.rollback()
+    kept: list[int] = []
     for order_id in order_ids:
         order = db.get(GiftOrderModel, order_id)
-        if order and order.saved_card_charge_started_at is None and order.payment_status != "paid":
+        if order is None:
+            continue
+        if order.saved_card_charge_started_at is None and order.payment_status != "paid":
             db.delete(order)
+        else:
+            kept.append(order_id)
     db.commit()
+    return kept
+
+
+def with_kept_orders(exc: HTTPException, field: str, kept: int | list[int]) -> HTTPException:
+    """The same error, telling the caller which new orders exist despite it.
+
+    The detail becomes {"message": <the error>, <field>: <ids>}, the shape the CSV
+    validation error already uses, so clients reading detail.message still work.
+    """
+    return HTTPException(status_code=exc.status_code, detail={"message": exc.detail, field: kept})
 
 
 def complete_checkout(

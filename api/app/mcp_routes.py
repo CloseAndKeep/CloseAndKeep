@@ -359,6 +359,16 @@ def connections_list(current_user: UserModel, db: Session) -> list[McpConnection
 # --- MCP JSON-RPC ------------------------------------------------------------
 
 
+def _tool_error_text(detail: object) -> str:
+    """A tool error's text. A structured detail carries its text in "message"."""
+    if isinstance(detail, dict) and "message" in detail:
+        if "order_id" in detail:
+            # The order exists despite the error, so name it for get_gift_order.
+            return f"{detail['message']} (order_id: {detail['order_id']})"
+        return str(detail["message"])
+    return str(detail)
+
+
 def _jsonrpc_result(req_id: Any, result: Any) -> dict:
     return {"jsonrpc": "2.0", "id": req_id, "result": result}
 
@@ -416,7 +426,7 @@ def _handle_mcp_message(message: dict, auth, db: Session) -> dict | None:
             return _jsonrpc_result(
                 req_id,
                 {
-                    "content": [{"type": "text", "text": str(exc.detail)}],
+                    "content": [{"type": "text", "text": _tool_error_text(exc.detail)}],
                     "isError": True,
                 },
             )

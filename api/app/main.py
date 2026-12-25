@@ -67,6 +67,7 @@ from .models import (
 from .fulfillment import notify_seller_status_change
 from .jobs.address_request_followups import send_due_address_request_followups
 from .jobs.notify_dead_letters import retry_notify_dead_letters
+from .jobs.saved_card_reconcile import reconcile_saved_card_charges
 from .notify_dead_letter import list_ops_notify_dead_letters
 from .order_email import send_orderer_gift_declined
 from .rate_limit import client_ip, limiter
@@ -109,6 +110,7 @@ from .stripe_payments import (
     saved_card_summary,
     settle_saved_card_charge,
     sync_order_payment_from_stripe,
+    with_kept_orders,
 )
 
 
@@ -1201,6 +1203,16 @@ def run_address_request_followups(
     return send_due_address_request_followups(db)
 
 
+@app.post("/internal/jobs/saved-card-reconcile")
+def run_saved_card_reconcile(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict[str, int]:
+    """Settle saved-card charges whose answer never came."""
+    _require_cron_secret(request)
+    return reconcile_saved_card_charges(db)
+
+
 @app.post("/internal/jobs/notify-dead-letters")
 def run_notify_dead_letters(
     request: Request,
@@ -2004,10 +2016,13 @@ def create_gift_order(
             db,
             origin=request.headers.get("origin"),
         )
-    except HTTPException:
+    except HTTPException as exc:
         # Payment could not start (e.g. Stripe not configured). Don't leave
         # behind an unpayable pending order.
-        discard_unplaced_orders([order], db)
+        kept = discard_unplaced_orders([order], db)
+        if kept:
+            # A charge is in flight (409), so the order stays and the client can open it.
+            raise with_kept_orders(exc, "order_id", kept[0]) from exc
         raise
 
     db.refresh(order)
@@ -2183,10 +2198,13 @@ async def import_gift_orders_csv(
                     checkout_url=batch_checkout_url if order.stripe_checkout_session_id else None,
                 )
             )
-    except Exception:
+    except Exception as exc:
         # Roll back any orders created for this batch so a failed Stripe setup
         # does not leave unpaid orphans behind.
-        discard_unplaced_orders(staged_orders, db)
+        kept = discard_unplaced_orders(staged_orders, db)
+        if kept and isinstance(exc, HTTPException):
+            # Orders whose charge is in flight, or already paid, stay.
+            raise with_kept_orders(exc, "order_ids", kept) from exc
         raise
 
     return GiftOrderImportResponse(created=created, batch_checkout_url=batch_checkout_url)

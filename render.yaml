@@ -138,3 +138,30 @@ services:
         sync: false
       - key: ORDER_NOTIFICATION_TO
         sync: false
+
+  # Hourly: settle saved-card charges whose answer from Stripe never came.
+  - type: cron
+    name: closeandkeep-saved-card-reconcile
+    runtime: python
+    region: oregon
+    rootDir: api
+    schedule: "0 * * * *"
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m app.jobs.saved_card_reconcile
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: WEB_BASE_URL
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM
+        sync: false
+      - key: ORDER_NOTIFICATION_TO
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
