@@ -26,10 +26,16 @@ logger = logging.getLogger(__name__)
 
 
 def reconcile_saved_card_charges(db: Session) -> dict[str, int]:
-    """Reconcile every order with a saved-card charge in flight."""
+    """Reconcile every saved-card charge in flight, once per charge."""
     in_flight = GiftOrderModel.saved_card_charge_started_at.is_not(None)
     candidates = db.scalars(select(GiftOrderModel).where(in_flight).order_by(GiftOrderModel.id)).all()
-    reconcile_saved_card_charge(list(candidates), db)
+    # One charge covers every order with its key, and reconciling one of them settles
+    # the group, so each charge is reconciled through one order. A claim with no key
+    # yet belongs to its order alone.
+    charges: dict[object, GiftOrderModel] = {}
+    for order in candidates:
+        charges.setdefault(order.saved_card_charge_key or ("order", order.id), order)
+    reconcile_saved_card_charge(list(charges.values()), db)
     candidate_ids = [o.id for o in candidates]
     still_in_flight = db.scalars(
         select(GiftOrderModel.id).where(GiftOrderModel.id.in_(candidate_ids), in_flight)

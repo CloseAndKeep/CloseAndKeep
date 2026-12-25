@@ -472,6 +472,45 @@ def test_sweep_settles_a_lost_charge(auth_client, prospect_id, stripe_stub, mail
     assert resent == first
 
 
+def test_sweep_resends_a_multi_order_charge_once_per_run(auth_client, stripe_stub, mail):
+    from app.db import SessionLocal
+    from app.models import GiftOrderModel
+    from sqlalchemy import update
+    from test_saved_card_safety import _import
+
+    save_card_db(SELLER)
+    stripe_stub.lose_charge_response()
+    resp = _import(
+        auth_client,
+        "Name,Email,Cookies,Address\n"
+        "Jane Smith,jane@example.com,4,123 Main St\n"
+        "Bob Jones,bob@example.com,4,456 Oak Ave\n"
+        "Ann Lee,ann@example.com,4,789 Pine Rd\n",
+    )
+    assert resp.status_code == 201, resp.text
+    order_ids = [o["id"] for o in resp.json()["created"]]
+    assert len({_row(i).saved_card_charge_key for i in order_ids}) == 1
+
+    def run_after_a_while() -> dict:
+        with SessionLocal() as db:
+            db.execute(
+                update(GiftOrderModel)
+                .where(GiftOrderModel.id.in_(order_ids))
+                .values(
+                    saved_card_charge_started_at=datetime.now(UTC) - timedelta(minutes=5),
+                    saved_card_charge_reconciled_at=None,
+                )
+            )
+            db.commit()
+        return auth_client.post("/internal/jobs/saved-card-reconcile").json()
+
+    # Stripe still doesn't answer, so the charge stays unsettled.
+    assert run_after_a_while() == {"candidates": 3, "settled": 0}
+    assert len(stripe_stub.payment_intent_create_calls) == 2
+    assert run_after_a_while() == {"candidates": 3, "settled": 0}
+    assert len(stripe_stub.payment_intent_create_calls) == 3
+
+
 def test_sweep_skips_fresh_charges(auth_client, prospect_id, stripe_stub, mail):
     order = _lost_charge(auth_client, prospect_id, stripe_stub)
 
