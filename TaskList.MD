@@ -21,7 +21,7 @@ Deeper context: `README.md`, `Architecture.MD`, `SoftwareRequirements.MD`, `Test
 
 **Built and working:**
 - Backend (FastAPI) with app-managed sessions: signup, login, logout, `/auth/me`, admin-role sync via `ADMIN_EMAILS`.
-- Password policy (min length + letter/digit) and anti-enumeration on duplicate signup.
+- Login by emailed link or Google (no passwords), with anti-enumeration.
 - Postgres (Neon) schema + Alembic migrations through `0011_address_request_expiry`.
 - Prospects: list / create / get / **update (deal outcome)**, all user-scoped.
 - Dashboard summary metrics (open / won / lost / total) wired to live data.
@@ -37,7 +37,7 @@ Deeper context: `README.md`, `Architecture.MD`, `SoftwareRequirements.MD`, `Test
 **Deferred (explicitly on hold):**
 - Follow-ups feature backend (table, reminder email job); UI scaffold remains.
 - Status-change emails to customers (only the internal new-order email exists).
-- Auth gaps: password reset and account settings.
+- Auth gaps: account settings.
 
 **Placeholder / pre-launch:** legal pages (real copy), E2E browser suite, production monitoring polish.
 
@@ -161,7 +161,6 @@ Deeper context: `README.md`, `Architecture.MD`, `SoftwareRequirements.MD`, `Test
 - [x] Login API / server action
 - [x] Login page
 - [x] Logout
-- [ ] Forgot password flow — **deferred**
 - [x] Session handling verified (protected routes work via `AuthGuard` + `/auth/me`)
 - [ ] Account settings page: profile fields — **deferred**
 
@@ -318,7 +317,7 @@ Billing is **one-time per gift order** via Stripe Checkout (`mode: payment`). No
 - [x] Confirm TLS terminated in production (Vercel + Render) — verify headers / HSTS as needed
 - [x] Secrets only in env / secret manager
 - [x] Rate limit auth, order create, API-key create (optional Redis)
-- [x] Validate and sanitize all API inputs (incl. password policy)
+- [x] Validate and sanitize all API inputs
 - [x] Authorization checks on every id-scoped resource
 - [x] Stripe webhook signature verification + amount verification
 - [x] CSV import size/row caps; address-request token TTL

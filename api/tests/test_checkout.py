@@ -205,7 +205,6 @@ def test_checkout_foreign_order_returns_404(client, prospect_id, stripe_stub):
     signup(
         client,
         "other@example.com",
-        "another-strong-pass-1",
         name="Other User",
         company="Other Co",
     )

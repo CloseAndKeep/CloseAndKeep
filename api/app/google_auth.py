@@ -260,7 +260,6 @@ def user_for_identity(db: Session, identity: GoogleIdentity) -> UserModel:
     if user is None:
         user = UserModel(
             email=identity.email,
-            password_hash=None,
             google_sub=identity.sub,
             name=identity.name,
             role="user",
@@ -272,7 +271,7 @@ def user_for_identity(db: Session, identity: GoogleIdentity) -> UserModel:
         return user
 
     if not identity.email_is_authoritative:
-        raise GoogleSignInError("google_use_password")
+        raise GoogleSignInError("google_use_email")
     if user.email_verified_at is None:
         claim_unverified_account(user, name=identity.name, company=None)
     elif user.google_sub is not None:

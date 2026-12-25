@@ -25,7 +25,7 @@ The initial product will focus on individual salespeople and small teams.
 **MVP v1 focus:** optimize for **solo salespeople** (one login per paid seat). `company` / team entities and shared data may exist in the schema as optional scaffolding for later, but **team collaboration and company dashboards are not required to ship the first paid MVP** unless you explicitly move them into scope.
 
 The first version should support:
-- User accounts (signup / login / logout; password reset deferred)
+- User accounts (signup / login / logout; no passwords)
 - One-time payment per gift order (no subscription)
 - Manual prospect entry (`name`, `title`, `company`, `email`, `deal_status`)
 - **Prospect pipeline / outcome tracking** (`open` / `won` / `lost`)
@@ -37,7 +37,7 @@ The first version should support:
 
 Deferred within MVP product surface (explicitly on hold):
 - Follow-up reminders (API, jobs, emails)
-- Password reset / profile settings
+- Profile settings
 - Customer-facing status emails
 
 Future versions may support:
@@ -85,11 +85,10 @@ The result of the opportunity for a **prospect** (`open`, `won`, or `lost`), sto
 The system shall allow a new user to create an account.
 
 Acceptance criteria:
-- User can enter email and password (name optional / deferred for MVP profile)
-- Password meets policy: minimum length (default 12; `PASSWORD_MIN_LENGTH`) and includes at least one letter and one digit
+- User enters name, company, and email, then uses the link we email them, or signs up with Google
 - User receives confirmation or is redirected into onboarding
 - Duplicate email addresses are not allowed
-- Duplicate signup returns a **generic** client error (no “email already in use” enumeration)
+- Signing up with an existing email logs in to that account; the response is the same either way (no enumeration)
 - Invalid emails are rejected
 
 ### Requirement: User Login
@@ -97,13 +96,10 @@ The system shall allow existing users to log in.
 
 Acceptance criteria:
 - User can log in with a one-time link sent to their email, or with Google
-- Password login exists in the API but is hidden in the web app
-- Incorrect credentials show a safe error message
+- There are no passwords
+- A used, expired, or unknown link shows a safe error message
 - Authenticated users can access the dashboard
 - Unauthenticated users are redirected to login
-
-### Requirement: Password Reset
-**Deferred for MVP.** No forgot-password flow, reset tokens, or reset emails are shipped. Users who lose access must be helped manually (or re-signup is blocked by email uniqueness).
 
 ### Requirement: User Profile
 **Partial for MVP.** Logout and session `/auth/me` are shipped. There is no profile name field or Stripe customer portal. `/billing` shows the user’s gift-order payment history only.
@@ -413,7 +409,7 @@ Requirements:
 - Secure authentication (HttpOnly session cookie; `Secure` default when `APP_ENV=production`)
 - Role-based access control
 - Input validation
-- Secure password storage (bcrypt) with min length + letter/digit policy
+- Login links stored only as hashes; no passwords stored
 - No email enumeration on duplicate signup
 - Environment variables for secrets
 - Stripe webhook signature verification
@@ -473,7 +469,7 @@ Used for (as shipped):
 Deferred:
 - Follow-up reminders
 - Gift status updates to the seller
-- Account / password-reset emails
+- Account emails
 - Payment issue notices
 
 ## Gift Vendors
@@ -497,7 +493,7 @@ Future:
 
 The MVP is complete when:
 
-- A user can create an account (password policy enforced; no email enumeration on duplicate)
+- A user can create an account (emailed link or Google; no email enumeration)
 - A logged-in user can access the dashboard
 - A user can pay for a gift order with Stripe (one-time, at checkout; amount cannot exceed catalog)
 - A user can create a prospect and set deal status (`open` / `won` / `lost`)
@@ -507,7 +503,7 @@ The MVP is complete when:
 - Internal new-order email works when Resend is configured
 - Unauthorized users cannot access protected data
 
-Explicitly **not** required to call MVP complete: follow-up reminders, password reset, customer status emails, admin gift CRUD.
+Explicitly **not** required to call MVP complete: follow-up reminders, customer status emails, admin gift CRUD.
 
 ### Verification traceability
 
@@ -520,7 +516,6 @@ MVP acceptance is demonstrated against **Test.MD**, the recursive test checklist
 The following are not required for the first version:
 
 - Follow-up reminder backend / emails
-- Password reset
 - Customer-facing order status emails
 - Admin gift catalog CRUD
 - CRM integrations
@@ -553,7 +548,7 @@ The following are not required for the first version:
 ## 10. Recommended Requirement Priority
 
 ## Priority 1
-- Signup/login (password policy + anti-enumeration)
+- Signup/login (emailed link or Google + anti-enumeration)
 - Stripe one-time payment per gift order (incl. deferred address + amount checks)
 - Dashboard (open / won / lost / total)
 - Prospects (deal status on prospect)
@@ -562,7 +557,7 @@ The following are not required for the first version:
 
 ## Priority 2
 - Follow-up reminders
-- Password reset / account settings
+- Account settings
 - Customer status emails
 - Better analytics (time range, gifts sent)
 - Team accounts

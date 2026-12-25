@@ -2,7 +2,7 @@
 
 CloseAndKeep helps sales teams send cookie gifts after a pitch, track prospects, and (optionally) trigger those gifts from Salesforce or HubSpot.
 
-> Maintainers: when you change signup, orders, order status emails, CSV import, Integrations, Profile (photo, password, billing), promo codes at checkout, or CRM-related settings, update this file in the same change. See `.cursor/rules/user-guide.mdc`.
+> Maintainers: when you change signup, orders, order status emails, CSV import, Integrations, Profile (photo, billing), promo codes at checkout, or CRM-related settings, update this file in the same change. See `.cursor/rules/user-guide.mdc`.
 
 ---
 
@@ -19,7 +19,7 @@ The Dashboard shows open, won, and lost counts plus your overall win rate. It al
 
 **Needs you today** lists unpaid checkouts to finish, gifts still waiting on a shipping address, and orders that just shipped so you can follow up.
 
-**Logging in later:** go to **Log in**, enter your email, and click **Continue with email**. We send you a link to log in. Or use Google. There is no password to remember. If you made a password before, your account is the same; just use your email.
+**Logging in later:** go to **Log in**, enter your email, and click **Continue with email**. We send you a link to log in. Or use Google. There are no passwords. If you made a password before, your account is the same; just use your email.
 
 **Typical first gift (manual):**
 

@@ -231,7 +231,6 @@ def test_oauth_upsert_clears_token_health():
     try:
         user = UserModel(
             email="reconnect-owner@example.com",
-            password_hash="x",
             role="user",
         )
         db.add(user)

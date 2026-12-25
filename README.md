@@ -40,7 +40,7 @@ pip install -r requirements-dev.txt
 python -m pytest tests/ -q
 ```
 
-See `api/README.md` and `api/.env.example` for env vars (Stripe, Resend, optional `REDIS_URL`, CSV caps, address-request TTL, password policy).
+See `api/README.md` and `api/.env.example` for env vars (Stripe, Resend, optional `REDIS_URL`, CSV caps, address-request TTL).
 
 ## Deployment
 
@@ -81,7 +81,7 @@ CloseAndKeep helps SaaS sellers close more deals and keep more customers by turn
 The MVP focuses on:
 
 - landing page and pricing
-- signup and login (password policy + anti-enumeration)
+- signup and login (emailed link or Google, anti-enumeration)
 - dashboard
 - prospect tracking (with deal outcome / win-rate)
 - gift ordering workflow (pay-per-order at checkout; optional recipient address link)

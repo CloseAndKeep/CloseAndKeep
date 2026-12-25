@@ -175,7 +175,7 @@ def test_analytics_stay_on_the_owners_gifts(
     assert auth_client.post(f"/public/address-requests/{token}/opened").status_code == 204
 
     other = make_client()
-    signup(other, "other-seller@example.com", "hunter2-correct-horse", name="Other Seller")
+    signup(other, "other-seller@example.com", name="Other Seller")
     other_summary = other.get("/dashboard/analytics").json()
     assert other_summary["link_opens"] == 0
     assert other_summary["gifts_sent"] == 0

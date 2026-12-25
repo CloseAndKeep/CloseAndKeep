@@ -1,16 +1,11 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { apiFetch, fetchErrorMessage } from "@/lib/api";
 import { GoogleSignInSection } from "@/components/auth/google-sign-in-button";
-import { AccountDetailsFields } from "@/components/auth/account-details-fields";
 import { MagicLinkForm } from "@/components/auth/magic-link-form";
 import { BrandLogo } from "@/components/brand-logo";
-import { Button } from "@/components/ui/button";
 import { googleSignInEnabled, startGoogleSignIn } from "@/lib/google-sign-in";
-import { passwordSignInEnabled } from "@/lib/sign-in-options";
 import { safeInternalPath } from "@/lib/utils";
 
 /** Read on click, not while rendering, so this page can stay static for search engines. */
@@ -19,65 +14,7 @@ function getNextPath() {
 }
 
 export default function SignupPage() {
-  const router = useRouter();
-  const [name, setName] = useState("");
-  const [company, setCompany] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError(null);
-
-    if (!name.trim()) {
-      setError("Name is required.");
-      return;
-    }
-    if (!company.trim()) {
-      setError("Company is required.");
-      return;
-    }
-    if (password.length < 12) {
-      setError("Password must be at least 12 characters.");
-      return;
-    }
-    if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) {
-      setError("Password must include at least one letter and one number.");
-      return;
-    }
-    if (password !== confirmPassword) {
-      setError("Passwords do not match.");
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const result = await apiFetch<{ email_sent?: boolean }>("/auth/signup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: name.trim(),
-          company: company.trim(),
-          email,
-          password,
-        }),
-        errorMessage: "Sign up failed.",
-      });
-      const trimmedEmail = email.trim();
-      const params = new URLSearchParams({ email: trimmedEmail });
-      if (result.email_sent === false) {
-        params.set("sendFailed", "1");
-      }
-      router.replace(`/check-email?${params.toString()}`);
-    } catch (submitError) {
-      setError(fetchErrorMessage(submitError, "Sign up failed."));
-    } finally {
-      setLoading(false);
-    }
-  }
 
   return (
     <main className="bg-cream px-4 py-16">
@@ -91,81 +28,10 @@ export default function SignupPage() {
         </p>
 
         {googleSignInEnabled ? (
-          <GoogleSignInSection
-            onClick={() => startGoogleSignIn(getNextPath())}
-            disabled={loading}
-          />
+          <GoogleSignInSection onClick={() => startGoogleSignIn(getNextPath())} />
         ) : null}
 
-        {passwordSignInEnabled ? (
-          <form className="mt-6 space-y-4" onSubmit={onSubmit}>
-            <AccountDetailsFields
-              name={name}
-              company={company}
-              onNameChange={setName}
-              onCompanyChange={setCompany}
-            />
-
-            <div>
-              <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="email">
-                Email
-              </label>
-              <input
-                id="email"
-                type="email"
-                autoComplete="email"
-                className="field-input"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                required
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="password">
-                Password
-              </label>
-              <input
-                id="password"
-                type="password"
-                autoComplete="new-password"
-                className="field-input"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                required
-                minLength={12}
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="confirmPassword">
-                Confirm password
-              </label>
-              <input
-                id="confirmPassword"
-                type="password"
-                autoComplete="new-password"
-                className="field-input"
-                value={confirmPassword}
-                onChange={(event) => setConfirmPassword(event.target.value)}
-                required
-                minLength={12}
-              />
-            </div>
-
-            {error ? (
-              <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
-                {error}
-              </p>
-            ) : null}
-
-            <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? "Creating account..." : "Create account"}
-            </Button>
-          </form>
-        ) : (
-          <MagicLinkForm isSignup getNextPath={getNextPath} error={error} onError={setError} />
-        )}
+        <MagicLinkForm isSignup getNextPath={getNextPath} error={error} onError={setError} />
 
         <p className="mt-4 text-sm text-stone-600">
           Already have an account?{" "}

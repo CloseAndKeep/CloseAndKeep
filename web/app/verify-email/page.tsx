@@ -1,14 +1,11 @@
 "use client";
 
-import { FormEvent, Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ApiError, apiFetch, fetchErrorMessage } from "@/lib/api";
+import { apiFetch, fetchErrorMessage } from "@/lib/api";
 import { BrandLogo } from "@/components/brand-logo";
-import { Button } from "@/components/ui/button";
 import { safeInternalPath } from "@/lib/utils";
-
-type VerifyResponse = { status: "ok"; next_path: string } | { status: "password_required" };
 
 export default function VerifyEmailPage() {
   return (
@@ -23,29 +20,7 @@ function VerifyEmailContent() {
   const searchParams = useSearchParams();
   const token = searchParams.get("token")?.trim() ?? "";
   const [error, setError] = useState<string | null>(null);
-  const [status, setStatus] = useState<"pending" | "password" | "ok" | "error">(
-    token ? "pending" : "error",
-  );
-  const [password, setPassword] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  const verify = useCallback(
-    async (choice: { password?: string; remove_password?: boolean } = {}) => {
-      const result = await apiFetch<VerifyResponse>("/auth/verify-email", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, ...choice }),
-        errorMessage: "Could not verify email.",
-      });
-      if (result.status === "password_required") {
-        setStatus("password");
-        return;
-      }
-      setStatus("ok");
-      router.replace(safeInternalPath(result.next_path));
-    },
-    [router, token],
-  );
+  const [status, setStatus] = useState<"pending" | "ok" | "error">(token ? "pending" : "error");
 
   useEffect(() => {
     if (!token) {
@@ -54,30 +29,21 @@ function VerifyEmailContent() {
       return;
     }
 
-    verify().catch((verifyError) => {
-      setError(fetchErrorMessage(verifyError, "Could not verify email."));
-      setStatus("error");
-    });
-  }, [token, verify]);
-
-  async function finish(choice: { password?: string; remove_password?: boolean }) {
-    setError(null);
-    setSaving(true);
-    try {
-      await verify(choice);
-    } catch (verifyError) {
-      setError(fetchErrorMessage(verifyError, "Could not verify email."));
-      if (verifyError instanceof ApiError && verifyError.status === 400) {
+    apiFetch<{ next_path: string }>("/auth/verify-email", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+      errorMessage: "Could not verify email.",
+    })
+      .then((result) => {
+        setStatus("ok");
+        router.replace(safeInternalPath(result.next_path));
+      })
+      .catch((verifyError) => {
+        setError(fetchErrorMessage(verifyError, "Could not verify email."));
         setStatus("error");
-      }
-      setSaving(false);
-    }
-  }
-
-  function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    void finish({ password });
-  }
+      });
+  }, [router, token]);
 
   return (
     <main className="bg-cream px-4 py-16">
@@ -89,44 +55,6 @@ function VerifyEmailContent() {
 
         {status === "pending" ? (
           <p className="mt-2 text-sm text-stone-600">Confirming your email address…</p>
-        ) : null}
-
-        {status === "password" ? (
-          <form className="mt-2 space-y-4" onSubmit={onSubmit}>
-            <p className="text-sm text-stone-600">
-              This account was created with a password. Enter it to finish.
-            </p>
-            <div>
-              <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="password">
-                Password
-              </label>
-              <input
-                id="password"
-                type="password"
-                autoComplete="current-password"
-                className="field-input"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                required
-              />
-            </div>
-            {error ? (
-              <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
-                {error}
-              </p>
-            ) : null}
-            <Button type="submit" className="w-full" disabled={saving}>
-              Verify email
-            </Button>
-            <button
-              type="button"
-              className="w-full text-sm font-medium text-wood-dark hover:underline"
-              disabled={saving}
-              onClick={() => void finish({ remove_password: true })}
-            >
-              I did not set this password. Remove it.
-            </button>
-          </form>
         ) : null}
 
         {status === "ok" ? (
