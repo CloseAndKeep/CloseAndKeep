@@ -102,6 +102,7 @@ from .stripe_payments import (
     fulfill_checkout,
     fulfill_returning_checkout,
     list_gift_prices,
+    open_pay_link,
     order_payment_state,
     order_url,
     place_orders,
@@ -424,6 +425,13 @@ class GiftOrderImportResponse(BaseModel):
 
 class StripeCheckoutResponse(BaseModel):
     checkout_url: str
+
+
+class PayLinkResponse(BaseModel):
+    # Where to send the seller to pay. Null when there is nothing to pay.
+    checkout_url: str | None = None
+    # As on GiftOrderResponse.
+    payment_state: str
 
 
 class CheckoutReturnResponse(BaseModel):
@@ -2322,6 +2330,16 @@ def _enforce_address_open_rate_limit(request: Request, order_id: int) -> None:
         limit=120,
         window_seconds=600,
     )
+
+
+@app.post("/public/pay/{token}", response_model=PayLinkResponse)
+def open_payment_link(
+    token: str, request: Request, db: Session = Depends(get_db)
+) -> PayLinkResponse:
+    """What a /pay link opens. POST, because it may start a new Checkout."""
+    limiter.check(f"pay-link:ip:{client_ip(request)}", limit=60, window_seconds=600)
+    payment_state, checkout_url = open_pay_link(token, db, origin=request.headers.get("origin"))
+    return PayLinkResponse(checkout_url=checkout_url, payment_state=payment_state)
 
 
 @app.get("/dashboard/analytics", response_model=AnalyticsSummaryResponse)

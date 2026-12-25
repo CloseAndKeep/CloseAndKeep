@@ -77,6 +77,10 @@ See `.env.example` for the full list. Important knobs:
 
 - `GET|POST /public/address-requests/{token}` — expires after TTL; cleared after submit/cancel/auth expiry
 
+**Pay links** (no session; token in URL)
+
+- `POST /public/pay/{token}` — what `/pay/{token}` on the web calls. Returns `{checkout_url, payment_state}`: the orders' open Checkout, or a new one if it expired; `checkout_url` is null when there is nothing to pay. It never charges the card on file
+
 **Billing**
 
 - `GET /auth/me` — includes `has_saved_card` (from our DB; no Stripe call)

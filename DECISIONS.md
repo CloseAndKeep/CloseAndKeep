@@ -129,3 +129,12 @@ Locked behaviors after medium-severity review:
 - **CRM auto-order email** says why the seller is needed: `pay` (no card, address known), `add_card` ("Add your card so we can send this gift": no card and the address is still needed, or the card was dropped because the Stripe customer was replaced) or `declined`.
 - **Re-gift window:** an unpaid order counts as a recent gift once its recipient has been emailed for an address.
 - **Promo codes** apply in Checkout only. Charges to the card on file are at catalog price.
+
+## Pay links (2026-12)
+
+- **What:** the MCP `confirm_gift_order` tool and the CRM auto-order email link to `{WEB_BASE_URL}/pay/{token}`, which sends the seller on to Stripe Checkout. The website and `POST /gift-orders` still use the Stripe URL: the website redirects right away, and the published API docs tell clients to expect a Stripe URL.
+- **Why:** the link is on our domain, and it outlives Checkout, which expires after 24 hours at most ([Stripe: create a Checkout Session](https://docs.stripe.com/api/checkout/sessions/create) > `expires_at`). The card is still entered on Stripe's page.
+- **Opening a link never charges the card on file**, because email scanners open links. It only opens a Checkout.
+- **One Checkout at a time:** the link reuses the open Checkout and starts a new one only after it expired, with the orders' rows locked so two opens can't each start one. If a completed Checkout's payment hasn't settled, it shows "confirming".
+- **Token:** `gift_orders.pay_token` (migration `0034`), random, shared by the orders in one Checkout. An order that gets its own Checkout later gets its own token.
+- **The page is a client page, like `/ship`,** not a server redirect: it can wait out a cold API and show paid or canceled orders. It is not indexed.

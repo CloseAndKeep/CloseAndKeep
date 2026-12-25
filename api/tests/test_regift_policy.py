@@ -305,6 +305,15 @@ def test_auto_order_with_card_on_file_is_charged_without_checkout_email(
     assert order["payment_status"] == "paid"
 
 
+def _pay_link(order_id: int) -> str:
+    from app.config import settings
+    from app.db import SessionLocal
+    from app.models import GiftOrderModel
+
+    with SessionLocal() as db:
+        return f"{settings.web_base_url}/pay/{db.get(GiftOrderModel, order_id).pay_token}"
+
+
 def test_auto_order_without_card_emails_checkout_link(auth_client, stripe_stub, monkeypatch):
     me = auth_client.get("/auth/me").json()
     connection_id = _seed_crm(me["user_id"])
@@ -319,8 +328,9 @@ def test_auto_order_without_card_emails_checkout_link(auth_client, stripe_stub, 
 
     # No address yet: a setup Checkout saves the card that pays when the address arrives.
     assert resp.json()["checkout_url"] == stripe_stub.created_session["url"]
+    # The email carries our /pay link, not Stripe's URL.
     assert [(kw["checkout_url"], kw["kind"]) for kw in checkout_emails] == [
-        (resp.json()["checkout_url"], "add_card")
+        (_pay_link(resp.json()["order_id"]), "add_card")
     ]
     assert stripe_stub.session_create_calls[0]["mode"] == "setup"
 

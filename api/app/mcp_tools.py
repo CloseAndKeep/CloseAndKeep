@@ -19,7 +19,7 @@ from .config import GIFT_CATALOG, is_known_gift, settings
 from .gift_notes import GIFT_NOTE_MAX_LENGTH
 from .mcp_oauth import DRAFT_TTL, McpAuthContext
 from .models import GiftOrderModel, McpOrderDraftModel, ProspectModel, UserModel
-from .stripe_payments import order_payment_state
+from .stripe_payments import order_payment_state, pay_url
 
 logger = logging.getLogger(__name__)
 
@@ -144,7 +144,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "Place gift order",
         "Places the gift order for a draft_id from draft_gift_order. Each draft works once. "
         "Charges the seller's card on file. Without a card on file, returns checkout_url, "
-        "the Stripe page where the seller pays and saves a card.",
+        "a CloseAndKeep link that opens Stripe Checkout, where the seller pays and saves a card.",
         properties={
             "draft_id": {"type": "string", "description": "draft_id from draft_gift_order"},
         },
@@ -453,6 +453,9 @@ def confirm_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) 
         db=db,
     )
     body = result.model_dump()
+    checkout_url = None
+    if body["checkout_url"]:
+        checkout_url = pay_url(db.get(GiftOrderModel, body["id"]))
     return {
         "order": {
             k: body[k]
@@ -467,7 +470,7 @@ def confirm_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) 
                 "note",
             )
         },
-        "checkout_url": body["checkout_url"],
+        "checkout_url": checkout_url,
         "message": _placed_message(body),
     }
 

@@ -190,7 +190,7 @@ def test_valid_draft_then_confirm(call, prospect_id, stripe_stub, build, overrid
     confirm = call("confirm_gift_order", {"draft_id": body["draft_id"]})
     assert confirm["isError"] is False, confirm
     # Without a card on file, every order starts at Checkout.
-    assert confirm["structuredContent"]["checkout_url"] == stripe_stub.created_session["url"]
+    assert "/pay/" in confirm["structuredContent"]["checkout_url"]
     assert confirm["structuredContent"]["order"]["prospect_id"] == prospect_id
     assert _count("GiftOrderModel") == 1
 

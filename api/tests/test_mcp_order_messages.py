@@ -57,6 +57,18 @@ def _place(call, prospect_id: int, **details) -> tuple[str, dict]:
     return draft["summary"], call("confirm_gift_order", {"draft_id": draft["draft_id"]})
 
 
+def _pay_link(placed: dict) -> str:
+    """The seller gets our /pay link, not Stripe's URL."""
+    from app.config import settings
+    from app.db import SessionLocal
+    from app.models import GiftOrderModel
+
+    with SessionLocal() as db:
+        token = db.get(GiftOrderModel, placed["order"]["id"]).pay_token
+    assert token
+    return f"{settings.web_base_url}/pay/{token}"
+
+
 ASK = {"request_recipient_address": True}
 SHIP = {
     "shipping_street": "123 Main St",
@@ -69,7 +81,7 @@ SHIP = {
 def test_address_request_without_card_on_file(call, prospect_id, stripe_stub, address_emails):
     summary, placed = _place(call, prospect_id, **ASK)
 
-    assert placed["checkout_url"] == stripe_stub.created_session["url"]
+    assert placed["checkout_url"] == _pay_link(placed)
     assert placed["message"] == (
         "Pay at checkout_url to save your card. The recipient is then emailed for their "
         "shipping address, and the card is charged when they give it."
@@ -86,7 +98,7 @@ def test_address_request_without_card_on_file(call, prospect_id, stripe_stub, ad
 def test_full_address_without_card_on_file(call, prospect_id, stripe_stub):
     summary, placed = _place(call, prospect_id, **SHIP)
 
-    assert placed["checkout_url"] == stripe_stub.created_session["url"]
+    assert placed["checkout_url"] == _pay_link(placed)
     assert placed["message"] == (
         "Pay at checkout_url. Checkout charges and saves your card, and the gift is then queued."
     )
