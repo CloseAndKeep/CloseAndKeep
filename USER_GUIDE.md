@@ -24,7 +24,17 @@ The Dashboard shows open, won, and lost counts plus your overall win rate. It al
 1. **Prospects** → add someone you’re working. Search by name or email, and filter the list by Open, Won, or Lost.
 2. **Orders** → **Send cookies** (or start from the prospect — name, email, and pack are filled in).
 3. Choose pack size (**4** or **12** cookies), add a note up to **150 characters** (Crumbl’s gift-note limit; you can save cookie-note templates and reuse them on new orders), enter shipping (company is optional — use it for office / building delivery) or skip address so we email them for it. If they never reply, that link lasts about **7 days**; if it expires, the order is canceled.
-4. If you entered the address, pay at Stripe Checkout. Have a code? Enter it on the Stripe checkout page. After you pay — or if you leave checkout — you stay signed in and land on **Orders** (`/orders`).
+4. Your first order opens Stripe Checkout. If you entered the address, you pay there; if you skipped it, Checkout only saves your card. Either way Checkout saves your card for later orders. Have a code? Enter it on the Stripe checkout page. After Checkout — or if you leave it — you stay signed in and land on **Orders** (`/orders`).
+
+**How payment works:**
+
+- **Card on file.** After your first Checkout, each new order is charged to your saved card when you place it. You are not sent to Checkout again.
+- **Address requests.** If you skip the address, we email the recipient once your card is saved, and charge your card when they send their address.
+- **Declined card.** If your card is declined when you place an order, you go to Checkout to pay with another card, which becomes your new card on file. If it is declined when a recipient sends their address, we email you a link to the order, where **Complete checkout** pays for it.
+- **Confirming a payment.** Now and then Stripe takes a moment to confirm a charge. The order shows that we're confirming the payment; you can't pay for it again or cancel it until Stripe answers, usually within minutes.
+- **Complete checkout.** On an unpaid order, **Complete checkout** pays it the same way placing it does: with a card on file it charges the card (or emails the recipient for their address), otherwise it opens Checkout.
+- **Card brand changed.** If your bank reissues your card under a different brand (for example, Visa to Mastercard), we remove it and email you to add your card again. Until then, new orders go to Checkout.
+- Card numbers never touch CloseAndKeep; Stripe stores the card. Orders placed from connected AI tools, CRM auto-orders, and CSV import use the same card.
 
 **After you send a gift:**
 
@@ -88,8 +98,9 @@ Bob Jones,bob@example.com,12,,,,,,,
 
 From Excel, use **File → Save As** and choose **CSV UTF-8 (Comma delimited) (*.csv)**. Older Excel lists that type as **CSV (Comma delimited) (*.csv)**. From Google Sheets, use **File → Download → Comma-separated values (.csv)**. Uploading the workbook (`.xlsx`, `.xlsm`, or `.xls`) will not import, and renaming it to `.csv` does not convert it. Sheets can use commas, semicolons, or tabs; a title row above the headers is fine. If a column is named something like `Number of Cookies (4 or 12)`, the error names that column. Rename it to `Cookies`.
 4. If it succeeds:
-   - **Rows with an address** → one shared “pay together” Stripe checkout. After you pay, you stay signed in and return to **Orders**.
-   - **Rows without street/city/state/ZIP** → we email the recipient a shipping link. If they do not reply within about **7 days**, that order is canceled.
+   - **Card on file** → rows with an address are charged to it together, and recipients without an address are emailed right away.
+   - **No card on file** → one Stripe checkout covers the whole file: it charges for rows with an address and saves your card. After it, we email recipients without an address. You stay signed in and return to **Orders**.
+   - **Rows without street/city/state/ZIP** are charged when the recipient sends an address. If they do not reply within about **7 days**, that order is canceled.
 
 ### Limits & notes
 
@@ -146,8 +157,8 @@ Create these on the **Opportunity** (Salesforce) or **Deal** (HubSpot). Reps fil
 | State | **Cookie_State__c** | **cookie_state** | Text (2-letter) |
 | ZIP / postal code | **Cookie_Postal_Code__c** | **cookie_postal_code** | Text |
 
-- If street, city, state, and ZIP are all filled → order is created ready to pay (and can ship after payment).
-- If those fields are blank → we still create the order and email the recipient for shipping. A legacy **Cookie_Address__c** / **cookie_address** long-text field is still read if the split fields are empty.
+- If street, city, state, and ZIP are all filled → the order is charged to your card on file. Without a card on file, we email you a Stripe checkout link.
+- If those fields are blank → we still create the order and email the recipient for shipping (after your card is saved), then charge your card when they reply. A legacy **Cookie_Address__c** / **cookie_address** long-text field is still read if the split fields are empty.
 - If **Cookie Note** is blank → we use: *“Thanks for meeting with us — enjoy these cookies!”*
 - Cookie Note / gift notes are capped at **150 characters** (Crumbl’s limit). Longer CRM notes are shortened when we auto-create the order.
 
@@ -221,7 +232,7 @@ There is no OAuth “Connect” for a home-grown CRM. Use the API:
 3. In your CRM, add a **Send cookies** button plus **Cookie note**, optional **company**, and street / city / state / ZIP fields. Do not require a deal-stage change. When the rep clicks the button, call:
    - `POST /prospects` with name + email
    - `POST /gift-orders` with `gift_id`, `recipient_name`, **`note`**, and either **`shipping_street` + `shipping_city` + `shipping_state` + `shipping_postal_code`** (optional **`shipping_company`**) or `request_recipient_address: true` (and `recipient_email` so we can ask for shipping)
-4. Open the response's `checkout_url` to pay (address orders).
+4. The order is charged to your card on file. Without one, open the response's `checkout_url` to pay and save your card.
 
 ### MCP Connect (Claude / ChatGPT / Cursor)
 
@@ -230,7 +241,7 @@ To place orders from chat without pasting an API key:
 1. Sign up (not guest) and verify your email.
 2. Open **Use with AI** (`/developers/ai`) and copy the MCP URL (today: `https://closeandkeep-api.onrender.com/mcp`).
 3. In Claude, ChatGPT, or Cursor, add that URL as a connector / MCP server, then **Connect** and **Allow** on CloseAndKeep.
-4. Ask the AI to send cookies. It drafts the gift, you confirm, then you get a Stripe pay link. Manage or disconnect under **AI connections**.
+4. Ask the AI to send cookies. It drafts the gift, and when you confirm it charges your card on file. Without one, you get a Stripe link to pay and save your card. Manage or disconnect under **AI connections**.
 
 ### AI Helper: Order Cookies (no Connect)
 
@@ -239,7 +250,7 @@ If your team will not Connect anything, use **AI Helper** instead:
 1. Open **Use with AI** (`/developers/ai`) and download **AI Helper: Order Cookies** instructions (`INSTRUCTIONS.txt`).
 2. Someone on your team pastes that file once into a shared Claude Project (or ChatGPT custom GPT).
 3. Ask the AI to send cookies (name, email, pack, note). After you confirm, it gives a CloseAndKeep `/send?…` link with the form prefilled.
-4. Open the link, confirm on Review, and pay on Stripe. Card numbers never go into the chat.
+4. Open the link and confirm on Review. Your card on file is charged, or you pay on Stripe. Card numbers never go into the chat.
 
 ---
 

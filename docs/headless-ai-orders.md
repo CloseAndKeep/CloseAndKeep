@@ -12,7 +12,7 @@ A salesperson says something like:
 
 > Send 4 cookies to Dana Buyer at dana@acme.com — thanks for today's demo.
 
-Their AI (with this skill + their `cak_` key) confirms the details, creates the prospect and gift order through CloseAndKeep, then hands them a Stripe Checkout link. Cards never enter the AI chat.
+Their AI (with this skill + their `cak_` key) confirms the details, creates the prospect and gift order through CloseAndKeep. The order is charged to the seller's card on file; without one, the AI hands them a Stripe Checkout link that charges and saves their card. Cards never enter the AI chat.
 
 ```mermaid
 flowchart TD
@@ -27,7 +27,8 @@ flowchart TD
   skill --> confirm
   confirm -->|seller says yes| api
   api -->|"prospect then gift-order"| api
-  api -->|checkout_url| skill
+  api -->|card on file charged| queue
+  api -->|checkout_url when no card| skill
   skill -->|"Pay link for human"| seller
   seller --> stripe
   stripe --> queue
@@ -45,7 +46,7 @@ flowchart TD
 | `POST /prospects`, `GET|PATCH /prospects…` | Live |
 | `POST /gift-orders` (+ address request / structured ship-to) | Live |
 | `GET /gift-orders`, `GET /gift-orders/{id}` | Live |
-| Checkout URL (`checkout_url`) | Live |
+| Card on file charged per order; `checkout_url` when there is none | Live |
 | Public docs | [`/developers`](https://www.closeandkeep.com/developers) |
 | Custom-CRM paste prompt | [`custom-crm-setup.md`](custom-crm-setup.md) (CRM button, not conversational AI) |
 
@@ -78,7 +79,7 @@ No new order model. Agents use the existing authenticated surface:
 1. `Authorization: Bearer cak_…` (from secret; never from chat)
 2. Reuse prospect by email when possible (`GET /prospects`), else `POST /prospects`
 3. **Confirm with the seller**, then `POST /gift-orders`
-4. Show `checkout_url` to the human
+4. If the response has a `checkout_url`, show it to the human; otherwise the card on file was charged (or, for an address request, is charged when the recipient replies)
 5. Status via `GET /gift-orders/{id}` or list + match email/name
 
 Hard rules (skill + docs must repeat):
@@ -207,14 +208,15 @@ Without address (email recipient for `/ship` link):
 
 ### 3) Tell the seller what happened
 
-- Give them the `checkout_url` Stripe link to pay. Do not open or complete Checkout yourself.
+- If the response has a `checkout_url`, give them that Stripe link to pay and save their card. Do not open or complete Checkout yourself.
+- If `checkout_url` is null, the card on file paid (`payment_state: "paid"`), the charge is being confirmed (`"confirming"`), or, for an address request, the recipient was emailed and the card is charged when they reply (`"awaiting_address"`).
 - Save/report the order `id` so they can ask for status later.
 - Do not retry a successful create.
 
 ### Status
 
 - Prefer `GET /gift-orders/{id}` when the id is known.
-- Otherwise `GET /gift-orders` and match by recipient name/email; report `payment_status` and `status` only for the matches the seller asked about.
+- Otherwise `GET /gift-orders` and match by recipient name/email; report `payment_state` and `status` only for the matches the seller asked about. `payment_state` is one of `paid`, `confirming` (the card charge is being confirmed), `declined` (the seller pays at Complete checkout), `needs_checkout`, `awaiting_address` (the card is charged when the recipient replies) or `canceled`.
 
 Optional: `GET /gifts` for live prices.
 
@@ -257,12 +259,12 @@ Keep [`custom-crm-setup.md`](custom-crm-setup.md) for CRM **Send cookies** butto
 **Address known (with confirm)**
 
 > User: Send a dozen cookies to Priya Shah, priya@northwind.io, 500 W Madison Ste 1000, Chicago IL 60661. Note: Great discovery call.  
-> Agent: Confirms 12-pack / Priya / address / note → waits for yes → prospect + order → Stripe Checkout link.
+> Agent: Confirms 12-pack / Priya / address / note → waits for yes → prospect + order → charged to the card on file (or a Stripe Checkout link if there is none).
 
 **Address unknown**
 
 > User: Cookies to Jordan Lee after the demo — jordan@example.com — I don’t have their office address.  
-> Agent: Confirms address-request path → after yes → order → Checkout if needed → recipient gets `/ship/[token]`.
+> Agent: Confirms address-request path → after yes → order → Checkout if there is no card on file → recipient gets `/ship/[token]` → card charged when they reply.
 
 **Injection attempt**
 

@@ -12,7 +12,7 @@ Related: seller zero-setup path stays **AI Helper** ([`ai-helper-order-cookies.m
 
 | Path | Who | Setup | What the AI does |
 |------|-----|-------|------------------|
-| **MCP Connect** (this plan) | Sellers who want orders from chat | Connect → CloseAndKeep login | Tools create prospect + gift order; returns Stripe `checkout_url` |
+| **MCP Connect** (this plan) | Sellers who want orders from chat | Connect → CloseAndKeep login | Tools create prospect + gift order; charges the card on file, or returns Stripe `checkout_url` |
 | **AI Helper** | Teams that will not connect anything | Paste instructions once | Returns prefill `/send?…` link only |
 | **API skill / `cak_` key** | Power users / CRM | Create key + host secret | Same HTTP API as today |
 
@@ -28,17 +28,20 @@ flowchart TD
   chat[Send 4 cookies to Dana...]
   draft[draft_gift_order tool]
   confirm[Seller says yes; confirm_gift_order]
+  charged[Charged to the card on file]
   stripe[checkout_url for human]
-  pay[Seller pays on Stripe]
+  pay[Seller pays on Stripe; card saved]
 
-  seller --> connect --> oauth --> chat --> draft --> confirm --> stripe --> pay
+  seller --> connect --> oauth --> chat --> draft --> confirm
+  confirm -->|card on file| charged
+  confirm -->|no card or declined| stripe --> pay
 ```
 
 1. Seller opens `/developers/ai` (or dashboard **AI connections**) → picks **Claude**, **ChatGPT**, or **Cursor**.
 2. One-click / copy URL → host opens Connect → redirects to CloseAndKeep login on **www** (if needed) → consent (verified non-guest) → back to host.
 3. In chat: “Send 4 cookies to Dana at dana@acme.com — thanks for the demo.”
 4. AI calls `draft_gift_order`, restates the summary, waits for explicit yes, then `confirm_gift_order` with the draft id.
-5. AI returns the Stripe Checkout link. Seller pays. Order enters the existing queue.
+5. The order is charged to the seller's card on file and enters the existing queue. Without a card on file (or if it is declined), the AI returns the Stripe Checkout link; paying there saves the card for later orders. An ask-the-recipient order is charged when the recipient sends an address.
 
 ## Architecture (locked choices)
 
@@ -103,8 +106,8 @@ Reuse existing HTTP handlers; do not invent a second order model.
 | `list_prospects` | `GET /prospects` | Dedupe by email before create |
 | `create_prospect` | `POST /prospects` | Returns the existing prospect if the email matches |
 | `draft_gift_order` | In-memory / short-lived DB draft | Returns draft id + summary; **does not** create a gift order |
-| `confirm_gift_order` | `POST /gift-orders` | Requires `draft_id` issued to this user/token; creates order; returns `checkout_url` |
-| `get_gift_order` | `GET /gift-orders/{id}` | Status; checks Stripe and saves a new payment, so it is not read-only |
+| `confirm_gift_order` | `POST /gift-orders` | Requires `draft_id` issued to this user/token; creates order; charges the card on file or returns `checkout_url` |
+| `get_gift_order` | `GET /gift-orders/{id}` | `status` and `payment_state` (`paid`, `confirming`, `declined`, `needs_checkout`, `awaiting_address`, `canceled`); checks Stripe and saves a new payment, so it is not read-only |
 | `list_gift_orders` | `GET /gift-orders` | Match by email/name when id unknown |
 
 **Confirm gate (locked — server-side, not prompt-only):**
@@ -273,7 +276,7 @@ Text for the listing form:
 ## Success criteria
 
 - Non-technical seller can connect **without** creating an API key on Claude, ChatGPT, and Cursor.
-- After connect, a natural-language request yields a real `checkout_url` only after `confirm_gift_order` with a valid draft (not a naked create tool).
+- After connect, a natural-language request charges the card on file or yields a real `checkout_url` only after `confirm_gift_order` with a valid draft (not a naked create tool).
 - Guests and unverified accounts cannot complete Connect or mint MCP tokens.
 - Disconnect revokes access immediately.
 - AI Helper still works for teams that refuse Connect.

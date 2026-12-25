@@ -214,6 +214,28 @@ class GiftOrderModel(Base):
     stripe_checkout_session_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     stripe_payment_intent_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     stripe_price_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Set while a saved-card charge for this order awaits Stripe's outcome; cleared
+    # when it settles. The key is the charge's idempotency key, stored with the exact
+    # request parameters so a lost request can be re-sent unchanged.
+    saved_card_charge_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    saved_card_charge_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    saved_card_charge_customer_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    saved_card_charge_payment_method_id: Mapped[str | None] = mapped_column(
+        String(255), nullable=True
+    )
+    saved_card_charge_amount: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    saved_card_charge_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    saved_card_charge_context: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # Last time a lost charge was re-sent or looked up, so polling can't flood Stripe.
+    saved_card_charge_reconciled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # Set when the last saved-card charge was declined; the seller must pay another way.
+    saved_card_declined_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     address_request_token: Mapped[str | None] = mapped_column(
         String(64), nullable=True, unique=True, index=True
     )
@@ -319,6 +341,22 @@ class NotifyDeadLetterModel(Base):
     attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     # pending | sent | failed
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending", index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(UTC),
+        server_default=func.now(),
+    )
+
+
+class OpsNoticeModel(Base):
+    """One row per ops alert already sent, so retries of the same event email ops once."""
+
+    __tablename__ = "ops_notices"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    # e.g. legacy-checkout:cs_123
+    key: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

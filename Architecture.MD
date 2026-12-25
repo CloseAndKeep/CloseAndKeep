@@ -10,9 +10,9 @@ This section reflects what is shipped today. Speculative options below remain us
 |-------|--------|
 | Frontend | Next.js 14 (App Router) on Vercel; same-origin `/__cak_api` proxy to Render |
 | Backend | FastAPI on Render (`api/`), single uvicorn worker by default |
-| Database | Neon Postgres + Alembic (through `0031_drop_monthly_billing`) |
+| Database | Neon Postgres + Alembic (through `0033_ops_notices`) |
 | Auth | App-managed sessions (HttpOnly cookie); `ADMIN_EMAILS` → admin role |
-| Billing | **One-time Stripe Checkout per gift order** (`mode: payment`). No subscriptions or monthly billing. |
+| Billing | **Saved card, charged per order.** The first Stripe Checkout saves the seller's card (`setup_future_usage: off_session`, or `mode: setup` when nothing can be charged yet); later orders charge it off-session. No subscriptions or monthly billing. |
 | Catalog | API `GIFT_CATALOG` + `GET /gifts`; web labels in `web/lib/gift-catalog.ts` |
 | Email | Resend (internal new-order notification) |
 | Rate limits | In-process sliding window; optional `REDIS_URL` for shared counters |
@@ -21,10 +21,16 @@ This section reflects what is shipped today. Speculative options below remain us
 Primary money flow:
 
 ```text
-User creates gift order
-  → Stripe Checkout (address known; ask-the-recipient orders wait for the address first)
-  → webhook / sync verifies amount_total vs catalog prices
-  → paid → queued
+Every order (web form, CSV import, MCP, CRM auto-order) → place_orders
+  ├─ card on file:  PaymentIntent (off_session, confirm) for address-known orders → paid → queued
+  │                 ask-the-recipient orders: email recipient now
+  │                 decline → Stripe Checkout for those orders
+  └─ no card:       one Stripe Checkout for every order
+                    (payment mode with address-known line items, else setup mode)
+                    → webhook / order-page sync retrieves the session, verifies amount vs catalog,
+                      saves the card, marks line items paid, emails waiting recipients
+Recipient sends address → charge card on file → paid → queued
+                          (decline or no card → one "payment needed" email to the seller)
   → admin fulfills (manual) → shipped / delivered
 ```
 
@@ -62,7 +68,7 @@ The first version should not over-engineer infrastructure.
 For MVP:
 - Manual prospect entry
 - Manual or semi-manual gift fulfillment
-- **One-time Stripe Checkout per gift order** (not subscriptions)
+- **Card saved in Stripe Checkout, charged per gift order** (not subscriptions)
 - Basic dashboard
 - Basic follow-up reminders (UI first; reminder jobs deferred)
 - Basic analytics
@@ -155,11 +161,12 @@ Why PostgreSQL:
 
 ## Payments
 Provider:
-- Stripe Checkout (**one-time `mode: payment` per gift order**)
+- Stripe Checkout saves the seller's card; later orders charge it off-session (see §0 and `DECISIONS.md`)
 
 Stripe components used in MVP:
-- Stripe Checkout Sessions
-- Stripe Webhooks (`checkout.session.completed`)
+- Stripe Checkout Sessions (`mode: payment` with `setup_future_usage: off_session`, or `mode: setup`)
+- PaymentIntents (off-session charges of the card on file)
+- Stripe Webhooks (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_method.automatically_updated`)
 
 Not used in MVP: Stripe Billing subscriptions, Customer Portal, invoice subscription lifecycle.
 
@@ -273,15 +280,21 @@ Deferred: password reset, profile settings.
 ## Billing Module
 
 Responsibilities:
-- Create Checkout sessions per gift order (or CSV batch)
+- Create one Checkout Session per placement (single order or CSV batch) when there is no card on file
+- Charge the card on file off-session, and when a waiting recipient sends an address
 - Receive Stripe webhook events
-- Store Stripe customer ID on user (first checkout)
+- Store Stripe customer ID and card on file (payment method ID) on user
 - Store checkout session / payment intent IDs on orders
-- Verify `amount_total` against catalog prices before marking paid
+- Fulfill exactly a Checkout's line items: match them and `amount_subtotal` to the orders the session was created for before marking paid
+- Mark orders while a saved-card charge awaits Stripe (key and exact request stored), re-send or reconcile a lost charge (on view and in an hourly sweep), and compute each order's `payment_state`
 - Expire an open Checkout Session before cancel (fail closed if Stripe can't)
 
 Important Stripe webhook events (MVP):
 - `checkout.session.completed`
+- `checkout.session.async_payment_succeeded`
+- `checkout.session.async_payment_failed` (tell the seller once; the orders stay unpaid)
+- `payment_intent.succeeded`, `payment_intent.payment_failed` (settle saved-card charges)
+- `payment_method.automatically_updated` (a card brand change: forget the card, email the seller)
 
 Out of scope for MVP: subscription create/update/delete and invoice subscription events.
 
@@ -343,7 +356,7 @@ Possible categories:
 
 Responsibilities:
 - Create gift order requests **linked to a prospect** (required FK)
-- Charge **one-time** via Stripe Checkout (no plan usage limits in MVP)
+- Charge each order to the card saved in Stripe Checkout (no plan usage limits in MVP)
 - Store **recipient name** and **shipping street, city, state, and postal code** (or collect later via address-request token)
 - Store **note to leave on the gift** (required)
 - Store selected gift (must be in `GIFT_CATALOG`)
@@ -513,8 +526,13 @@ GET    /gift-orders/:id
 POST   /gift-orders/:id/checkout
 POST   /gift-orders/import
 
+GET    /auth/me/payment-method
+POST   /auth/me/payment-method/setup
+DELETE /auth/me/payment-method
+
 GET|POST /public/address-requests/:token
 
+POST   /billing/checkout-sessions/:session_id/fulfill
 POST   /billing/webhook
 
 GET|POST /api-keys
@@ -632,7 +650,7 @@ FastAPI Backend (Render)
     |
 PostgreSQL (Neon)
     |
-Stripe Checkout (one-time per order)
+Stripe (Checkout saves the card; off-session charges)
 Resend (internal order email)
 Manual Admin Fulfillment
 Optional Redis (shared rate limits)

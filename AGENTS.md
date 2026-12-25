@@ -6,7 +6,7 @@ Post-pitch cookie gifts for sales teams after the demo. Prefer this file and the
 
 **Owns:** repo-wide conventions. Area details live in glob-scoped `.cursor/rules/*.mdc`. HubSpot CLI: `hubspot-closeandkeep/AGENTS.md`.
 
-- Stack: Next.js 14 / Vercel (`web/`), FastAPI / Render (`api/`), Neon Postgres + Alembic, Stripe Checkout per gift order (`mode: payment`), Resend, app-managed HttpOnly sessions.
+- Stack: Next.js 14 / Vercel (`web/`), FastAPI / Render (`api/`), Neon Postgres + Alembic, Stripe Checkout saves the seller's card, then each gift order charges it off-session, Resend, app-managed HttpOnly sessions.
 - **Prefer `Architecture.MD` §0 and `DECISIONS.md` over speculative Architecture sections.**
 - Pointers (open only if this summary is not enough): `Architecture.MD` §0, `DECISIONS.md`, `USER_GUIDE.md`, `Test.MD`, `api/README.md`, `web/README.md`. Next steps / improvements: `docs/next-feature-brief.md`; parked bakery fulfill: `docs/bakery-fulfill-later.md`; seller AI: **AI Helper: Order Cookies** (`ai-helper-order-cookies/`, `docs/ai-helper-order-cookies.md`, `/developers/ai`); MCP Connect (shipped) + Claude directory checklist: `docs/mcp-orders.md`; API skill (advanced): `skills/closeandkeep-orders/` + `docs/headless-ai-orders.md`; history hygiene: `docs/security-history-scan.md`.
 - Local web: `NEXT_PUBLIC_API_BASE_URL`. Production: Vercel `/__cak_api` proxy via `BACKEND_URL`.
@@ -26,7 +26,7 @@ Post-pitch cookie gifts for sales teams after the demo. Prefer this file and the
 ## Lab notes
 
 ### Successes
-- One-time Checkout per gift order (not subscriptions) matched the product and avoided billing-portal scope.
+- Pay per gift order (not subscriptions) matched the product and avoided billing-portal scope. One saved-card path serves every order source (`DECISIONS.md`).
 - Cards stay with Stripe; the app never stores PAN.
 
 ### Failures

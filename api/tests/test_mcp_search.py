@@ -176,6 +176,7 @@ def test_orders_with_null_recipient_email(call_tool):
             "note": "Thanks!",
             "status": "pending_payment",
             "payment_status": "pending",
+            "payment_state": "needs_checkout",
             "recipient_email": None,
         }
     ]

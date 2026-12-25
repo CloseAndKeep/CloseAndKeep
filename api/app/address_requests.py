@@ -64,19 +64,20 @@ def list_expired_address_requests(user_id: int, db: Session) -> list[GiftOrderMo
     )
 
 
-def _mint_address_request_token() -> tuple[str, datetime]:
-    expires = datetime.now(UTC) + timedelta(days=settings.address_request_ttl_days)
-    return token_urlsafe(32), expires
-
-
-def _mint_redeem_code(db: Session) -> str:
+def address_request_link_values(db: Session) -> dict[str, str | datetime]:
+    """A fresh ``/ship`` link token, its expiry and a redeem code like CK-48291."""
     for _ in range(40):
         code = f"CK-{randbelow(100_000):05d}"
         exists = db.scalar(
             select(GiftOrderModel.id).where(GiftOrderModel.redeem_code == code).limit(1)
         )
         if exists is None:
-            return code
+            return {
+                "address_request_token": token_urlsafe(32),
+                "address_request_expires_at": datetime.now(UTC)
+                + timedelta(days=settings.address_request_ttl_days),
+                "redeem_code": code,
+            }
     raise HTTPException(status_code=500, detail="Unable to allocate a redeem code.")
 
 
@@ -96,10 +97,8 @@ def resend_address_request(order_id: int, user: UserModel, db: Session) -> GiftO
             detail="This order does not have an expired address link to resend.",
         )
 
-    token, expires_at = _mint_address_request_token()
-    order.address_request_token = token
-    order.redeem_code = _mint_redeem_code(db)
-    order.address_request_expires_at = expires_at
+    for field, value in address_request_link_values(db).items():
+        setattr(order, field, value)
     order.address_request_sent_at = None
     order.address_request_followup_sent_at = None
     order.address_requested = True

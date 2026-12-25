@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
 import stripe
 
 
@@ -43,9 +44,11 @@ def test_csv_import_rejects_too_many_rows(auth_client, monkeypatch, stripe_stub)
     assert any("maximum of 2" in e["message"] for e in detail["errors"])
 
 
-def test_webhook_rejects_amount_above_catalog(
-    auth_client, prospect_id, stripe_stub, monkeypatch
+@pytest.mark.parametrize("amount_subtotal", [99999, 99])
+def test_webhook_rejects_subtotal_other_than_catalog(
+    auth_client, prospect_id, stripe_stub, monkeypatch, amount_subtotal
 ):
+    """Before discounts, Checkout must charge exactly the catalog prices."""
     order = auth_client.post(
         "/gift-orders",
         json={
@@ -57,18 +60,10 @@ def test_webhook_rejects_amount_above_catalog(
         },
     ).json()
 
+    stripe_stub.complete_session(amount_subtotal=amount_subtotal)
     event = {
         "type": "checkout.session.completed",
-        "data": {
-            "object": {
-                "id": "cs_test_created",
-                "mode": "payment",
-                "metadata": {"gift_order_id": str(order["id"])},
-                "payment_status": "paid",
-                "amount_total": 99999,
-                "currency": "usd",
-            }
-        },
+        "data": {"object": {"id": "cs_test_created", "object": "checkout.session"}},
     }
     monkeypatch.setattr(
         stripe.Webhook,
@@ -85,10 +80,10 @@ def test_webhook_rejects_amount_above_catalog(
     assert fetched["payment_status"] == "pending"
 
 
-def test_webhook_accepts_amount_below_catalog(
+def test_webhook_accepts_promotion_code_discount(
     auth_client, prospect_id, stripe_stub, monkeypatch
 ):
-    """Promo / 1¢ Checkout totals below catalog must still fulfill."""
+    """A promotion code lowers amount_total; amount_subtotal still matches the catalog."""
     order = auth_client.post(
         "/gift-orders",
         json={
@@ -100,18 +95,10 @@ def test_webhook_accepts_amount_below_catalog(
         },
     ).json()
 
+    stripe_stub.complete_session(amount_total=1)
     event = {
         "type": "checkout.session.completed",
-        "data": {
-            "object": {
-                "id": "cs_test_created",
-                "mode": "payment",
-                "metadata": {"gift_order_id": str(order["id"])},
-                "payment_status": "paid",
-                "amount_total": 1,
-                "currency": "usd",
-            }
-        },
+        "data": {"object": {"id": "cs_test_created", "object": "checkout.session"}},
     }
     monkeypatch.setattr(
         stripe.Webhook,

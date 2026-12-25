@@ -5,14 +5,14 @@ from __future__ import annotations
 import json
 import logging
 from datetime import UTC, datetime, timedelta
-from secrets import randbelow, token_urlsafe
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..address_requests import address_request_link_values
 from ..config import settings
 from ..gift_notes import GIFT_NOTE_MAX_LENGTH
 from ..models import (
@@ -34,8 +34,10 @@ from ..shipping_address import (
 )
 from ..stripe_payments import (
     AUTO_ORDER_GIFT_IDS,
-    create_checkout_session_for_orders,
     _gift_label,
+    discard_unplaced_orders,
+    order_url,
+    place_orders,
 )
 from .contact_quality import (
     ADDRESS_USABLE,
@@ -125,6 +127,11 @@ def find_recent_successful_gift(
             or_(
                 GiftOrderModel.payment_status == "paid",
                 GiftOrderModel.status.in_(_SUCCESSFUL_ORDER_STATUSES),
+                # Unpaid but promised: the recipient was asked for an address.
+                and_(
+                    GiftOrderModel.address_request_sent_at.is_not(None),
+                    GiftOrderModel.status != "canceled",
+                ),
             ),
             or_(*identity),
         )
@@ -294,24 +301,6 @@ def upsert_prospect_from_crm(
     return prospect
 
 
-def _mint_address_token() -> tuple[str, datetime]:
-    token = token_urlsafe(32)
-    expires = datetime.now(UTC) + timedelta(days=settings.address_request_ttl_days)
-    return token, expires
-
-
-def _mint_redeem_code(db: Session) -> str:
-    """Allocate a short human redeem code like CK-48291 (matches main.py)."""
-    for _ in range(40):
-        code = f"CK-{randbelow(100_000):05d}"
-        exists = db.scalar(
-            select(GiftOrderModel.id).where(GiftOrderModel.redeem_code == code).limit(1)
-        )
-        if not exists:
-            return code
-    raise RuntimeError("Unable to mint redeem code")
-
-
 def _clean_note(note: str | None) -> str:
     cleaned = (note or "").strip()
     if not cleaned:
@@ -399,7 +388,6 @@ def _create_auto_order(
             payment_status="pending",
         )
     else:
-        token, expires_at = _mint_address_token()
         order = GiftOrderModel(
             owner_user_id=owner.id,
             prospect_id=prospect.id,
@@ -410,9 +398,7 @@ def _create_auto_order(
             note=note,
             status="no_address",
             payment_status="pending",
-            address_request_token=token,
-            redeem_code=_mint_redeem_code(db),
-            address_request_expires_at=expires_at,
+            **address_request_link_values(db),
             address_request_sent_at=None,
             address_requested=True,
         )
@@ -420,33 +406,42 @@ def _create_auto_order(
     db.commit()
     db.refresh(order)
 
-    order_url = f"{settings.web_base_url.rstrip('/')}/orders/{order.id}"
+    had_card = bool(owner.stripe_default_payment_method_id)
+    try:
+        checkout_url = place_orders([order], owner, db, origin=None)
+    except HTTPException:
+        # Nothing was charged and no one was emailed.
+        logger.exception("Auto-order payment failed order_id=%s", order.id)
+        discard_unplaced_orders([order], db)
+        return {"status": "error", "reason": "checkout_failed"}
 
-    checkout_url: str | None = None
-    if has_address:
-        try:
-            checkout_url = create_checkout_session_for_orders([order], owner, db)
-        except Exception:
-            logger.exception("Auto-order checkout failed order_id=%s", order.id)
-            db.delete(order)
-            db.commit()
-            return {"status": "error", "reason": "checkout_failed"}
-
+    if checkout_url:
         send_auto_order_checkout(
             to_email=owner.email,
             prospect_name=prospect.name,
             gift_label=_gift_label(gift_id),
             checkout_url=checkout_url,
-            order_url=order_url,
+            order_url=order_url(order.id),
+            kind=_auto_order_checkout_kind(had_card, owner, has_address),
         )
     return {
         "status": "auto_ordered",
         "order_id": order.id,
         "checkout_url": checkout_url,
-        "order_url": order_url,
+        "order_url": order_url(order.id),
         "order_status": order.status,
         "has_shipping_address": has_address,
     }
+
+
+def _auto_order_checkout_kind(had_card: bool, owner: UserModel, has_address: bool) -> str:
+    """Why the seller is needed in Checkout: send_auto_order_checkout's ``kind``."""
+    if had_card and owner.stripe_default_payment_method_id:
+        return "declined"
+    if had_card:
+        # The card was dropped with a replaced Stripe customer, so it was never charged.
+        return "add_card"
+    return "pay" if has_address else "add_card"
 
 
 def process_stage_completed_reminder(

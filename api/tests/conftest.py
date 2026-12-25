@@ -15,6 +15,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from types import SimpleNamespace
+
 import pytest
 
 # --- Environment setup (must run before `app.*` is imported) -----------------
@@ -117,6 +119,89 @@ class StripeStub:
             "unit_amount": 100,
             "currency": "usd",
         }
+        self.session_retrieve_calls: list[tuple[str, dict]] = []
+        # Off-session charges of the card on file.
+        self.payment_intent_create_calls: list[dict] = []
+        # Raised by the next PaymentIntent.create calls (see decline_saved_card).
+        self.payment_intent_error: Exception | None = None
+        # PaymentIntent.list (reconciling a lost charge) returns these.
+        self.payment_intent_list_calls: list[dict] = []
+        self.listed_payment_intents: list[dict] = []
+        self.payment_method_retrieve_calls: list[tuple[str, str]] = []
+        self.payment_method_detach_calls: list[str] = []
+        self.retrieved_payment_method = {
+            "id": "pm_test_saved",
+            "type": "card",
+            "card": {"brand": "visa", "last4": "4242"},
+        }
+
+    # --- test helpers -------------------------------------------------------
+    def complete_session(
+        self,
+        mode: str | None = None,
+        *,
+        amount_subtotal: int | None = None,
+        amount_total: int | None = None,
+        payment_method: str = "pm_test_new",
+        customer: str = "cus_test_123",
+    ) -> None:
+        """Complete the last created session: Session.retrieve returns it finished.
+
+        Metadata and line items come from that Session.create call, expanded like
+        fulfillment asks. The subtotal defaults to the catalog price of each line
+        item; the total defaults to the subtotal (no discount).
+        """
+        created = self.session_create_calls[-1] if self.session_create_calls else {}
+        mode = mode or created.get("mode", "payment")
+        line_items = [
+            {"price": {"id": item["price"]}, "quantity": item["quantity"]}
+            for item in created.get("line_items", [])
+        ]
+        if amount_subtotal is None:
+            amount_subtotal = self.retrieved_price["unit_amount"] * len(line_items)
+        intent = {"payment_method": {"id": payment_method, "customer": customer}}
+        is_payment = mode == "payment"
+        self.retrieved_session = {
+            "status": "complete",
+            "mode": mode,
+            "customer": customer,
+            "metadata": dict(created.get("metadata", {})),
+            "payment_status": "paid" if is_payment else "no_payment_required",
+            "line_items": {"data": line_items, "has_more": False},
+            "amount_subtotal": amount_subtotal if is_payment else None,
+            "amount_total": (amount_subtotal if amount_total is None else amount_total)
+            if is_payment
+            else None,
+            "currency": "usd",
+            "payment_intent": {"id": "pi_test_checkout", **intent} if is_payment else None,
+            "setup_intent": {"id": "seti_test_checkout", **intent} if not is_payment else None,
+        }
+
+    def decline_saved_card(self, code: str = "card_declined") -> None:
+        """Make PaymentIntent.create fail like a 402 card decline, PaymentIntent included."""
+        import stripe
+
+        self.payment_intent_error = stripe.error.CardError(
+            "Your card was declined.",
+            None,
+            code,
+            http_status=402,
+            json_body={
+                "error": {
+                    "code": code,
+                    "payment_intent": {
+                        "id": "pi_test_declined",
+                        "status": "requires_payment_method",
+                    },
+                }
+            },
+        )
+
+    def lose_charge_response(self) -> None:
+        """Make PaymentIntent.create fail with a connection error: the outcome is unknown."""
+        import stripe
+
+        self.payment_intent_error = stripe.error.APIConnectionError("Network error")
 
     # --- fake Stripe SDK surface --------------------------------------------
     def _session_create(self, **params):
@@ -131,7 +216,8 @@ class StripeStub:
             session["url"] = f"https://checkout.stripe.test/pay/{session_id}"
         return session
 
-    def _session_retrieve(self, session_id, **_kwargs):
+    def _session_retrieve(self, session_id, **kwargs):
+        self.session_retrieve_calls.append((session_id, kwargs))
         result = dict(self.retrieved_session)
         result.setdefault("id", session_id)
         return result
@@ -153,6 +239,25 @@ class StripeStub:
         result = dict(self.retrieved_price)
         result["id"] = price_id
         return result
+
+    def _payment_intent_create(self, **params):
+        self.payment_intent_create_calls.append(params)
+        if self.payment_intent_error is not None:
+            raise self.payment_intent_error
+        return {"id": f"pi_test_{len(self.payment_intent_create_calls)}", "status": "succeeded"}
+
+    def _payment_intent_list(self, **params):
+        self.payment_intent_list_calls.append(params)
+        intents = list(self.listed_payment_intents)
+        return SimpleNamespace(auto_paging_iter=lambda: iter(intents))
+
+    def _customer_payment_method_retrieve(self, customer_id, payment_method_id, **_kwargs):
+        self.payment_method_retrieve_calls.append((customer_id, payment_method_id))
+        return {**self.retrieved_payment_method, "id": payment_method_id}
+
+    def _payment_method_detach(self, payment_method_id, **_kwargs):
+        self.payment_method_detach_calls.append(payment_method_id)
+        return {"id": payment_method_id, "customer": None}
 
     def _customer_create(self, **params):
         self.customer_create_calls.append(params)
@@ -183,7 +288,33 @@ def stripe_stub(monkeypatch):
     monkeypatch.setattr(stripe.Customer, "create", staticmethod(stub._customer_create))
     monkeypatch.setattr(stripe.Customer, "retrieve", staticmethod(stub._customer_retrieve))
     monkeypatch.setattr(stripe.Price, "retrieve", staticmethod(stub._price_retrieve))
+    monkeypatch.setattr(stripe.PaymentIntent, "create", staticmethod(stub._payment_intent_create))
+    monkeypatch.setattr(stripe.PaymentIntent, "list", staticmethod(stub._payment_intent_list))
+    monkeypatch.setattr(
+        stripe.Customer,
+        "retrieve_payment_method",
+        staticmethod(stub._customer_payment_method_retrieve),
+    )
+    monkeypatch.setattr(stripe.PaymentMethod, "detach", staticmethod(stub._payment_method_detach))
     return stub
+
+
+@pytest.fixture
+def mail(monkeypatch) -> dict[str, list[dict]]:
+    """Emails sent from payment code, by kind."""
+    import app.stripe_payments as sp
+
+    sent: dict[str, list[dict]] = {
+        "address": [],
+        "receipt": [],
+        "payment_needed": [],
+        "add_card_again": [],
+    }
+    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: sent["address"].append(kw))
+    monkeypatch.setattr(sp, "send_orderer_receipt", lambda **kw: sent["receipt"].append(kw))
+    monkeypatch.setattr(sp, "send_seller_payment_needed", lambda **kw: sent["payment_needed"].append(kw))
+    monkeypatch.setattr(sp, "send_seller_add_card_again", lambda **kw: sent["add_card_again"].append(kw))
+    return sent
 
 
 @pytest.fixture
@@ -279,6 +410,19 @@ def create_order(client, prospect_id: int, gift_id: str = "cookies-4"):
     resp = client.post("/gift-orders", json=make_order_payload(prospect_id, gift_id))
     assert resp.status_code == 201, resp.text
     return resp.json()
+
+
+def save_card_db(email: str, payment_method: str = "pm_test_saved") -> None:
+    """Give a user a card on file directly in the DB, as a completed Checkout would."""
+    from app.db import SessionLocal
+    from app.models import UserModel
+    from sqlalchemy import select
+
+    with SessionLocal() as db:
+        user = db.scalar(select(UserModel).where(UserModel.email == email.strip().lower()))
+        user.stripe_customer_id = "cus_test_123"
+        user.stripe_default_payment_method_id = payment_method
+        db.commit()
 
 
 def mark_order_paid_db(order_id: int) -> None:

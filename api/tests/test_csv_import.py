@@ -72,7 +72,8 @@ def test_import_creates_orders_with_and_without_address(auth_client, stripe_stub
     assert bob["status"] == "no_address"
     assert bob["shipping_address"] is None
     assert bob["note"] == "Enjoy these cookies — a small thank-you from us."
-    assert bob["checkout_url"] is None
+    # Bob's order rides in the same Checkout, which saves the card that pays for it later.
+    assert bob["checkout_url"] == data["batch_checkout_url"]
 
     alex = by_email["alex@example.com"]
     assert alex["gift_id"] == "cookies-12"
@@ -80,14 +81,17 @@ def test_import_creates_orders_with_and_without_address(auth_client, stripe_stub
     assert alex["note"] == "Enjoy these cookies — a small thank-you from us."
     assert alex["checkout_url"] == data["batch_checkout_url"]
 
-    # One batched session for Jane+Alex; Bob waits on his address.
+    # One Checkout: Jane and Alex are the line items; Bob is paid for when he gives an address.
     assert len(stripe_stub.session_create_calls) == 1
     batch_call = stripe_stub.session_create_calls[0]
+    assert batch_call["mode"] == "payment"
     assert len(batch_call["line_items"]) == 2
-    assert set(batch_call["metadata"]["gift_order_ids"].split(",")) == {
+    assert batch_call["payment_intent_data"] == {"setup_future_usage": "off_session"}
+    assert set(batch_call["metadata"]["line_item_order_ids"].split(",")) == {
         str(jane["id"]),
         str(alex["id"]),
     }
+    assert batch_call["metadata"]["waiting_order_ids"] == str(bob["id"])
 
 
 def test_batch_checkout_webhook_marks_all_known_address_orders_paid(
@@ -113,21 +117,10 @@ def test_batch_checkout_webhook_marks_all_known_address_orders_paid(
             order = db.get(GiftOrderModel, oid)
             assert order.stripe_checkout_session_id == session_id
 
+    stripe_stub.complete_session()
     event = {
         "type": "checkout.session.completed",
-        "data": {
-            "object": {
-                "id": session_id,
-                "mode": "payment",
-                "metadata": {
-                    "gift_order_ids": ",".join(str(i) for i in order_ids),
-                    "gift_order_id": str(order_ids[0]),
-                },
-                "payment_status": "paid",
-                "amount_total": 200,
-                "currency": "usd",
-            }
-        },
+        "data": {"object": {"id": session_id, "object": "checkout.session"}},
     }
     monkeypatch.setattr(
         stripe.Webhook,
@@ -322,7 +315,7 @@ def test_import_only_address_rows_still_batch_checkouts(auth_client, stripe_stub
 def test_mixed_import_pays_known_address_rows_in_one_checkout(
     auth_client, stripe_stub, monkeypatch
 ):
-    """Known-address rows share one paid Checkout; rows without an address get none."""
+    """One Checkout pays the known-address rows; the other recipients are emailed after it."""
     import app.stripe_payments as sp
     from app.db import SessionLocal
     from app.models import GiftOrderModel
@@ -367,30 +360,22 @@ def test_mixed_import_pays_known_address_rows_in_one_checkout(
             email: db.get(GiftOrderModel, by_email[email]["id"]).stripe_checkout_session_id
             for email in by_email
         }
-    assert session_ids["jane@example.com"] == session_ids["alex@example.com"]
-    assert session_ids["bob@example.com"] is None
-    assert session_ids["casey@example.com"] is None
-
-    jane = by_email["jane@example.com"]
-    alex = by_email["alex@example.com"]
-    with SessionLocal() as db:
-        sp.fulfill_order_from_checkout_session(
-            {
-                "id": session_ids["jane@example.com"],
-                "mode": "payment",
-                "status": "complete",
-                "payment_status": "paid",
-                "amount_total": 200,
-                "currency": "usd",
-                "metadata": {
-                    "gift_order_id": str(jane["id"]),
-                    "gift_order_ids": f"{jane['id']},{alex['id']}",
-                },
-            },
-            db,
-        )
-
+    assert len(set(session_ids.values())) == 1
+    # Nobody is emailed before the seller pays.
     assert recipient_mails == []
+
+    stripe_stub.complete_session()
+    with SessionLocal() as db:
+        sp.fulfill_checkout(session_ids["jane@example.com"], db)
+
+    assert sorted(mail["recipient_email"] for mail in recipient_mails) == [
+        "bob@example.com",
+        "casey@example.com",
+    ]
+    for email in ("bob@example.com", "casey@example.com"):
+        fetched = auth_client.get(f"/gift-orders/{by_email[email]['id']}").json()
+        assert fetched["payment_status"] == "pending"
+        assert fetched["status"] == "no_address"
     for email in ("jane@example.com", "alex@example.com"):
         fetched = auth_client.get(f"/gift-orders/{by_email[email]['id']}").json()
         assert fetched["payment_status"] == "paid"

@@ -233,6 +233,101 @@ def send_new_order_notification(
     )
 
 
+def send_ops_paid_after_cancel(
+    *,
+    order_id: int,
+    placed_by_email: str,
+    payment_intent_id: str | None,
+) -> bool:
+    """Email ops that a canceled order was paid, so they can refund it."""
+    to = list(settings.order_notification_to or [])
+    if not to:
+        logger.warning("ORDER_NOTIFICATION_TO is empty; skipping paid-after-cancel email.")
+        return False
+    subject = f"Refund needed — order #{order_id} was paid after it was canceled"
+    fields = {
+        "Order_ID": str(order_id),
+        "Placed_by_account": placed_by_email,
+        "Stripe_PaymentIntent": payment_intent_id or "unknown",
+        "Action": "Refund this payment in Stripe. Do not place the bakery order.",
+    }
+    esc = html.escape
+    rows = "".join(
+        f"<tr><th align='left' style='padding:4px 12px 4px 0'>{esc(label)}</th>"
+        f"<td style='padding:4px 0'>{esc(value)}</td></tr>"
+        for label, value in fields.items()
+    )
+    html_body = (
+        "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px'>"
+        f"<h2 style='margin:0 0 12px'>{esc(subject)}</h2>"
+        f"<table style='border-collapse:collapse'>{rows}</table></body></html>"
+    )
+    return _send(
+        to=to,
+        subject=subject,
+        text_body=_lines(**fields),
+        html_body=html_body,
+        context=f"ops-paid-after-cancel order_id={order_id}",
+    )
+
+
+def send_ops_legacy_checkout_completed(
+    *,
+    session_id: str,
+    payment_intent_id: str | None,
+    gift_order_ids: list[int],
+    amount_total: int | None,
+    currency: str | None,
+    payment_status: str | None,
+) -> bool:
+    """Email ops that a Checkout from before the saved-card release was completed.
+
+    The app can't fulfill it, so ops refunds it (or cancels the hold) in the Stripe
+    Dashboard, cancels the orders in admin, and asks the seller to place them again.
+    """
+    to = list(settings.order_notification_to or [])
+    if not to:
+        logger.warning("ORDER_NOTIFICATION_TO is empty; skipping legacy checkout email.")
+        return False
+    subject = f"Action needed — an old Stripe Checkout was completed ({session_id})"
+    amount = (
+        f"{amount_total / 100:.2f} {(currency or '').upper()}".strip()
+        if amount_total is not None
+        else "unknown"
+    )
+    fields = {
+        "Stripe_Checkout_Session": session_id,
+        "Stripe_PaymentIntent": payment_intent_id or "unknown",
+        "Gift_order_IDs": ", ".join(str(i) for i in gift_order_ids) or "none",
+        "Amount": amount,
+        "Payment_status": payment_status or "unknown",
+        "Action": (
+            "This Checkout was created before the saved-card release, so the app did not "
+            "mark its orders paid. In the Stripe Dashboard, refund the payment, or cancel it "
+            "if it is an uncaptured hold. Then cancel the orders in admin and ask the seller "
+            "to place them again."
+        ),
+    }
+    esc = html.escape
+    rows = "".join(
+        f"<tr><th align='left' style='padding:4px 12px 4px 0'>{esc(label)}</th>"
+        f"<td style='padding:4px 0'>{esc(value)}</td></tr>"
+        for label, value in fields.items()
+    )
+    html_body = (
+        "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px'>"
+        f"<h2 style='margin:0 0 12px'>{esc(subject)}</h2>"
+        f"<table style='border-collapse:collapse'>{rows}</table></body></html>"
+    )
+    return _send(
+        to=to,
+        subject=subject,
+        text_body=_lines(**fields),
+        html_body=html_body,
+        context=f"ops-legacy-checkout session_id={session_id}",
+    )
+
+
 def send_new_orders_batch_notification(
     *,
     placed_by_email: str,
@@ -647,6 +742,22 @@ def send_orderer_receipt(
     )
 
 
+# Auto-order Checkout emails, by why the seller is needed: subject, message, button.
+_AUTO_ORDER_CHECKOUT_COPY = {
+    "pay": ("Complete payment", "Complete payment to send this gift.", "Complete payment"),
+    "add_card": (
+        "Add your card",
+        "Add your card so we can send this gift.",
+        "Add your card",
+    ),
+    "declined": (
+        "Payment needed",
+        "Your card on file couldn't be charged. Complete checkout to send this gift.",
+        "Complete checkout",
+    ),
+}
+
+
 def send_auto_order_checkout(
     *,
     to_email: str,
@@ -654,15 +765,22 @@ def send_auto_order_checkout(
     gift_label: str,
     checkout_url: str,
     order_url: str,
+    kind: str,
 ) -> None:
-    """Notify the owner that CRM auto-order created a Checkout-pending order."""
+    """Tell the owner a CRM auto-order needs them in Stripe Checkout.
+
+    ``kind`` is "pay" (no card on file), "add_card" (no card, and the recipient's
+    address is still needed) or "declined" (the card on file couldn't be charged).
+    """
     to = to_email.strip().lower()
     if not to:
         return
-    subject = f"Complete payment — cookies for {prospect_name}"
+    subject_lead, message, button = _AUTO_ORDER_CHECKOUT_COPY[kind]
+    subject = f"{subject_lead} — cookies for {prospect_name}"
+    started = f"We automatically started a cookie order for {prospect_name} ({gift_label})."
     text_body = (
-        f"We automatically started a cookie order for {prospect_name} ({gift_label}).\n\n"
-        f"Complete payment: {checkout_url}\n"
+        f"{started}\n\n{message}\n\n"
+        f"{button}: {checkout_url}\n"
         f"View order: {order_url}\n"
     )
     esc = html.escape
@@ -670,9 +788,8 @@ def send_auto_order_checkout(
         "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px;line-height:1.5'>"
         f"<p>We automatically started a cookie order for <strong>{esc(prospect_name)}</strong> "
         f"({esc(gift_label)}).</p>"
-        f"<p><a href='{esc(checkout_url)}' style='display:inline-block;padding:10px 16px;"
-        "background:#8B5E3C;color:#fff;text-decoration:none;border-radius:8px'>"
-        "Complete payment</a></p>"
+        f"<p>{esc(message)}</p>"
+        f"{_seller_view_order_html(checkout_url, button)}"
         f"<p><a href='{esc(order_url)}'>View order</a></p>"
         "</body></html>"
     )
@@ -681,7 +798,7 @@ def send_auto_order_checkout(
         subject=subject,
         text_body=text_body,
         html_body=html_body,
-        context="auto-order-checkout",
+        context=f"auto-order-checkout kind={kind}",
     )
 
 
@@ -776,12 +893,12 @@ def send_cookie_reminder(
     )
 
 
-def _seller_view_order_html(order_url: str) -> str:
+def _seller_view_order_html(order_url: str, label: str = "View order") -> str:
     esc = html.escape
     return (
         f"<p><a href='{esc(order_url)}' style='display:inline-block;padding:10px 16px;"
         "background:#8B5E3C;color:#fff;text-decoration:none;border-radius:8px'>"
-        "View order</a></p>"
+        f"{esc(label)}</a></p>"
     )
 
 
@@ -880,6 +997,88 @@ def send_seller_order_delivered(
         text_body=text_body,
         html_body=html_body,
         context=f"seller-order-delivered order_id={order_id}",
+    )
+
+
+def _names_summary(names: list[str]) -> str:
+    """'Ann', 'Ann and Bob', 'Ann, Bob and Cat', or 'Ann, Bob, Cat and 4 more'."""
+    if len(names) > 3:
+        return f"{', '.join(names[:3])} and {len(names) - 3} more"
+    if len(names) > 1:
+        return f"{', '.join(names[:-1])} and {names[-1]}"
+    return names[0]
+
+
+def send_seller_payment_needed(
+    *,
+    order_ids: list[int],
+    seller_email: str,
+    recipient_names: list[str],
+    reason: str,
+    url: str,
+) -> None:
+    """Tell the AE their card on file couldn't pay for one or more gift orders."""
+    to = seller_email.strip().lower()
+    if not to:
+        logger.warning("Seller email empty; skipping payment-needed notice.")
+        return
+
+    several = len(order_ids) > 1
+    subject = (
+        f"Payment needed — {len(order_ids)} orders"
+        if several
+        else f"Payment needed — order #{order_ids[0]}"
+    )
+    gifts = f"cookie gift{'s' if several else ''} to {_names_summary(recipient_names)}"
+    send_them = "them" if several else "it"
+    text_body = (
+        f"We couldn't charge your card for your {gifts}.\n\n"
+        f"{reason} Complete checkout to send {send_them}.\n\n"
+        f"Complete checkout: {url}\n"
+    )
+    esc = html.escape
+    html_body = (
+        "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px;line-height:1.5'>"
+        f"<p>We couldn't charge your card for your {esc(gifts)}.</p>"
+        f"<p>{esc(reason)} Complete checkout to send {send_them}.</p>"
+        f"{_seller_view_order_html(url, 'Complete checkout')}"
+        "</body></html>"
+    )
+    _send(
+        to=to,
+        subject=subject,
+        text_body=text_body,
+        html_body=html_body,
+        context=f"seller-payment-needed order_ids={','.join(map(str, order_ids))}",
+    )
+
+
+def send_seller_add_card_again(*, seller_email: str, profile_url: str) -> None:
+    """Ask the AE to save their card again after its card brand changed."""
+    to = seller_email.strip().lower()
+    if not to:
+        logger.warning("Seller email empty; skipping add-card-again notice.")
+        return
+
+    subject = "Add your card again"
+    message = (
+        "Your bank changed your saved card's brand, for example from Visa to Mastercard. "
+        "We need your OK before charging the new card, so we removed it. Until you add a "
+        "card again, each new gift order asks you to pay in Stripe Checkout."
+    )
+    text_body = f"{message}\n\nAdd your card: {profile_url}\n"
+    html_body = (
+        "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px;line-height:1.5'>"
+        f"<p>{html.escape(message)}</p>"
+        f"{_seller_view_order_html(profile_url, 'Add your card')}"
+        "</body></html>"
+    )
+    _send(
+        to=to,
+        subject=subject,
+        text_body=text_body,
+        html_body=html_body,
+        context="seller-add-card-again",
     )
 
 

@@ -61,7 +61,7 @@ The frontend deploys to Vercel from `web/`. The backend deploys to Render from `
    - `TRUST_PROXY=true` on Render so IP rate limits use `X-Forwarded-For`.
    - Optional `REDIS_URL` if you scale beyond a single uvicorn worker/instance (shares rate-limit counters).
    - **Order emails:** set `RESEND_API_KEY` (replace the `re_xxxxxxxxx` placeholder with your real key). For internal alerts only, the default `RESEND_FROM` is `onboarding@resend.dev`. With that sender, Resend only allows mail to **your Resend account email** (match is **case-sensitive**—we normalize `ORDER_NOTIFICATION_TO` to lowercase before sending). For other recipients or customer-facing mail, verify a domain at Resend and set `RESEND_FROM` to an address on that domain.
-4. The build runs `pip install -r requirements.txt && python -m alembic upgrade head`, so each deploy runs migrations against Neon before the new code starts serving. Hourly Render crons run address-request follow-ups and ops new-order email retries. New cron services from a Blueprint sync need the same `DATABASE_URL` / `RESEND_*` as the API.
+4. The build runs `pip install -r requirements.txt && python -m alembic upgrade head`, so each deploy runs migrations against Neon before the new code starts serving. Hourly Render crons run address-request follow-ups, ops new-order email retries and saved-card charge reconciliation. New cron services from a Blueprint sync need the same `DATABASE_URL` / `RESEND_*` as the API (the reconcile cron also needs `STRIPE_SECRET_KEY`, `WEB_BASE_URL` and `ORDER_NOTIFICATION_TO`).
 5. After the first successful deploy, verify with `curl https://<your-render-host>/health`.
 
 ### Frontend (Vercel)
@@ -74,7 +74,7 @@ The frontend deploys to Vercel from `web/`. The backend deploys to Render from `
 
 CloseAndKeep helps SaaS sellers close more deals and keep more customers by turning post-pitch follow-up into simple, trackable gift sends.
 
-**Billing model:** one-time payment per gift order via Stripe Checkout. There is **no subscription** in the MVP — users pay once, at checkout, for each gift they send.
+**Billing model:** payment per gift order. The first Stripe Checkout saves the seller's card, and each later gift is charged to it. There is **no subscription** in the MVP.
 
 The MVP focuses on:
 
@@ -82,7 +82,7 @@ The MVP focuses on:
 - signup and login (password policy + anti-enumeration)
 - dashboard
 - prospect tracking (with deal outcome / win-rate)
-- gift ordering workflow (pay-per-order at checkout; optional recipient address link)
+- gift ordering workflow (pay per order with a saved card; optional recipient address link)
 - CSV gift-order import (size/row capped)
 - admin fulfillment queue (status + tracking)
 - deal outcome tracking
@@ -94,7 +94,7 @@ The MVP focuses on:
 - Backend: FastAPI, Python
 - Database: Neon Postgres (Alembic through `0011_address_request_expiry`)
 - Auth: secure server-managed sessions (`SESSION_COOKIE_SECURE` defaults true in production)
-- Payments: Stripe Checkout, **one-time payment per gift order** (no subscriptions); reject Checkout amounts that exceed catalog prices on fulfill
+- Payments: Stripe Checkout saves the card, **each gift order is charged to it** (no subscriptions); fulfillment pays exactly a Checkout's line items at catalog price (before discounts)
 - Admin: `ADMIN_EMAILS` allowlist grants the admin role; admins fulfill orders at `/admin`
 - Rate limits: in-process by default; optional Redis via `REDIS_URL`
 

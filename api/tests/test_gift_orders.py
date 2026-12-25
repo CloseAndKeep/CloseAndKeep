@@ -158,13 +158,7 @@ def test_payment_triggers_notification_with_order_details(
     )
 
     # Reading the order reconciles it to paid from Stripe, firing the email job.
-    stripe_stub.retrieved_session = {
-        "id": "cs_test_created",
-        "status": "complete",
-        "payment_status": "paid",
-        "amount_total": 100,
-        "currency": "usd",
-    }
+    stripe_stub.complete_session()
     auth_client.get(f"/gift-orders/{order['id']}")
 
     assert captured["order_id"] == order["id"]

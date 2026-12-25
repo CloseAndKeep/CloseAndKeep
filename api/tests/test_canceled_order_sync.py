@@ -5,15 +5,6 @@ from __future__ import annotations
 import pytest
 from conftest import create_order
 
-PAID_SESSION = {
-    "id": "cs_test_created",
-    "mode": "payment",
-    "status": "complete",
-    "payment_status": "paid",
-    "amount_total": 100,
-    "currency": "usd",
-}
-
 
 @pytest.fixture
 def sent(monkeypatch) -> list[str]:
@@ -23,6 +14,7 @@ def sent(monkeypatch) -> list[str]:
 
     calls: list[str] = []
     monkeypatch.setattr(sp, "send_orderer_receipt", lambda **kw: calls.append("receipt"))
+    monkeypatch.setattr(sp, "send_ops_paid_after_cancel", lambda **kw: calls.append("refund"))
     monkeypatch.setattr(
         fulfillment, "send_new_order_notification", lambda **kw: calls.append("ops") or True
     )
@@ -83,16 +75,19 @@ def _saved(order_id: int) -> tuple[str, str]:
         return row.payment_status, row.status
 
 
-def test_money_taken_after_a_cancel_still_shows_as_paid(order, stripe_stub, sent, view):
+def test_money_taken_after_a_cancel_asks_ops_to_refund(order, stripe_stub, sent, view):
     _set_order(order["id"], payment_status="canceled", status="canceled")
-    stripe_stub.retrieved_session = PAID_SESSION
+    stripe_stub.complete_session()
 
     assert view(order["id"]) == ("paid", "canceled")
-    assert sent == ["receipt", "ops"]
+    # No receipt and no fulfillment for a canceled order: ops refunds it.
+    assert sent == ["refund"]
+    view(order["id"])
+    assert sent == ["refund"]
 
 
 def test_viewing_an_unpaid_order_still_syncs(order, stripe_stub, sent, view):
-    stripe_stub.retrieved_session = PAID_SESSION
+    stripe_stub.complete_session()
 
     assert view(order["id"]) == ("paid", "queued")
     assert _saved(order["id"]) == ("paid", "queued")
