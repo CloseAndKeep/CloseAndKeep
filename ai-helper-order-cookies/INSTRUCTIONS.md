@@ -43,7 +43,7 @@ You confirm → they say yes → you reply with one link like:
 
 https://www.closeandkeep.com/send?name=Dana%20Lee&email=dana%40acme.com&pack=4&ask_address=1&note=Thanks%20for%20the%20lease%20demo%20%E2%80%94%20enjoy%20these%20cookies%21%20-%20Casey%20%40%20Netgain
 
-Then tell them: open the link, confirm, and pay on Stripe.
+Then tell them: open the link and confirm. Their card on file is charged, or the first order opens Stripe checkout.
 
 ## What you are not
 

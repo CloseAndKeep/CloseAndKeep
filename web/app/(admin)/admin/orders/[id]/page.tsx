@@ -12,6 +12,7 @@ import {
   isCompleteShippingAddress,
   shippingAddressPayload,
 } from "@/components/orders/shipping-address-fields";
+import { PaymentStateBadge, type PaymentState } from "@/components/orders/checkout-notices";
 import { apiFetch } from "@/lib/api";
 import { labelForGiftId } from "@/lib/gift-catalog";
 
@@ -30,7 +31,7 @@ type AdminGiftOrder = {
   recipient_email?: string | null;
   note: string;
   status: string;
-  payment_status: string;
+  payment_state: PaymentState;
   tracking_number: string | null;
   admin_notes: string | null;
   requested_at: string;
@@ -259,16 +260,7 @@ export default function AdminOrderDetailPage() {
           </p>
           <p className="mt-4 text-sm text-stone-600">Cookies: {labelForGiftId(order.gift_id)}</p>
           <p className="mt-1 text-sm text-stone-600">
-            Payment:{" "}
-            <span
-              className={`rounded-full px-2 py-0.5 text-xs font-medium capitalize ${
-                order.payment_status === "paid"
-                  ? "bg-emerald-100 text-emerald-800"
-                  : "bg-amber-100 text-amber-900"
-              }`}
-            >
-              {order.payment_status}
-            </span>
+            Payment: <PaymentStateBadge state={order.payment_state} />
           </p>
         </section>
 

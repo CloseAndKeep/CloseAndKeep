@@ -8,7 +8,9 @@ import { cookiePacks, labelForGiftId } from "@/lib/gift-catalog";
 import { GIFT_NOTE_MAX_LENGTH } from "@/lib/gift-notes";
 import { formatGiftPrice, useGiftPrices } from "@/lib/gifts";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
+import { useReloadOnPageRestore } from "@/lib/page-restore";
+import { type PaymentState } from "@/components/orders/checkout-notices";
 import { NoteTemplates } from "@/components/orders/note-templates";
 import {
   formatShippingAddress,
@@ -20,6 +22,11 @@ import {
 import { parseOrderPrefill, type AddressMode } from "@/lib/order-prefill";
 
 const steps = ["Prospect & cookies", "Shipping & note", "Review"];
+
+// Shown briefly before Checkout opens when the card on file was declined at placement.
+const DECLINED_OPENING_CHECKOUT_MESSAGE =
+  "Your card on file was declined. Opening checkout to pay with another card.";
+const DECLINED_NOTICE_MS = 1500;
 
 type Prospect = {
   id: number;
@@ -50,13 +57,24 @@ export function GiftOrderWizard() {
   const [address, setAddress] = useState<ShippingAddressValue>(linkPrefill.address);
   const [note, setNote] = useState(linkPrefill.note);
   const [isGuest, setIsGuest] = useState(false);
+  const [hasSavedCard, setHasSavedCard] = useState(false);
   const [loadingProspects, setLoadingProspects] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [creatingProspect, setCreatingProspect] = useState(false);
   const [newProspectName, setNewProspectName] = useState(linkPrefill.name);
   const [newProspectEmail, setNewProspectEmail] = useState(linkPrefill.email);
   const [error, setError] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  // The decline notice's redirect to Checkout, if one is pending.
+  const [declinedCheckoutUrl, setDeclinedCheckoutUrl] = useState<string | null>(null);
+  useReloadOnPageRestore();
+
+  useEffect(() => {
+    if (!declinedCheckoutUrl) return;
+    const timer = window.setTimeout(() => {
+      window.location.href = declinedCheckoutUrl;
+    }, DECLINED_NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [declinedCheckoutUrl]);
   const { byId: priceById } = useGiftPrices();
 
   useEffect(() => {
@@ -66,7 +84,7 @@ export function GiftOrderWizard() {
       try {
         const [data, me] = await Promise.all([
           apiFetch<Prospect[]>("/prospects", { errorMessage: "Unable to load prospects." }),
-          apiFetch<{ role?: string; is_guest?: boolean }>("/auth/me", {
+          apiFetch<{ role?: string; is_guest?: boolean; has_saved_card: boolean }>("/auth/me", {
             errorMessage: "Unable to load session.",
           }).catch(() => null),
         ]);
@@ -75,6 +93,7 @@ export function GiftOrderWizard() {
         const guest = me ? me.role === "guest" || me.is_guest === true : false;
         if (me) {
           setIsGuest(guest);
+          setHasSavedCard(me.has_saved_card);
           if (guest) {
             setAddressMode("known");
           }
@@ -211,7 +230,6 @@ export function GiftOrderWizard() {
 
     setSubmitting(true);
     setError(null);
-    setSuccessMessage(null);
     try {
       let prospect = selectedProspect;
       if (!prospect) {
@@ -245,7 +263,11 @@ export function GiftOrderWizard() {
         Object.assign(body, shippingAddressPayload(address));
       }
 
-      const data = await apiFetch<{ id: number; checkout_url?: string | null }>("/gift-orders", {
+      const data = await apiFetch<{
+        id: number;
+        payment_state: PaymentState;
+        checkout_url: string | null;
+      }>("/gift-orders", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -253,17 +275,30 @@ export function GiftOrderWizard() {
         body: JSON.stringify(body),
         errorMessage: "Unable to submit order.",
       });
+      // Every branch below leaves the form with the order placed, so the button stays disabled.
       if (data.checkout_url) {
-        window.location.href = data.checkout_url;
+        if (data.payment_state === "declined") {
+          setError(DECLINED_OPENING_CHECKOUT_MESSAGE);
+          setDeclinedCheckoutUrl(data.checkout_url);
+        } else {
+          window.location.href = data.checkout_url;
+        }
         return;
       }
-      router.push("/orders");
-      router.refresh();
+      // No Checkout needed; the order's page shows its payment_state.
+      router.push(
+        data.payment_state === "paid" ? `/orders/${data.id}?payment=charged` : `/orders/${data.id}`,
+      );
     } catch (submitError) {
-      const message =
-        submitError instanceof Error ? submitError.message : "Unable to submit order.";
-      setError(message);
-    } finally {
+      const keptOrderId =
+        submitError instanceof ApiError ? submitError.detailField("order_id") : undefined;
+      if (typeof keptOrderId === "number") {
+        // The order exists (its charge is being confirmed); its page explains the state.
+        router.push(`/orders/${keptOrderId}`);
+        return;
+      }
+      // Nothing was placed, so the seller can fix the form and submit again.
+      setError(submitError instanceof Error ? submitError.message : "Unable to submit order.");
       setSubmitting(false);
     }
   }
@@ -293,11 +328,6 @@ export function GiftOrderWizard() {
         {error ? (
           <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
             {error}
-          </div>
-        ) : null}
-        {successMessage ? (
-          <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
-            {successMessage}
           </div>
         ) : null}
 
@@ -364,8 +394,9 @@ export function GiftOrderWizard() {
               </div>
               {requestAddress ? null : (
                 <p className="mt-2 text-xs text-stone-500">
-                  You pay once at Stripe checkout when you submit. Have a code? Enter it on the
-                  Stripe checkout page.
+                  {hasSavedCard
+                    ? "We charge your card on file when you submit."
+                    : "You pay at Stripe checkout when you submit, and Stripe saves your card for later orders. Have a code? Enter it on the Stripe checkout page."}
                 </p>
               )}
               {selectedPack ? (
@@ -456,7 +487,7 @@ export function GiftOrderWizard() {
                     <span>
                       <span className="font-medium text-espresso">I know the address</span>
                       <span className="mt-0.5 block text-xs text-stone-500">
-                        Enter company (if needed), street, city, state, and ZIP now and pay at checkout.
+                        Enter company (if needed), street, city, state, and ZIP now.
                       </span>
                     </span>
                   </label>
@@ -492,8 +523,9 @@ export function GiftOrderWizard() {
                   placeholder={selectedProspect?.email ?? "recipient@company.com"}
                 />
                 <p className="mt-1 text-xs text-stone-500">
-                  If you leave this blank, you&apos;ll get a redeem code after checkout to share
-                  yourself. With an email, we send them a link and include the code as a backup.
+                  If you leave this blank, you&apos;ll get a redeem code
+                  {hasSavedCard ? "" : " after checkout"} to share yourself. With an email, we send
+                  them a link and include the code as a backup.
                 </p>
               </div>
             ) : (
@@ -532,7 +564,7 @@ export function GiftOrderWizard() {
           <div className="space-y-4 text-sm">
             {linkPrefill.readyForReview ? (
               <p className="rounded-xl bg-wood/10 px-3 py-2 text-sm text-wood-dark">
-                Prefill from your AI Helper link — confirm below, then pay on Stripe.
+                Prefill from your AI Helper link. Confirm below to place the order.
               </p>
             ) : null}
             <div className="rounded-xl bg-cream/80 p-4">
@@ -545,7 +577,7 @@ export function GiftOrderWizard() {
               </p>
               {!selectedProspect && recipientEmail ? (
                 <p className="mt-2 text-xs text-stone-500">
-                  We&apos;ll add this prospect when you pay.
+                  We&apos;ll add this prospect when you submit.
                 </p>
               ) : null}
             </div>
@@ -576,12 +608,15 @@ export function GiftOrderWizard() {
               <p className="text-xs font-semibold uppercase text-stone-500">Note</p>
               <p className="text-stone-700 whitespace-pre-line">{note}</p>
             </div>
-            {requestAddress ? null : (
-              <p className="text-stone-500">
-                Submitting saves your order and opens Stripe to pay once. Fulfillment starts after
-                payment. Have a code? Enter it on the Stripe checkout page.
-              </p>
-            )}
+            <p className="text-stone-500">
+              {requestAddress
+                ? hasSavedCard
+                  ? "We will email the recipient and charge your card on file when they send their address."
+                  : "Submitting opens Stripe to save your card. After checkout, we will email the recipient for their address."
+                : hasSavedCard
+                  ? "Submitting charges your card on file. Fulfillment starts after payment."
+                  : "Submitting saves your order and opens Stripe to pay. Stripe saves your card for later orders. Have a code? Enter it on the Stripe checkout page."}
+            </p>
           </div>
         )}
       </div>
@@ -605,7 +640,7 @@ export function GiftOrderWizard() {
           ) : (
             <Button type="button" variant="primary" disabled={!canNext || submitting} onClick={submitOrder}>
               {submitting
-                ? "Redirecting to payment..."
+                ? "Submitting..."
                 : requestAddress
                   ? "Request address"
                   : "Pay & submit order"}

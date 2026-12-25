@@ -93,13 +93,60 @@ export default function TermsPage() {
             applicable to payment processing. CloseAndKeep does not store your full payment card
             details.
           </p>
+          <div id="saved-card" className="mt-2 scroll-mt-24">
+            <p>
+              <span className="font-medium text-espresso">3.3 Saving your card.</span> When you
+              first complete Stripe checkout, or add a card on your Profile page, Stripe saves your
+              card so we can charge it for later orders. We never see or store the full card number.
+            </p>
+            <ul className="mt-2 list-disc space-y-1 pl-5">
+              <li>
+                <span className="font-medium text-espresso">What you authorize.</span> You
+                authorize CloseAndKeep to charge your saved card for each gift order you place,
+                including orders placed through an AI assistant or other service you connect and
+                orders your CRM integration creates automatically (auto-orders).
+              </li>
+              <li>
+                <span className="font-medium text-espresso">When we charge.</span> For an order
+                with a shipping address, we charge your card when you place the order. For an order
+                where we ask the recipient for their address, we charge your card when the
+                recipient submits it. If the recipient never does, the order is canceled and you
+                are not charged.
+              </li>
+              <li>
+                <span className="font-medium text-espresso">How often and how much.</span> We
+                charge once per order, or once for orders you place together (for example, a CSV
+                import). Each charge is the listed price of the cookie packs it covers. Charges are
+                not on a schedule, and there is no subscription. Promotion codes apply only at
+                Stripe checkout.
+              </li>
+              <li>
+                <span className="font-medium text-espresso">Replacing or removing your card.</span>{" "}
+                You can replace or remove your card at any time on your Profile page. If you remove
+                it, your next order asks for a card at checkout, and orders still waiting on a
+                recipient&rsquo;s address ask you to complete checkout when the address arrives.
+              </li>
+              <li>
+                <span className="font-medium text-espresso">Declined payments.</span> If your card
+                is declined when you place an order, we ask you to pay at checkout. If it is
+                declined when a recipient submits their address, we email you, and the order waits
+                until you complete checkout.
+              </li>
+              <li>
+                <span className="font-medium text-espresso">Card brand changes.</span> If your bank
+                changes your card&rsquo;s brand (for example, from Visa to Mastercard), we stop
+                using it and email you to add your card again. Until you do, each new order asks you
+                to pay at checkout.
+              </li>
+            </ul>
+          </div>
           <p className="mt-2">
-            <span className="font-medium text-espresso">3.3 Taxes.</span> Prices do not include
+            <span className="font-medium text-espresso">3.4 Taxes.</span> Prices do not include
             applicable sales, use, or similar taxes unless stated otherwise. You are responsible for
             any such taxes.
           </p>
           <p className="mt-2">
-            <span className="font-medium text-espresso">3.4 Order errors.</span> You are responsible
+            <span className="font-medium text-espresso">3.5 Order errors.</span> You are responsible
             for the accuracy of recipient names, addresses, and gift notes at the time of ordering.
             CloseAndKeep is not responsible for gifts misdirected due to inaccurate information you
             provided.

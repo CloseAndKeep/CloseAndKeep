@@ -85,8 +85,8 @@ export default function DashboardPage() {
         <div className="mb-8 rounded-2xl border border-dashed border-stone-300 bg-white/80 px-6 py-10 text-center">
           <p className="font-display text-xl text-espresso">Start with a prospect</p>
           <p className="mx-auto mt-2 max-w-md text-sm text-stone-600">
-            Add someone you&apos;re working, then send cookies after the pitch — pay once at
-            checkout.
+            Add someone you&apos;re working, then send cookies after the pitch. Your first checkout
+            saves your card for later orders.
           </p>
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             <Link
