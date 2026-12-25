@@ -50,7 +50,7 @@ Locked behaviors after medium-severity review:
 | Auth expiry | Handle `payment_intent.canceled` (and equivalent terminal cancels): mark order payment/status canceled and clear address-request tokens. |
 | Rate limits | Prefer shared store via `REDIS_URL` when scaling workers/instances; in-process limiter is fine for single-worker Render. |
 | Address tokens | Tokens expire after `ADDRESS_REQUEST_TTL_DAYS` (default 7, aligned with Stripe hold). Cleared after use, cancel, or auth expiry. |
-| Login methods | Emailed one-time link or Google. There are no passwords: the routes and the forms were removed. |
+| Login methods | Emailed one-time link or Google. There are no passwords: the routes, the forms, and `users.password_hash` were removed (`0034_drop_password_hash`). |
 | Email login links | Expire after 10 minutes and work once; only a hash is stored. Opening one in another browser asks for the email it was sent to. Sources: `docs/google-sign-in.md`. The emailed page needs a click, because email scanners open links. New accounts are created when the link is used, not when it is requested. |
 | Google sign-in | Added to app-managed sessions instead of moving to an auth provider. Match accounts by Google `sub`; link by email only when Google controls the address (Gmail or Workspace). Details: `docs/google-sign-in.md`. |
 | Session cookie | `SESSION_COOKIE_SECURE` defaults to **true** when `APP_ENV=production` (override explicitly for local HTTP). |
