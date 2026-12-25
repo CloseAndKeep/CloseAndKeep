@@ -785,7 +785,7 @@ def _set_session_cookie(response: Response, session_id: str) -> None:
         httponly=True,
         secure=settings.session_cookie_secure,
         samesite="lax",
-        max_age=60 * 60 * settings.session_ttl_hours,
+        max_age=60 * 60 * 24 * settings.session_ttl_days,
     )
 
 
