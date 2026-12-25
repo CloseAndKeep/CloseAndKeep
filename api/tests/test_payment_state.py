@@ -34,49 +34,37 @@ def _order(**values) -> SimpleNamespace:
     return SimpleNamespace(**{**unpaid, **values})
 
 
-CARD = SimpleNamespace(stripe_default_payment_method_id="pm_test_saved")
-NO_CARD = SimpleNamespace(stripe_default_payment_method_id=None)
-
-
 @pytest.mark.parametrize(
-    ("order", "owner", "state"),
+    ("order", "state"),
     [
-        (_order(), NO_CARD, "needs_checkout"),
-        (_order(payment_status="paid", status="queued"), CARD, "paid"),
-        (_order(saved_card_charge_started_at=NOW), CARD, "confirming"),
-        (_order(saved_card_declined_at=NOW), CARD, "declined"),
+        (_order(), "needs_checkout"),
+        (_order(payment_status="paid", status="queued"), "paid"),
+        (_order(saved_card_charge_started_at=NOW), "confirming"),
+        (_order(saved_card_declined_at=NOW), "declined"),
         (
             _order(status="no_address", stripe_checkout_session_id=None, address_request_sent_at=NOW),
-            CARD,
             "awaiting_address",
         ),
         # No email: the seller holds the redeem code to share.
         (
             _order(status="no_address", stripe_checkout_session_id=None, recipient_email=None),
-            CARD,
             "awaiting_address",
         ),
         # The recipient hasn't been emailed yet.
-        (_order(status="no_address", stripe_checkout_session_id=None), CARD, "needs_checkout"),
-        (_order(status="canceled", payment_status="canceled"), CARD, "canceled"),
+        (_order(status="no_address", stripe_checkout_session_id=None), "needs_checkout"),
+        (_order(status="canceled", payment_status="canceled"), "canceled"),
         # Paid after it was canceled: still canceled (ops refunds it).
-        (_order(status="canceled", payment_status="paid"), CARD, "canceled"),
+        (_order(status="canceled", payment_status="paid"), "canceled"),
         # Waiting on an address but still linked to a Checkout the seller never finished.
-        (_order(status="no_address"), CARD, "needs_checkout"),
-        # Waiting on an address, and the seller removed the card that would pay for it.
-        (
-            _order(status="no_address", stripe_checkout_session_id=None, address_request_sent_at=NOW),
-            NO_CARD,
-            "needs_checkout",
-        ),
+        (_order(status="no_address"), "needs_checkout"),
         # A charge awaiting Stripe wins over an earlier decline.
-        (_order(saved_card_charge_started_at=NOW, saved_card_declined_at=NOW), CARD, "confirming"),
+        (_order(saved_card_charge_started_at=NOW, saved_card_declined_at=NOW), "confirming"),
     ],
 )
-def test_order_payment_state(order, owner, state):
+def test_order_payment_state(order, state):
     import app.stripe_payments as sp
 
-    assert sp.order_payment_state(order, owner) == state
+    assert sp.order_payment_state(order) == state
 
 
 # --- The states as the API reports them ------------------------------------------------
@@ -111,6 +99,27 @@ def test_waiting_order_with_card_is_awaiting_address(auth_client, prospect_id, s
     save_card_db(SELLER)
 
     assert _ask_for_address(auth_client, prospect_id)["payment_state"] == "awaiting_address"
+
+
+def test_asked_recipient_keeps_awaiting_address_after_the_card_is_removed(
+    auth_client, prospect_id, stripe_stub, mail
+):
+    """Terms 3.3: with no card when the address arrives, the seller is emailed to pay then."""
+    save_card_db(SELLER)
+    order = _ask_for_address(auth_client, prospect_id)
+    assert auth_client.delete("/auth/me/payment-method").status_code == 200
+
+    fetched = auth_client.get(f"/gift-orders/{order['id']}").json()
+    assert fetched["payment_state"] == "awaiting_address"
+    assert fetched["redeem_code"]
+
+    _give_address(auth_client, order["id"])
+
+    assert auth_client.get(f"/gift-orders/{order['id']}").json()["payment_state"] == (
+        "needs_checkout"
+    )
+    assert [sent["order_ids"] for sent in mail["payment_needed"]] == [[order["id"]]]
+    assert stripe_stub.payment_intent_create_calls == []
 
 
 def test_waiting_order_awaits_address_once_checkout_saves_the_card(

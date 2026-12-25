@@ -232,7 +232,7 @@ def _check_website_rules(
         raise HTTPException(status_code=400, detail=" ".join(problems)) from None
 
 
-def _order_dict(order: GiftOrderModel, owner: UserModel) -> dict[str, Any]:
+def _order_dict(order: GiftOrderModel) -> dict[str, Any]:
     return {
         "id": order.id,
         "prospect_id": order.prospect_id,
@@ -241,7 +241,7 @@ def _order_dict(order: GiftOrderModel, owner: UserModel) -> dict[str, Any]:
         "note": order.note,
         "status": order.status,
         "payment_status": order.payment_status,
-        "payment_state": order_payment_state(order, owner),
+        "payment_state": order_payment_state(order),
         "recipient_email": order.recipient_email,
     }
 
@@ -581,7 +581,7 @@ def get_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) -> d
     except (HTTPException, stripe.error.StripeError):
         # Stripe down or not configured: still answer, from the saved status.
         logger.exception("Stripe payment sync failed for order_id=%s", order.id)
-    return _order_dict(order, auth.user)
+    return _order_dict(order)
 
 
 def list_gift_orders(auth: McpAuthContext, args: dict[str, Any], db: Session) -> dict[str, Any]:
@@ -603,7 +603,7 @@ def list_gift_orders(auth: McpAuthContext, args: dict[str, Any], db: Session) ->
         .order_by(GiftOrderModel.id.desc())
         .limit(limit)
     ).all()
-    return {"orders": [_order_dict(row, auth.user) for row in rows]}
+    return {"orders": [_order_dict(row) for row in rows]}
 
 
 TOOL_HANDLERS = {

@@ -970,7 +970,7 @@ def _discard_empty_guest(user: UserModel | None, db: Session) -> None:
 
 
 def _gift_order_response(
-    order: GiftOrderModel, owner: UserModel, *, include_analytics: bool = False
+    order: GiftOrderModel, *, include_analytics: bool = False
 ) -> GiftOrderResponse:
     return GiftOrderResponse(
         id=order.id,
@@ -1002,7 +1002,7 @@ def _gift_order_response(
         ),
         address_submitted_at=order.address_submitted_at if include_analytics else None,
         address_declined_at=order.address_declined_at if include_analytics else None,
-        payment_state=order_payment_state(order, owner),
+        payment_state=order_payment_state(order),
     )
 
 
@@ -1044,7 +1044,7 @@ def _admin_gift_order_response(
         ),
         address_submitted_at=order.address_submitted_at if include_analytics else None,
         address_declined_at=order.address_declined_at if include_analytics else None,
-        payment_state=order_payment_state(order, owner),
+        payment_state=order_payment_state(order),
         owner_user_id=order.owner_user_id,
         owner_email=owner.email if owner else "",
         owner_name=owner.name if owner else None,
@@ -2026,7 +2026,7 @@ def create_gift_order(
         raise
 
     db.refresh(order)
-    response = _gift_order_response(order, current_user, include_analytics=True)
+    response = _gift_order_response(order, include_analytics=True)
     return GiftOrderCreateResponse(**response.model_dump(), checkout_url=checkout_url)
 
 
@@ -2190,7 +2190,7 @@ async def import_gift_orders_csv(
 
         for order in staged_orders:
             db.refresh(order)
-            response = _gift_order_response(order, current_user, include_analytics=True)
+            response = _gift_order_response(order, include_analytics=True)
             created.append(
                 GiftOrderCreateResponse(
                     **response.model_dump(),
@@ -2441,7 +2441,7 @@ def checkout_gift_order(
         order, current_user, db, origin=request.headers.get("origin")
     )
     db.refresh(order)
-    response = _gift_order_response(order, current_user, include_analytics=True)
+    response = _gift_order_response(order, include_analytics=True)
     return GiftOrderCreateResponse(**response.model_dump(), checkout_url=checkout_url)
 
 
@@ -2456,7 +2456,7 @@ def list_gift_orders(
         .order_by(GiftOrderModel.requested_at.desc())
     ).all()
     return [
-        _gift_order_response(record, current_user, include_analytics=True)
+        _gift_order_response(record, include_analytics=True)
         for record in records
     ]
 
@@ -2468,7 +2468,7 @@ def list_expired_address_request_orders(
 ) -> list[GiftOrderResponse]:
     records = list_expired_address_requests(current_user.id, db)
     return [
-        _gift_order_response(record, current_user, include_analytics=True)
+        _gift_order_response(record, include_analytics=True)
         for record in records
     ]
 
@@ -2482,7 +2482,7 @@ def resend_gift_order_address(
 ) -> GiftOrderResponse:
     _enforce_order_create_rate_limit(request, current_user)
     order = resend_address_request(order_id, current_user, db)
-    return _gift_order_response(order, current_user, include_analytics=True)
+    return _gift_order_response(order, include_analytics=True)
 
 
 @app.get("/gift-orders/{order_id}", response_model=GiftOrderResponse)
@@ -2495,7 +2495,7 @@ def get_gift_order(
     if not order or order.owner_user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Gift order not found.")
     order = sync_order_payment_from_stripe(order, db)
-    return _gift_order_response(order, current_user, include_analytics=True)
+    return _gift_order_response(order, include_analytics=True)
 
 
 @app.get("/admin/gift-orders", response_model=list[AdminGiftOrderResponse])

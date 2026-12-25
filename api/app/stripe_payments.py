@@ -1442,14 +1442,15 @@ def complete_checkout(
     return place_orders([order], user, db, origin=origin)
 
 
-def order_payment_state(order: GiftOrderModel, owner: UserModel | None) -> str:
+def order_payment_state(order: GiftOrderModel) -> str:
     """Where paying for the order stands, for the seller. Clients only render this.
 
     paid; confirming (a saved-card charge awaits Stripe); declined (the card on
     file was declined, so the seller pays in Checkout); awaiting_address (the
-    recipient was emailed, or the seller holds their redeem code, and the card on
-    file is charged when the address arrives); needs_checkout (the seller hasn't
-    paid yet); canceled.
+    recipient was emailed, or the seller holds their redeem code, and payment
+    waits for the address: charge_after_address charges the card on file, or, with
+    no card by then, emails the seller to complete checkout); needs_checkout (the
+    seller hasn't paid yet); canceled.
     """
     if order.status == "canceled" or order.payment_status == "canceled":
         return "canceled"
@@ -1463,13 +1464,7 @@ def order_payment_state(order: GiftOrderModel, owner: UserModel | None) -> str:
         # Without an email the seller shares the redeem code themselves.
         not order.recipient_email and order.redeem_code is not None
     )
-    if (
-        order.status == "no_address"
-        and recipient_asked
-        and not order.stripe_checkout_session_id
-        and owner is not None
-        and owner.stripe_default_payment_method_id
-    ):
+    if order.status == "no_address" and recipient_asked and not order.stripe_checkout_session_id:
         return "awaiting_address"
     return "needs_checkout"
 

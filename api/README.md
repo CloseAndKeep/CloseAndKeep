@@ -66,7 +66,7 @@ See `.env.example` for the full list. Important knobs:
 **Gift orders**
 
 - `POST /gift-orders` — create; charges the card on file, or returns a Checkout URL. A 409 while the charge is being confirmed keeps the order and names it: `{"detail": {"message": "We're confirming a payment for this order. Try again in a few minutes.", "order_id": 12}}`
-- `GET /gift-orders`, `GET /gift-orders/{id}` — every order response has `payment_state`: `paid`, `confirming`, `declined`, `needs_checkout`, `awaiting_address` or `canceled`
+- `GET /gift-orders`, `GET /gift-orders/{id}` — every order response has `payment_state`: `paid`, `confirming`, `declined`, `needs_checkout`, `awaiting_address` or `canceled`. `awaiting_address` means the recipient was asked (emailed, or holds a redeem code because there is no email) and payment waits for the address, even if the card on file was removed since: the card is charged then, or the seller is emailed to complete checkout. A waiting order whose recipient hasn't been asked yet is `needs_checkout`
 - `GET /gift-orders/expired-address-requests` — orders canceled when their address link expired
 - `POST /gift-orders/{id}/resend-address` — email a new address link
 - `POST /gift-orders/{id}/checkout` — Complete checkout: places the unpaid order again (charges the card on file or sends the address request, `checkout_url: null`), or opens Checkout after a decline or with no card. Returns the order with `checkout_url`. 409 while a saved-card charge is being confirmed
