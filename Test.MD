@@ -115,7 +115,7 @@ See `api/tests/test_google_sign_in.py`.
 - [x] (I) Connecting or disconnecting needs a recent login and sends an email
 - [ ] (E) User signs in with a real Google account and lands where they started
 
-### 1.5 Email login link
+### 1.5 Email login link and code
 
 See `api/tests/test_magic_link.py`.
 
@@ -125,6 +125,9 @@ See `api/tests/test_magic_link.py`.
 - [x] (I) Emails to one address are rate-limited
 - [x] (I) Using a link on an unverified account removes the details entered before
 - [x] (I) Link needs the email it was sent to
+- [x] (I) Code logs in or signs up, once, and only in the browser that asked
+- [x] (I) Wrong codes are limited per email sent and per address; the link still works
+- [x] (I) Code is stored hashed and salted
 - [ ] (E) User receives a real email and logs in
 
 ---

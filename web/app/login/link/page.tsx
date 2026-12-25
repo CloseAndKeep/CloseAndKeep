@@ -7,7 +7,7 @@ import { AccountDetailsFields } from "@/components/auth/account-details-fields";
 import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
 import { ApiError, apiFetch, fetchErrorMessage } from "@/lib/api";
-import { forgetLoginEmail, rememberedLoginEmail } from "@/lib/magic-link";
+import { clearPendingLogin, forgetLoginEmail, rememberedLoginEmail } from "@/lib/magic-link";
 import { safeInternalPath } from "@/lib/utils";
 
 type ConfirmResponse = { status: "ok"; next_path: string } | { status: "details_required" };
@@ -55,6 +55,7 @@ export default function LoginLinkPage() {
       });
       if (result.status === "ok") {
         forgetLoginEmail();
+        clearPendingLogin();
         router.replace(safeInternalPath(result.next_path));
         return;
       }

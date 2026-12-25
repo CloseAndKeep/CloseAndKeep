@@ -85,7 +85,7 @@ The result of the opportunity for a **prospect** (`open`, `won`, or `lost`), sto
 The system shall allow a new user to create an account.
 
 Acceptance criteria:
-- User enters name, company, and email, then uses the link we email them, or signs up with Google
+- User enters name, company, and email, then uses the 6-digit code or link we email them, or signs up with Google
 - User receives confirmation or is redirected into onboarding
 - Duplicate email addresses are not allowed
 - Signing up with an existing email logs in to that account; the response is the same either way (no enumeration)
@@ -95,9 +95,9 @@ Acceptance criteria:
 The system shall allow existing users to log in.
 
 Acceptance criteria:
-- User can log in with a one-time link sent to their email, or with Google
+- User can log in with a one-time 6-digit code or link sent to their email, or with Google
 - There are no passwords
-- A used, expired, or unknown link shows a safe error message
+- A used, expired, or wrong code or link shows a safe error message
 - Authenticated users can access the dashboard
 - Unauthenticated users are redirected to login
 
@@ -409,7 +409,7 @@ Requirements:
 - Secure authentication (HttpOnly session cookie; `Secure` default when `APP_ENV=production`)
 - Role-based access control
 - Input validation
-- Login links stored only as hashes; no passwords stored
+- Login links and codes stored only as hashes; no passwords stored
 - No email enumeration on duplicate signup
 - Environment variables for secrets
 - Stripe webhook signature verification
