@@ -37,6 +37,7 @@ from ..stripe_payments import (
     _gift_label,
     discard_unplaced_orders,
     order_url,
+    pay_url,
     place_orders,
 )
 from .contact_quality import (
@@ -420,7 +421,7 @@ def _create_auto_order(
             to_email=owner.email,
             prospect_name=prospect.name,
             gift_label=_gift_label(gift_id),
-            checkout_url=checkout_url,
+            checkout_url=pay_url(order),
             order_url=order_url(order.id),
             kind=_auto_order_checkout_kind(had_card, owner, has_address),
         )

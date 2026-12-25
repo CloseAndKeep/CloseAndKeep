@@ -7,6 +7,7 @@ import time
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from secrets import token_urlsafe
 from urllib.parse import urlparse
 
 import stripe
@@ -142,6 +143,11 @@ def _redeem_page_url() -> str:
 
 def order_url(order_id: int) -> str:
     return _web_url(f"/orders/{order_id}")
+
+
+def pay_url(order: GiftOrderModel) -> str:
+    """Our link to the order's Checkout, for emails and AI tools (see open_pay_link)."""
+    return _web_url(f"/pay/{order.pay_token}")
 
 
 def _gift_label(gift_id: str) -> str:
@@ -393,7 +399,7 @@ def _replace_shared_checkout(session_id: str, canceled: GiftOrderModel, db: Sess
     if not others or owner is None:
         return
     try:
-        create_checkout_session(others, owner, db)
+        create_checkout_session(others, owner, db, pay_token=canceled.pay_token)
     except (HTTPException, stripe.error.StripeError):
         # Not fatal: Pay on each remaining order still starts a new checkout.
         logger.exception("Failed to replace shared checkout session=%s", session_id)
@@ -937,6 +943,29 @@ def _refuse_while_charging(orders: list[GiftOrderModel]) -> None:
         raise HTTPException(status_code=409, detail=_CHARGE_IN_FLIGHT)
 
 
+def _pay_token_for(orders: list[GiftOrderModel], db: Session) -> str:
+    """The orders' pay token, or a new one if they don't have one to themselves.
+
+    An order that gets its own Checkout after a batch must leave the batch's link.
+    Otherwise that link would open a second Checkout for it.
+    """
+    tokens = {order.pay_token for order in orders}
+    token = tokens.pop() if len(tokens) == 1 else None
+    if token is None:
+        return token_urlsafe(32)
+    shared = db.scalar(
+        select(GiftOrderModel.id)
+        .where(
+            GiftOrderModel.pay_token == token,
+            GiftOrderModel.id.not_in([order.id for order in orders]),
+            GiftOrderModel.payment_status == "pending",
+            GiftOrderModel.status.in_(_CHECKOUT_STATUSES),
+        )
+        .limit(1)
+    )
+    return token if shared is None else token_urlsafe(32)
+
+
 def create_checkout_session(
     orders: list[GiftOrderModel],
     user: UserModel,
@@ -944,6 +973,7 @@ def create_checkout_session(
     *,
     origin: str | None = None,
     return_path: str = "/orders",
+    pay_token: str | None = None,
 ) -> str:
     """One Checkout Session that saves the seller's card and pays for ``orders``.
 
@@ -951,6 +981,7 @@ def create_checkout_session(
     order waits on an address, or there are no orders), setup mode only saves the
     card. The metadata records which orders are line items and which wait, so
     fulfillment pays exactly the line items and emails the waiting recipients.
+    ``pay_token`` keeps an existing /pay link pointing at these orders.
     """
     _check_payable(orders, user)
 
@@ -1003,8 +1034,11 @@ def create_checkout_session(
             status_code=502, detail="Unable to start Stripe Checkout. Try again shortly."
         ) from exc
 
+    if orders:
+        pay_token = pay_token or _pay_token_for(orders, db)
     for order in orders:
         order.stripe_checkout_session_id = session["id"]
+        order.pay_token = pay_token
     db.commit()
     return session["url"]
 
@@ -1558,6 +1592,68 @@ def complete_checkout(
     if _close_checkout(order, db):
         raise HTTPException(status_code=400, detail="This order is already paid.")
     return place_orders([order], user, db, origin=origin)
+
+
+def open_pay_link(
+    token: str, db: Session, *, origin: str | None
+) -> tuple[str, str | None]:
+    """Where a /pay link leads: the orders' payment state, and a Checkout URL to pay at.
+
+    The URL is None when there is nothing to pay. Opening the link never charges
+    the card on file, because email scanners open links too. It reuses the orders'
+    open Checkout and starts a new one only once that has expired.
+    """
+    orders = _orders_with_pay_token(token, db)
+    if not orders:
+        raise HTTPException(status_code=404, detail="This payment link is invalid.")
+
+    session_ids = {
+        o.stripe_checkout_session_id
+        for o in orders
+        if o.stripe_checkout_session_id and o.payment_status == "pending"
+    }
+    completed: set[str] = set()
+    try:
+        for session_id in session_ids:
+            session = _retrieve_checkout_for_fulfillment(session_id)
+            if _field(session, "status") == "complete":
+                completed.add(session_id)
+                _fulfill_session(session, db)
+    except stripe.error.StripeError as exc:
+        logger.exception("Couldn't check the Checkout behind a pay link")
+        raise HTTPException(
+            status_code=502, detail="Unable to open checkout. Try again shortly."
+        ) from exc
+
+    # Locked until create_checkout_session commits, so two opens at once can't
+    # each start a Checkout. The second waits, then reuses the first's.
+    orders = _orders_with_pay_token(token, db, lock=True)
+    states = {o.id: order_payment_state(o) for o in orders}
+    due = [o for o in orders if states[o.id] in ("needs_checkout", "declined")]
+    if any(o.stripe_checkout_session_id in completed for o in due):
+        # Checkout was completed but its payment hasn't settled. Don't take another.
+        return "confirming", None
+    if due:
+        # An order that left the batch's Checkout is paid from its order page.
+        in_checkout = [o for o in due if o.stripe_checkout_session_id] or due
+        owner = db.get(UserModel, in_checkout[0].owner_user_id)
+        url = create_checkout_session(in_checkout, owner, db, origin=origin, pay_token=token)
+        return states[in_checkout[0].id], url
+    for state in ("confirming", "awaiting_address", "paid"):
+        if state in states.values():
+            return state, None
+    return "canceled", None
+
+
+def _orders_with_pay_token(
+    token: str, db: Session, *, lock: bool = False
+) -> list[GiftOrderModel]:
+    query = (
+        select(GiftOrderModel).where(GiftOrderModel.pay_token == token).order_by(GiftOrderModel.id)
+    )
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    return list(db.scalars(query))
 
 
 def order_payment_state(order: GiftOrderModel) -> str:

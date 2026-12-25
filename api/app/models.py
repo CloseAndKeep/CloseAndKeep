@@ -212,6 +212,8 @@ class GiftOrderModel(Base):
     tracking_number: Mapped[str | None] = mapped_column(String(255), nullable=True)
     admin_notes: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     stripe_checkout_session_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    # The code in this order's /pay link. Orders in one Checkout share it.
+    pay_token: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     stripe_payment_intent_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     stripe_price_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # Set while a saved-card charge for this order awaits Stripe's outcome; cleared
