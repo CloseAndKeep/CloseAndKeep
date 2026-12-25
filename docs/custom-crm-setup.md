@@ -41,10 +41,10 @@ Click **Create account**, or use **Sign in with Google** if you see it. (Older s
 ### Step 3. Verify your email
 
 1. Open the message from CloseAndKeep.
-2. Click **Verify email**, then **Verify email** again on the page that opens. You are now logged in.
+2. Type the 6-digit code on the page you already have open and click **Verify email**. You are now logged in. Or click **Verify email** in the message, then again on the page that opens.
 3. If nothing arrives, check spam, then click **Send it again or change the email**.
 
-The link works once and expires after 10 minutes. On a different device, enter your email again.
+The code and link work once and expire after 10 minutes. If you open the link on a different device, enter your email again.
 
 ### Step 4. Logging in later
 

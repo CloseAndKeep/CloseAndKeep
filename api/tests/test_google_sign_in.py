@@ -559,9 +559,10 @@ def test_connect_needs_a_recent_login(auth_client, google, logged_in_at):
 def test_refreshing_a_session_does_not_count_as_logging_in(auth_client, google):
     now = datetime.now(UTC)
     _age_login(authenticated_at=now - timedelta(minutes=6), expires_at=now + timedelta(seconds=60))
-    before = auth_client.cookies.get(settings.session_cookie_name)
     assert auth_client.get("/auth/me").status_code == 200
-    assert auth_client.cookies.get(settings.session_cookie_name) != before
+    with SessionLocal() as db:
+        renewed = db.scalar(select(SessionRecordModel.expires_at)).replace(tzinfo=UTC)
+    assert renewed > now + timedelta(days=29)
     assert auth_client.post("/auth/google/link", json={}).status_code == 403
 
 

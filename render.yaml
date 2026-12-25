@@ -39,10 +39,6 @@ services:
       # RATE_LIMIT_*) use API defaults unless set — see api/.env.example.
       - key: REDIS_URL
         sync: false
-      - key: SESSION_TTL_HOURS
-        value: "24"
-      - key: SESSION_REFRESH_THRESHOLD_MINUTES
-        value: "60"
       # Values below are prompted on first Blueprint sync; nothing is committed.
       - key: DATABASE_URL
         sync: false

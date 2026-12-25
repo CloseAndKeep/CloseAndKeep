@@ -59,6 +59,17 @@ def _create_schema():
         pass
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _fast_code_hashing():
+    """Slow hashing is the point in production, but not in every test."""
+    from app import magic_link
+
+    real = magic_link.SCRYPT_PARAMS
+    magic_link.SCRYPT_PARAMS = {"n": 2, "r": 1, "p": 1}
+    yield real
+    magic_link.SCRYPT_PARAMS = real
+
+
 @pytest.fixture(autouse=True)
 def _clean_tables():
     """Empty every table before each test for isolation."""
@@ -305,12 +316,12 @@ def signup(client, email: str, *, name: str = "Test User", company: str = "Acme 
 
     email = email.strip().lower()
     with SessionLocal() as db:
-        url = magic_link.create_link(
+        login = magic_link.create_link(
             db, email=email, name=name, company=company, next_path=None, origin=None
         )
     resp = client.post(
         "/auth/magic-link/confirm",
-        json={"token": url.split("#token=", 1)[1], "email": email},
+        json={"token": login.url.split("#token=", 1)[1], "email": email},
     )
     assert resp.status_code == 200, resp.text
     assert resp.json()["status"] == "ok"

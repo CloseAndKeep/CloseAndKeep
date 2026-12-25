@@ -9,7 +9,7 @@ CloseAndKeep helps sales teams send cookie gifts after a pitch, track prospects,
 ## Getting started
 
 1. Go to **Get started** and enter your name, company, and email, then click **Create account**. Or click **Sign in with Google**.
-2. Open the email we send and click **Verify email**, then click **Verify email** again on the page that opens. You are now logged in. The link works once and expires after 10 minutes. If you open it on a different device, enter your email again. With Google you usually skip this step; we only email you if your address is not Gmail or Google Workspace.
+2. We email you a 6-digit code. Type it on the page you already have open and click **Verify email**. You are now logged in. Or click **Verify email** in the message, then again on the page that opens. The code and link work once and expire after 10 minutes. The code only works in the browser where you asked for it. If you open the link on a different device, enter your email again. With Google you usually skip this step; we only email you if your address is not Gmail or Google Workspace.
 3. You’ll land on the **Dashboard**.
 4. From the left nav you can use **Prospects**, **Orders**, **Analytics**, **Integrations**, **AI connections**, **Payments**, **API keys**, and **Profile**. Admins also see **Admin**.
 
@@ -19,7 +19,7 @@ The Dashboard shows open, won, and lost counts plus your overall win rate. It al
 
 **Needs you today** lists unpaid checkouts to finish, gifts still waiting on a shipping address, and orders that just shipped so you can follow up.
 
-**Logging in later:** go to **Log in**, enter your email, and click **Continue with email**. We send you a link to log in. Or use Google. There are no passwords. If you made a password before, your account is the same; just use your email.
+**Logging in later:** go to **Log in**, enter your email, and click **Continue with email**. We email you a 6-digit code to type in, and a link you can click instead. Or use Google. Never share the code; we will not ask you for it. You stay logged in until you have not used CloseAndKeep for 30 days. On a shared computer, click **Logout** when you are done. There are no passwords. If you made a password before, your account is the same; just use your email.
 
 **Typical first gift (manual):**
 

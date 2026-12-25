@@ -171,6 +171,13 @@ class MagicLinkConfirmRequest(BaseModel):
     company: str | None = Field(default=None, max_length=255)
 
 
+class LoginCodeConfirmRequest(BaseModel):
+    request_id: str = Field(min_length=1, max_length=512)
+    code: str = Field(min_length=1, max_length=20)
+    name: str | None = Field(default=None, max_length=255)
+    company: str | None = Field(default=None, max_length=255)
+
+
 class GoogleLinkRequest(BaseModel):
     origin: str | None = None
 
@@ -778,7 +785,7 @@ def _set_session_cookie(response: Response, session_id: str) -> None:
         httponly=True,
         secure=settings.session_cookie_secure,
         samesite="lax",
-        max_age=60 * 60 * settings.session_ttl_hours,
+        max_age=60 * 60 * 24 * settings.session_ttl_days,
     )
 
 
@@ -1236,7 +1243,7 @@ def _start_user_session(
 def request_magic_link(
     payload: MagicLinkRequest, request: Request, db: Session = Depends(get_db)
 ) -> dict[str, str]:
-    """Email a login link. Answers the same way whether or not an account exists."""
+    """Email a login link and code. Answers the same way whether or not an account exists."""
     email = _normalize_email(payload.email)
     _enforce_auth_rate_limit(request)
     # The first limit stops one person from using up someone else's links. The
@@ -1252,7 +1259,7 @@ def request_magic_link(
     company = (payload.company or "").strip() or None
     # Only the signup page sends these. Whether an account exists must not matter here.
     is_signup = bool(name and company)
-    url = magic_link.create_link(
+    login = magic_link.create_link(
         db,
         email=email,
         name=name,
@@ -1263,14 +1270,15 @@ def request_magic_link(
     )
     if not send_magic_link(
         to_email=email,
-        link_url=url,
+        link_url=login.url,
+        code=login.code,
         ttl_minutes=magic_link.LINK_TTL_MINUTES,
         is_signup=is_signup,
     ):
         raise HTTPException(
             status_code=503, detail="We could not send the email right now. Try again."
         )
-    return {"message": "Check your email for a login link."}
+    return {"message": "Check your email for a login code.", "request_id": login.request_id}
 
 
 @app.post("/auth/magic-link/confirm")
@@ -1302,6 +1310,44 @@ def confirm_magic_link(
         db.rollback()
         raise HTTPException(
             status_code=400, detail="This login link has expired or was already used."
+        ) from exc
+    db.refresh(user)
+    _start_user_session(user, request, response, db)
+    return {"status": "ok", "next_path": next_path}
+
+
+@app.post("/auth/magic-link/code")
+def confirm_login_code(
+    payload: LoginCodeConfirmRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Use the code from a login email, in the browser that asked for it."""
+    _enforce_auth_rate_limit(request)
+    try:
+        user, next_path = magic_link.use_code(
+            db,
+            request_id=payload.request_id,
+            code=re.sub(r"[\s-]", "", payload.code),
+            name=(payload.name or "").strip() or None,
+            company=(payload.company or "").strip() or None,
+        )
+        db.commit()
+    except magic_link.DetailsRequiredError:
+        return {"status": "details_required"}
+    except magic_link.WrongCodeError as exc:
+        raise HTTPException(
+            status_code=400, detail="That code is not right. Use the code from our newest email."
+        ) from exc
+    except magic_link.TooManyCodesError as exc:
+        raise HTTPException(
+            status_code=429, detail="Too many tries. Click the link in the email instead."
+        ) from exc
+    except (magic_link.InvalidLinkError, IntegrityError) as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=400, detail="This code has expired or was already used. Send a new one."
         ) from exc
     db.refresh(user)
     _start_user_session(user, request, response, db)
