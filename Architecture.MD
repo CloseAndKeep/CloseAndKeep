@@ -10,7 +10,7 @@ This section reflects what is shipped today. Speculative options below remain us
 |-------|--------|
 | Frontend | Next.js 14 (App Router) on Vercel; same-origin `/__cak_api` proxy to Render |
 | Backend | FastAPI on Render (`api/`), single uvicorn worker by default |
-| Database | Neon Postgres + Alembic (through `0032_saved_card_charge_state`) |
+| Database | Neon Postgres + Alembic (through `0033_ops_notices`) |
 | Auth | App-managed sessions (HttpOnly cookie); `ADMIN_EMAILS` → admin role |
 | Billing | **Saved card, charged per order.** The first Stripe Checkout saves the seller's card (`setup_future_usage: off_session`, or `mode: setup` when nothing can be charged yet); later orders charge it off-session. No subscriptions or monthly billing. |
 | Catalog | API `GIFT_CATALOG` + `GET /gifts`; web labels in `web/lib/gift-catalog.ts` |
