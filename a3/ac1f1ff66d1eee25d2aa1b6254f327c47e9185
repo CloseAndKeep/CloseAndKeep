@@ -1,0 +1,25 @@
+api/app/fulfillment.py
+  s_a8dfc8313bdfbc::t_07ef224deb729e 5-12
+api/app/order_email.py
+  s_a8dfc8313bdfbc::t_bbfcb056745d49 132,145,177,183,314,332,394
+web/app/(admin)/admin/orders/[id]/page.tsx
+  s_a8dfc8313bdfbc::t_9511d7c1f4b28a 15,34,263
+web/app/(admin)/admin/page.tsx
+  s_a8dfc8313bdfbc::t_98d13328b7b38c 5,16,193-195
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a3ac1f1ff66d1eee25d2aa1b6254f327c47e9185",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

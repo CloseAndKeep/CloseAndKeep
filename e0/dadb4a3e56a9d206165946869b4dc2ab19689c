@@ -1,0 +1,29 @@
+api/app/jobs/saved_card_reconcile.py
+  s_a8dfc8313bdfbc::t_ea88f6c806a46e 1-51
+api/app/main.py
+  s_a8dfc8313bdfbc::t_067c1e841232fe 70,113,1206-1215,2019,2022-2025,2201,2204-2207
+api/app/mcp_routes.py
+  s_a8dfc8313bdfbc::t_a6ce324619ee40 362-371,429
+api/app/stripe_payments.py
+  s_a8dfc8313bdfbc::t_1eee36b9195a62 29-37,896,907-918,988,997-1025,1027-1029,1189,1191,1199-1206,1307-1309,1324,1326-1328,1344,1396,1400,1404,1407-1409,1411-1412,1414-1423
+api/tests/test_saved_card_reconcile.py
+  s_a8dfc8313bdfbc::t_d453f77354c85e 182-184,283-288,328-544
+render.yaml
+  s_a8dfc8313bdfbc::t_b5655f290d5e25 141-167
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e0dadb4a3e56a9d206165946869b4dc2ab19689c",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

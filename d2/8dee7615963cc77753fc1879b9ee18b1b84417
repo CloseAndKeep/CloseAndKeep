@@ -1,0 +1,33 @@
+api/app/auth_email.py
+  s_393795defe41ad::t_4ecdbff506d3ec 13-25,28,32,35,41
+USER_GUIDE.md
+  s_393795defe41ad::t_f17cdd8fb2a4b9 11-12,22
+api/tests/test_magic_link.py
+  s_393795defe41ad::t_4ecdbff506d3ec 115,233-249,255-257,259-260
+api/app/magic_link.py
+  s_393795defe41ad::t_4ecdbff506d3ec 45,63-65
+docs/custom-crm-setup.md
+  s_393795defe41ad::t_f17cdd8fb2a4b9 39,41,44,55
+web/app/login/link/page.tsx
+  s_393795defe41ad::t_4ecdbff506d3ec 24,33-34,37,89,93,99-101,144
+web/components/auth/magic-link-form.tsx
+  s_393795defe41ad::t_4ecdbff506d3ec 108
+api/app/main.py
+  s_393795defe41ad::t_4ecdbff506d3ec 1427-1430,1434-1435,1438,1441-1444
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d28dee7615963cc77753fc1879b9ee18b1b84417",
+  "prompts": {},
+  "sessions": {
+    "s_393795defe41ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e36b360-80ae-4a62-9aac-5e1fbcda339e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

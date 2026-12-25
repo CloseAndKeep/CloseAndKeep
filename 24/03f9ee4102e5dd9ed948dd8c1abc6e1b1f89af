@@ -1,0 +1,27 @@
+api/app/mcp_tools.py
+  s_77a2b553336a11::t_205df8761367af 126-128,341-345,347,350-354,409-429,467-469,578-582
+api/app/stripe_payments.py
+  s_77a2b553336a11::t_1e07a47381c366 424-433
+api/tests/test_canceled_order_sync.py
+  s_77a2b553336a11::t_cb631ed82bd6f6 1-213
+api/tests/test_mcp_order_messages.py
+  s_77a2b553336a11::t_9227434592ae23 1-134
+api/tests/test_mcp_payment_sync.py
+  s_77a2b553336a11::t_b6a32f617efe5c 137
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2403f9ee4102e5dd9ed948dd8c1abc6e1b1f89af",
+  "prompts": {},
+  "sessions": {
+    "s_77a2b553336a11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "84bcc3fc-0559-4661-b059-0b5d5a48e7f2",
+        "model": "unknown"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

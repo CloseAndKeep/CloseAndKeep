@@ -1,0 +1,21 @@
+USER_GUIDE.md
+  s_a8dfc8313bdfbc::t_022c009a90a9ea 33,36,102,288,291
+web/app/(marketing)/developers/page.tsx
+  s_a8dfc8313bdfbc::t_63025955985ae7 145-153
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a47ee59a209f1186dca7c8de9fff2e15af12b3a1",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

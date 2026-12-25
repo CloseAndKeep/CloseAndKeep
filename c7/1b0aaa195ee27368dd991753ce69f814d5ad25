@@ -1,0 +1,54 @@
+.cursor/rules/user-guide.mdc
+  s_a8dfc8313bdfbc::t_c607d2c075ecb1 18
+USER_GUIDE.md
+  s_a8dfc8313bdfbc::t_bc3bf93a8d2a1f 5,27,31-33,104,260,282-291,314
+ai-helper-order-cookies/INSTRUCTIONS.md
+  s_a8dfc8313bdfbc::t_d1767104c95f5a 46
+docs/ai-helper-order-cookies.md
+  s_a8dfc8313bdfbc::t_e9545b68f8e1fe 3,29
+docs/mcp-orders.md
+  s_a8dfc8313bdfbc::t_dcea4859542ff4 251
+web/app/(dashboard)/api-keys/page.tsx
+  s_a8dfc8313bdfbc::t_8175b7b645b729 111
+web/app/(dashboard)/dashboard/page.tsx
+  s_a8dfc8313bdfbc::t_2620197bddfde3 88-89
+web/app/(marketing)/developers/ai/page.tsx
+  s_a8dfc8313bdfbc::t_57006ac3e675b4 59,94,173-174,260-261
+web/app/(marketing)/developers/page.tsx
+  s_a8dfc8313bdfbc::t_ddaf4b6b739676 8,16,28-30,68-71,107,134-137,150-153
+  s_a8dfc8313bdfbc::t_e83a8a7ae9abca 139-143
+web/app/(marketing)/page.tsx
+  s_a8dfc8313bdfbc::t_89db8c946d53ad 135-137
+web/app/(marketing)/pricing/layout.tsx
+  s_a8dfc8313bdfbc::t_cbb8e6f3b754f3 6,14
+web/app/(marketing)/pricing/page.tsx
+  s_a8dfc8313bdfbc::t_8e104d3f9463d2 24,30-31
+web/app/llms.txt/route.ts
+  s_a8dfc8313bdfbc::t_8d6b9ee2dce498 12,18
+web/public/ai-helper-order-cookies/INSTRUCTIONS.txt
+  s_a8dfc8313bdfbc::t_cd1c22a1e703ec 47
+web/app/(dashboard)/orders/[id]/page.tsx
+  s_a8dfc8313bdfbc::t_c8e2ca6267ebc2 10,12,39,42-44,67-69,95-112,159,168,173-177,188,190,204,209
+web/app/(dashboard)/orders/import/page.tsx
+  s_a8dfc8313bdfbc::t_b1ae8fd3ae003b 8,22,77-81,84-87
+web/components/orders/checkout-notices.tsx
+  s_a8dfc8313bdfbc::t_9438bc331314ba 1-9,14,18-21,25
+web/components/orders/gift-order-wizard.tsx
+  s_a8dfc8313bdfbc::t_32bd0e52c5e21b 12,251,265,267
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c71b0aaa195ee27368dd991753ce69f814d5ad25",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

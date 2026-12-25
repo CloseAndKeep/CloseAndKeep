@@ -1,0 +1,37 @@
+web/app/(admin)/admin/page.tsx
+  s_a8dfc8313bdfbc::t_e7f1c9a34d744f 194
+web/components/dashboard/expired-address-requests.tsx
+  s_a8dfc8313bdfbc::t_21d7b483c6eda0 8-126
+web/app/(marketing)/terms/page.tsx
+  s_a8dfc8313bdfbc::t_17fbf4bf00a316 88
+web/app/(admin)/admin/orders/[id]/page.tsx
+  s_a8dfc8313bdfbc::t_29ee047ccac761 267,327
+web/app/(dashboard)/orders/page.tsx
+  s_a8dfc8313bdfbc::t_56929761be4014 6,103,114
+web/app/(dashboard)/analytics/page.tsx
+  s_a8dfc8313bdfbc::t_b3fe2b85404619 46,237-238
+web/app/(dashboard)/dashboard/page.tsx
+  s_a8dfc8313bdfbc::t_2577722e4fa85c 5,135
+web/app/(dashboard)/orders/import/page.tsx
+  s_a8dfc8313bdfbc::t_e9cec042876e5b 167,245,338-339
+web/app/(dashboard)/orders/[id]/page.tsx
+  s_a8dfc8313bdfbc::t_f23d24bf341de9 133,148,179,185,226
+web/components/orders/gift-order-wizard.tsx
+  s_a8dfc8313bdfbc::t_7f95b3531e6bd3 365-370,474,579-584,610
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cf23520ea69848f81fb0c71d4fa0424656918fb6",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

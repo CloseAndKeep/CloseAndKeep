@@ -1,0 +1,37 @@
+.cursor/rules/api.mdc
+  s_a8dfc8313bdfbc::t_1abe9cd53d3e6d 16
+Architecture.MD
+  s_a8dfc8313bdfbc::t_66fed568b4af5e 13,169,288-289,295
+DECISIONS.md
+  s_a8dfc8313bdfbc::t_8fe0e16858ad32 37,111-123,125
+README.md
+  s_a8dfc8313bdfbc::t_598ff77a515c46 97
+USER_GUIDE.md
+  s_a8dfc8313bdfbc::t_857fa0d0cf30a6 34-35
+api/README.md
+  s_a8dfc8313bdfbc::t_5ea3ee921f0274 69,72,82-83,86-87,116-120,140
+docs/headless-ai-orders.md
+  s_a8dfc8313bdfbc::t_0247c5a6b09c61 212,219
+docs/mcp-orders.md
+  s_a8dfc8313bdfbc::t_3078fb9e471652 110
+skills/closeandkeep-orders/SKILL.md
+  s_a8dfc8313bdfbc::t_0b8116877d3efd 96,103
+skills/closeandkeep-orders/references/api-cheat-sheet.md
+  s_a8dfc8313bdfbc::t_a68fb730e57154 13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fa3f9ac9b6469a257ef4954c13bbc7ef86b16ac4",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
