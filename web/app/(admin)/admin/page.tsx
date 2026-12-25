@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { PaymentStateBadge, type PaymentState } from "@/components/orders/checkout-notices";
 import { PageHeader } from "@/components/ui/page-header";
 import { apiFetch } from "@/lib/api";
 import { labelForGiftId } from "@/lib/gift-catalog";
@@ -12,7 +13,7 @@ type AdminGiftOrder = {
   recipient_name: string;
   shipping_company: string | null;
   status: string;
-  payment_status: string;
+  payment_state: PaymentState;
   tracking_number: string | null;
   requested_at: string;
   owner_email: string;
@@ -189,11 +190,9 @@ export default function AdminQueuePage() {
                   >
                     {order.status.replace("_", " ")}
                   </span>
-                  {order.payment_status !== "paid" ? (
-                    <span className="ml-1 rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-500">
-                      unpaid
-                    </span>
-                  ) : null}
+                  <span className="ml-1">
+                    <PaymentStateBadge state={order.payment_state} />
+                  </span>
                 </td>
               </tr>
             ))}

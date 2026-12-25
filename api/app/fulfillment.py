@@ -2,9 +2,14 @@
 
 Payment and fulfillment stay decoupled on purpose:
 
-1. Stripe Checkout + webhook mark the order ``paid`` / ``queued``.
-2. This module is the only place that should talk to a gift vendor later
-   (e.g. a bakery API). Today it only notifies ops by email.
+1. An order becomes ``paid`` / ``queued`` when a Checkout's line items are paid,
+   or when the seller's card on file is charged: at placement, or when the
+   recipient's address arrives. Either way the order has a shipping address.
+2. The provider here then notifies ops by email. Ops places the bakery order by
+   hand and advances ``status`` and the tracking number in admin, which emails
+   the seller when the order ships and when it is delivered.
+3. This module is the only place that should talk to a gift vendor later
+   (e.g. a bakery API).
 
 When you add a bakery integration, implement a new provider that submits the
 order to the vendor, stores their id (e.g. on ``admin_notes`` or a dedicated
@@ -120,8 +125,6 @@ class ManualEmailFulfillment:
         owner: UserModel,
         db: Session,
     ) -> None:
-        # Always notify so ops sees every paid order. Missing addresses are
-        # marked clearly in the email body.
         _send_one_ops_notify(order, prospect=prospect, owner=owner, db=db)
 
     def submit_queued_orders_batch(
