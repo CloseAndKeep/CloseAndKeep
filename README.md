@@ -11,6 +11,19 @@ Post-pitch gifting for sales teams who want to stand out after the demo.
 
 ## Local development
 
+Quick setup (macOS/Linux, Node 24+ via nvm, optional [uv](https://docs.astral.sh/uv/)):
+
+```bash
+scripts/setup.sh   # env files, Python and web packages, Portless, local SQLite DB + dev user
+scripts/dev.sh     # API and web app together; Ctrl-C stops both
+```
+
+`setup.sh` is safe to re-run. In a git worktree it takes a few seconds, because web packages are cloned from the main checkout when they match; a separate clone runs `npm ci` the first time. It creates `admin@example.com` / `devpassword123` in the local database only (an admin when `ADMIN_EMAILS` includes it).
+
+`dev.sh` uses [Portless](https://portless.sh) so every checkout gets its own URLs and several worktrees can run at once: `http://closeandkeep.localhost:1356` (API at `http://api.closeandkeep.localhost:1356`), or `http://<branch>.closeandkeep.localhost:1356` in a worktree or clone on another branch, where `<branch>` is the last part of the branch name. It runs its own Portless proxy on port 1356. `PORTLESS=0 scripts/dev.sh` uses `localhost:3000` and `:8000` instead. Stripe webhooks are not forwarded; run `stripe listen` yourself when testing payments.
+
+Manual setup:
+
 Frontend:
 
 ```bash
@@ -39,6 +52,15 @@ cd api
 pip install -r requirements-dev.txt
 python -m pytest tests/ -q
 ```
+
+Working in several git worktrees? Keep one copy of your local env files outside the repo and copy them into each worktree (macOS/Linux):
+
+```bash
+scripts/copy-local-env.sh --save   # once, from a checkout that has api/.env and web/.env.local
+scripts/copy-local-env.sh          # in each new worktree (add --force to replace existing files)
+```
+
+The files are kept in `~/.config/closeandkeep` (override with `CLOSEANDKEEP_ENV_DIR`) and are never committed.
 
 See `api/README.md` and `api/.env.example` for env vars (Stripe, Resend, optional `REDIS_URL`, CSV caps, address-request TTL, password policy).
 
