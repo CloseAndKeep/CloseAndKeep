@@ -1,0 +1,39 @@
+api/tests/test_dev_login.py
+  s_a8dfc8313bdfbc::t_240675cc635d60 1-80
+README.md
+  s_a8dfc8313bdfbc::t_33f017851991b3 14-26,56-64
+api/app/main.py
+  s_a8dfc8313bdfbc::t_9dd3aef2245200 44-45,1311-1337
+web/app/login/page.tsx
+  s_a8dfc8313bdfbc::t_65cfb1f7a6eaae 5,9-10,14-17,27,32,35-50,65-76
+api/app/dev_seed.py
+  s_a8dfc8313bdfbc::t_377a2616cdabb2 1-41
+api/portless.json
+  s_a8dfc8313bdfbc::t_63c4f9a31f7960 1-4
+scripts/copy-local-env.sh
+  s_a8dfc8313bdfbc::t_5e0fd91198a99d 1-60
+scripts/dev.sh
+  s_a8dfc8313bdfbc::t_342b943e644113 1-58
+scripts/setup.sh
+  s_a8dfc8313bdfbc::t_5006702197c62d 1-83
+scripts/use-node.sh
+  s_a8dfc8313bdfbc::t_b1cd46b3e58873 1-17
+web/portless.json
+  s_a8dfc8313bdfbc::t_307c1fa132d540 1-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f73c4eff2c36c392e3f330d6d60f99cd4096e320",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
