@@ -1,0 +1,281 @@
+"use client";
+
+import { FormEvent, useCallback, useEffect, useState } from "react";
+import {
+  CardError,
+  CardFields,
+  CardForm,
+  useConfirmCard,
+  useFullPageLoad,
+} from "@/components/payment/card-form";
+import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/ui/page-header";
+import { ApiError, apiFetch } from "@/lib/api";
+import { labelForGiftId } from "@/lib/gift-catalog";
+import { formatMoney } from "@/lib/gifts";
+import { orderStatusLabel } from "@/lib/order-status";
+
+type ReviewGift = {
+  id: number;
+  gift_id: string;
+  recipient_name: string;
+  recipient_email: string | null;
+  shipping_address: string | null;
+  note: string;
+  status: string;
+  price_cents: number;
+};
+
+type Review = {
+  state: "draft" | "placed" | "canceled";
+  gifts: ReviewGift[];
+  total_cents: number;
+  currency: string;
+  card_label: string | null;
+  can_save_card: boolean;
+  saved_card_agreement: string | null;
+  new_card_agreement: string | null;
+};
+
+type CardChoice = { agreement: string | null; setup_intent_id?: string; save_card?: boolean };
+
+const TITLES: Record<Review["state"], string> = {
+  draft: "Review your order",
+  placed: "Order placed",
+  canceled: "This order was canceled",
+};
+
+export function ReviewOrder({ token }: { token: string }) {
+  const pageReady = useFullPageLoad();
+  const [review, setReview] = useState<Review | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setReview(
+        await apiFetch<Review>(`/reviews/${token}`, {
+          errorMessage: "Unable to load this order.",
+        }),
+      );
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Unable to load this order.");
+    }
+  }, [token]);
+
+  useEffect(() => {
+    if (pageReady) void load();
+  }, [pageReady, load]);
+
+  async function placeOrder(card: CardChoice) {
+    if (!review) return;
+    try {
+      setReview(
+        await apiFetch<Review>(`/reviews/${token}/place`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ total_cents: review.total_cents, ...card }),
+          errorMessage: "Unable to place the order. Please try again.",
+        }),
+      );
+      window.scrollTo(0, 0);
+    } catch (placeError) {
+      // The order changed since it was shown (its price, for example), so show it as it is now.
+      if (placeError instanceof ApiError && placeError.status === 409) await load();
+      throw placeError;
+    }
+  }
+
+  if (error) return <CardError message={error} />;
+  if (!review) return <p className="text-sm text-stone-500">Loading order…</p>;
+
+  return (
+    <div className="max-w-2xl">
+      <PageHeader title={TITLES[review.state]} />
+      {review.state === "placed" ? (
+        <p className="mb-6 rounded-2xl border border-emerald-200/80 bg-emerald-50/60 p-5 text-sm text-stone-700">
+          <span className="font-medium text-espresso">You haven&apos;t been charged yet.</span>{" "}
+          {review.card_label
+            ? `We'll charge ${review.card_label} for each gift when we send it.`
+            : "Each gift is charged when we send it."}
+        </p>
+      ) : null}
+
+      <GiftList review={review} />
+
+      {review.state === "draft" ? (
+        <Payment token={token} review={review} placeOrder={placeOrder} />
+      ) : (
+        // A full page load, so this page's security policy doesn't follow the seller.
+        // eslint-disable-next-line @next/next/no-html-link-for-pages
+        <a
+          href="/orders"
+          className="mt-6 inline-flex rounded-full bg-wood px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-wood-dark"
+        >
+          View orders
+        </a>
+      )}
+    </div>
+  );
+}
+
+function GiftList({ review }: { review: Review }) {
+  return (
+    <section className="rounded-2xl border border-stone-200/90 bg-white/90 shadow-sm">
+      <ul className="max-h-[32rem] divide-y divide-stone-100 overflow-y-auto">
+        {review.gifts.map((gift) => (
+          <li key={gift.id} className="flex justify-between gap-4 px-6 py-4 text-sm">
+            <div className="min-w-0">
+              <p className="font-medium text-espresso">
+                {labelForGiftId(gift.gift_id)} for {gift.recipient_name}
+              </p>
+              <p className="mt-1 text-stone-600">{destination(gift)}</p>
+              <p className="mt-1 text-stone-500">“{gift.note}”</p>
+              {review.state !== "draft" ? (
+                <p className="mt-1 text-xs font-medium text-stone-500">
+                  {orderStatusLabel(gift.status)}
+                </p>
+              ) : null}
+            </div>
+            <p className="font-medium text-espresso">
+              {formatMoney(gift.price_cents, review.currency)}
+            </p>
+          </li>
+        ))}
+      </ul>
+      <p className="flex justify-between border-t border-stone-200 px-6 py-4 font-medium text-espresso">
+        <span>Total</span>
+        <span>{formatMoney(review.total_cents, review.currency)}</span>
+      </p>
+    </section>
+  );
+}
+
+function destination(gift: ReviewGift): string {
+  if (gift.shipping_address) return `Ship to ${gift.shipping_address.replace(/\n/g, ", ")}`;
+  if (gift.recipient_email) return `We'll ask ${gift.recipient_email} for the address`;
+  return "You'll get a code to share so they can enter their address";
+}
+
+type PlaceOrder = (card: CardChoice) => Promise<void>;
+
+function Payment({
+  token,
+  review,
+  placeOrder,
+}: {
+  token: string;
+  review: Review;
+  placeOrder: PlaceOrder;
+}) {
+  const [useOtherCard, setUseOtherCard] = useState(false);
+  const useSavedCard = Boolean(review.card_label) && !useOtherCard;
+
+  return (
+    <section className="mt-6 rounded-2xl border border-stone-200/90 bg-white/90 p-6 shadow-sm">
+      <h2 className="mb-4 font-display text-xl text-espresso">Card</h2>
+      {useSavedCard ? (
+        <>
+          <p className="text-sm">
+            <span className="font-medium text-espresso">{review.card_label}</span>{" "}
+            <button
+              type="button"
+              className="ml-2 font-medium text-wood-dark hover:underline"
+              onClick={() => setUseOtherCard(true)}
+            >
+              Use a different card
+            </button>
+          </p>
+          <PlaceOrderForm
+            agreement={review.saved_card_agreement}
+            onPlace={() => placeOrder({ agreement: review.saved_card_agreement })}
+          />
+        </>
+      ) : (
+        <CardForm setupPath={`/reviews/${token}/card-setup`}>
+          {(saveCardAgreement) => (
+            <NewCard
+              review={review}
+              saveCardAgreement={saveCardAgreement}
+              placeOrder={placeOrder}
+            />
+          )}
+        </CardForm>
+      )}
+    </section>
+  );
+}
+
+function NewCard({
+  review,
+  saveCardAgreement,
+  placeOrder,
+}: {
+  review: Review;
+  saveCardAgreement: string;
+  placeOrder: PlaceOrder;
+}) {
+  const { accepted, confirmCard } = useConfirmCard();
+  const [saveCard, setSaveCard] = useState(false);
+
+  return (
+    <PlaceOrderForm
+      agreement={review.new_card_agreement}
+      onPlace={async () =>
+        placeOrder({
+          agreement: review.new_card_agreement,
+          setup_intent_id: await confirmCard(),
+          save_card: saveCard,
+        })
+      }
+    >
+      <CardFields accepted={accepted} />
+      {review.can_save_card ? (
+        <label className="mt-5 flex items-start gap-3 text-sm text-stone-700">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-4 w-4 rounded border-stone-300 text-wood focus:ring-wood"
+            checked={saveCard}
+            onChange={(event) => setSaveCard(event.target.checked)}
+          />
+          <span>{saveCardAgreement}</span>
+        </label>
+      ) : null}
+    </PlaceOrderForm>
+  );
+}
+
+function PlaceOrderForm({
+  agreement,
+  onPlace,
+  children,
+}: {
+  agreement: string | null;
+  onPlace: () => Promise<void>;
+  children?: React.ReactNode;
+}) {
+  const [placing, setPlacing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPlacing(true);
+    setError(null);
+    try {
+      await onPlace();
+    } catch (placeError) {
+      setError(placeError instanceof Error ? placeError.message : "Unable to place the order.");
+      setPlacing(false);
+    }
+  }
+
+  return (
+    <form onSubmit={onSubmit}>
+      {children}
+      <p className="mt-5 text-sm text-stone-600">{agreement}</p>
+      {error ? <CardError message={error} /> : null}
+      <Button type="submit" className="mt-5" disabled={placing}>
+        {placing ? "Placing order…" : "Place order"}
+      </Button>
+    </form>
+  );
+}

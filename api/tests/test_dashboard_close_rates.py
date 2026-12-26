@@ -62,6 +62,7 @@ def test_paid_order_counts_prospect_as_gifted(auth_client, stripe_stub):
 def test_waiting_and_fulfillment_statuses_count_as_gifted(auth_client, stripe_stub):
     cases = [
         ("waiting@example.com", "pending", "no_address"),
+        ("ready@example.com", "pending", "ready"),
         ("shipped@example.com", "pending", "shipped"),
         ("delivered@example.com", "canceled", "delivered"),
     ]
@@ -75,7 +76,7 @@ def test_waiting_and_fulfillment_statuses_count_as_gifted(auth_client, stripe_st
     _set_order(canceled_order["id"], payment_status="canceled", status="canceled")
 
     summary = auth_client.get("/dashboard/summary").json()
-    assert summary["gifted_won"] == 3
+    assert summary["gifted_won"] == 4
     assert summary["ungifted_won"] == 1
     assert summary["gifted_lost"] == 0
     assert summary["ungifted_lost"] == 0

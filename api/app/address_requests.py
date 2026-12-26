@@ -15,7 +15,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from .config import settings
-from .models import GiftOrderModel, UserModel
+from .models import GiftOrderModel, OrderPlacementModel, UserModel
 from .stripe_payments import send_address_request_for_order
 
 
@@ -39,7 +39,13 @@ def is_expired_address_request(order: GiftOrderModel) -> bool:
         and order.address_request_token is None
         and bool((order.recipient_email or "").strip())
         and not (order.shipping_address or "").strip()
+        and not _never_placed(order)
     )
+
+
+def _never_placed(order: GiftOrderModel) -> bool:
+    """A draft that ran out: the recipient was never emailed, so there is no link to resend."""
+    return order.placement is not None and order.placement.placed_at is None
 
 
 def list_expired_address_requests(user_id: int, db: Session) -> list[GiftOrderModel]:
@@ -54,6 +60,7 @@ def list_expired_address_requests(user_id: int, db: Session) -> list[GiftOrderMo
                 GiftOrderModel.address_request_token.is_(None),
                 GiftOrderModel.recipient_email.is_not(None),
                 GiftOrderModel.recipient_email != "",
+                ~GiftOrderModel.placement.has(OrderPlacementModel.placed_at.is_(None)),
                 or_(
                     GiftOrderModel.shipping_address.is_(None),
                     GiftOrderModel.shipping_address == "",
@@ -64,12 +71,13 @@ def list_expired_address_requests(user_id: int, db: Session) -> list[GiftOrderMo
     )
 
 
-def _mint_address_request_token() -> tuple[str, datetime]:
+def mint_address_request_token() -> tuple[str, datetime]:
     expires = datetime.now(UTC) + timedelta(days=settings.address_request_ttl_days)
     return token_urlsafe(32), expires
 
 
-def _mint_redeem_code(db: Session) -> str:
+def mint_redeem_code(db: Session) -> str:
+    """Allocate a short human redeem code like CK-48291."""
     for _ in range(40):
         code = f"CK-{randbelow(100_000):05d}"
         exists = db.scalar(
@@ -96,9 +104,9 @@ def resend_address_request(order_id: int, user: UserModel, db: Session) -> GiftO
             detail="This order does not have an expired address link to resend.",
         )
 
-    token, expires_at = _mint_address_request_token()
+    token, expires_at = mint_address_request_token()
     order.address_request_token = token
-    order.redeem_code = _mint_redeem_code(db)
+    order.redeem_code = mint_redeem_code(db)
     order.address_request_expires_at = expires_at
     order.address_request_sent_at = None
     order.address_request_followup_sent_at = None

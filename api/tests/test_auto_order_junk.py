@@ -312,7 +312,7 @@ def test_good_email_junk_address_falls_back_to_address_request(
 
     orders = auth_client.get("/gift-orders").json()
     match = next(o for o in orders if o["id"] == body["order_id"])
-    assert match["status"] == "no_address"
+    assert match["status"] == "draft"
     assert not (match.get("shipping_address") or "").strip()
     assert match["recipient_email"] == "alex@acme.com"
 
@@ -341,7 +341,7 @@ def test_good_email_fake_complete_address_is_not_shipped(
     assert body.get("has_shipping_address") is False
     orders = auth_client.get("/gift-orders").json()
     match = next(o for o in orders if o["id"] == body["order_id"])
-    assert match["status"] == "no_address"
+    assert match["status"] == "draft"
     assert "Fake" not in (match.get("shipping_address") or "")
 
 

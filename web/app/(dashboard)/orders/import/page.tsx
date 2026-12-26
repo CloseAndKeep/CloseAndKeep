@@ -1,20 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { ApiError, apiFetch } from "@/lib/api";
-import { labelForGiftId } from "@/lib/gift-catalog";
-
-type CreatedOrder = {
-  id: number;
-  gift_id: string;
-  recipient_name: string;
-  recipient_email: string | null;
-  shipping_address: string | null;
-  status: string;
-};
 
 type ImportError = {
   row: number;
@@ -57,19 +47,8 @@ export default function ImportOrdersPage() {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rowErrors, setRowErrors] = useState<ImportError[]>([]);
-  const [created, setCreated] = useState<CreatedOrder[] | null>(null);
-
-  const withAddress = useMemo(
-    () => (created ?? []).filter((order) => Boolean(order.shipping_address)),
-    [created],
-  );
-  const needsAddress = useMemo(
-    () => (created ?? []).filter((order) => !order.shipping_address),
-    [created],
-  );
 
   function chooseFile(next: File | null) {
-    setCreated(null);
     setRowErrors([]);
     if (!next) {
       setFile(null);
@@ -120,20 +99,17 @@ export default function ImportOrdersPage() {
     setUploading(true);
     setError(null);
     setRowErrors([]);
-    setCreated(null);
     try {
       const body = new FormData();
       body.append("file", file);
-      const data = await apiFetch<{
-        created?: CreatedOrder[];
-      }>("/gift-orders/import", {
+      const data = await apiFetch<{ review_url: string }>("/gift-orders/import", {
         method: "POST",
         body,
         errorMessage: "Unable to import CSV.",
       });
 
-      setCreated(data.created ?? []);
-      setFile(null);
+      // A full page load, because the review page can hold a card form.
+      window.location.assign(data.review_url);
     } catch (uploadError) {
       if (uploadError instanceof ApiError) {
         const detail = uploadError.detail;
@@ -159,7 +135,7 @@ export default function ImportOrdersPage() {
     <>
       <PageHeader
         title="Import cookie orders"
-        description="Upload a CSV to create multiple cookie orders at once. Leave street/city/state/ZIP blank to email the recipient for shipping."
+        description="Upload a CSV to create many cookie orders, then review and place them together. Leave street/city/state/ZIP blank to email the recipient for shipping."
         action={
           <Link
             href="/orders"
@@ -281,81 +257,6 @@ Bob Jones,bob@example.com,12,,,,,,,`}</pre>
               </ul>
             ) : null}
           </div>
-        ) : null}
-
-        {created ? (
-          <section className="rounded-2xl border border-emerald-200/80 bg-emerald-50/60 p-5 shadow-sm">
-            <h2 className="text-base font-semibold text-espresso">
-              Created {created.length} order{created.length === 1 ? "" : "s"}
-            </h2>
-
-            {withAddress.length > 0 ? (
-              <div className="mt-4 rounded-xl border border-emerald-200/80 bg-white px-4 py-4">
-                <p className="text-sm text-stone-600">
-                  {withAddress.length} order{withAddress.length === 1 ? "" : "s"} with an address.
-                </p>
-                <ul className="mt-4 divide-y divide-stone-100 border-t border-stone-100">
-                  {withAddress.map((order) => (
-                    <li key={order.id} className="flex items-center justify-between gap-3 py-2">
-                      <div>
-                        <div className="text-sm font-medium text-espresso">
-                          <Link href={`/orders/${order.id}`} className="hover:underline">
-                            {order.recipient_name}
-                          </Link>
-                        </div>
-                        <div className="text-xs text-stone-500">
-                          {order.recipient_email} · {labelForGiftId(order.gift_id)}
-                        </div>
-                      </div>
-                      <Link
-                        href={`/orders/${order.id}`}
-                        className="text-xs font-medium text-stone-600 hover:underline"
-                      >
-                        View
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-
-            {needsAddress.length > 0 ? (
-              <div className="mt-4">
-                <p className="text-sm text-stone-600">
-                  {needsAddress.length === 1
-                    ? "1 order needs an address."
-                    : `${needsAddress.length} orders need an address.`}
-                </p>
-                <ul className="mt-3 divide-y divide-emerald-100/80 overflow-hidden rounded-xl border border-emerald-200/70 bg-white">
-                  {needsAddress.map((order) => (
-                    <li
-                      key={order.id}
-                      className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div>
-                        <div className="font-medium text-espresso">
-                          <Link href={`/orders/${order.id}`} className="hover:underline">
-                            {order.recipient_name}
-                          </Link>
-                        </div>
-                        <div className="text-xs text-stone-500">
-                          {order.recipient_email} · {labelForGiftId(order.gift_id)}
-                        </div>
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        <Link
-                          href={`/orders/${order.id}`}
-                          className="rounded-full border border-stone-200 bg-white px-4 py-2 text-sm font-medium text-espresso hover:bg-stone-50"
-                        >
-                          View
-                        </Link>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-          </section>
         ) : null}
       </div>
     </>

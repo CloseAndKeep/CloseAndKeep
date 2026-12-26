@@ -86,7 +86,7 @@ def test_order_persists_all_fields_and_prospect_fk(auth_client, prospect_id, str
     assert order["recipient_name"] == payload["recipient_name"]
     assert order["shipping_address"] == payload["shipping_address"]
     assert order["note"] == payload["note"]
-    assert order["status"] == "pending_payment"
+    assert order["status"] == "draft"
     assert order["payment_status"] == "pending"
 
 

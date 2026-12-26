@@ -13,7 +13,7 @@ alwaysApply: false
 - Gift ids: `app/config.py` `GIFT_CATALOG`. Routes: `app/main.py`. Payments: `app/stripe_payments.py`.
 - Sessions are DB-backed (`sessions` table), HttpOnly cookie. Admin role from `ADMIN_EMAILS` allowlist only (no domain catch-all).
 - Cards: `app/cards.py`. Entered in our own form (Setup Intents), charged only at fulfillment. A card that isn't saved, and isn't needed by an unfinished gift, is deleted.
-- Deferred address: `no_address` → `/public/address-requests/{token}` → `pending_payment`; an expired link cancels the order.
+- Orders: `app/placements.py`. Every channel creates `draft` gifts grouped in one `order_placements` row; its token is the review link (`/review/{token}`, owner only). Place order locks the price and card and charges nothing: `draft` → `ready`, or `no_address` → (`/public/address-requests/{token}`) → `ready`. An expired address link cancels the gift.
 - Pointers: `api/README.md`, `api/.env.example`, `DECISIONS.md`.
 
 ## Preferences

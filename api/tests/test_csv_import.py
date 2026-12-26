@@ -57,23 +57,25 @@ def test_import_creates_orders_with_and_without_address(auth_client, stripe_stub
     data = resp.json()
     assert len(data["created"]) == 3
     assert data["errors"] == []
+    # One page to place the whole file.
+    assert {order["review_url"] for order in data["created"]} == {data["review_url"]}
 
     by_email = {o["recipient_email"]: o for o in data["created"]}
     jane = by_email["jane@example.com"]
     assert jane["gift_id"] == "cookies-4"
-    assert jane["status"] == "pending_payment"
+    assert jane["status"] == "draft"
     assert jane["note"] == "Thanks for the demo!"
     assert "123 Main St" in (jane["shipping_address"] or "")
 
     bob = by_email["bob@example.com"]
     assert bob["gift_id"] == "cookies-4"
-    assert bob["status"] == "no_address"
+    assert bob["status"] == "draft"
     assert bob["shipping_address"] is None
     assert bob["note"] == "Enjoy these cookies — a small thank-you from us."
 
     alex = by_email["alex@example.com"]
     assert alex["gift_id"] == "cookies-12"
-    assert alex["status"] == "pending_payment"
+    assert alex["status"] == "draft"
     assert alex["note"] == "Enjoy these cookies — a small thank-you from us."
 
 
@@ -168,9 +170,9 @@ def test_second_import_accepts_google_sheets_two_row_csv(auth_client, stripe_stu
     created = second.json()["created"]
     assert len(created) == 2
     by_email = {order["recipient_email"]: order for order in created}
-    assert by_email["bob@example.com"]["status"] == "pending_payment"
+    assert by_email["bob@example.com"]["status"] == "draft"
     assert "Springfield" in (by_email["bob@example.com"]["shipping_address"] or "")
-    assert by_email["alex@example.com"]["status"] == "no_address"
+    assert by_email["alex@example.com"]["status"] == "draft"
     listed = auth_client.get("/gift-orders")
     assert len(listed.json()) == 3
 

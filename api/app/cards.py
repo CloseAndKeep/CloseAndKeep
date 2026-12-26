@@ -14,11 +14,17 @@ from datetime import UTC, datetime, timedelta
 
 import stripe
 from fastapi import HTTPException
-from sqlalchemy import select, update
+from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from .config import settings
-from .models import PaymentAgreementModel, PaymentCardModel, UserModel
+from .models import (
+    GiftOrderModel,
+    OrderPlacementModel,
+    PaymentAgreementModel,
+    PaymentCardModel,
+    UserModel,
+)
 from .stripe_payments import _ensure_stripe_customer, _field, ensure_stripe_configured
 
 logger = logging.getLogger(__name__)
@@ -71,6 +77,23 @@ def saved_card(user: UserModel, db: Session) -> PaymentCardModel | None:
     )
 
 
+def _unfinished_gifts():
+    """Gifts that are placed but not charged yet, so they still need their order's card."""
+    return (
+        select(GiftOrderModel.id)
+        .join(OrderPlacementModel, GiftOrderModel.placement_id == OrderPlacementModel.id)
+        .where(
+            GiftOrderModel.status.not_in(["draft", "canceled"]),
+            GiftOrderModel.payment_status.not_in(["paid", "canceled"]),
+        )
+    )
+
+
+def count_gifts_needing(card: PaymentCardModel, db: Session) -> int:
+    gifts = _unfinished_gifts().where(OrderPlacementModel.card_id == card.id).subquery()
+    return db.scalar(select(func.count()).select_from(gifts)) or 0
+
+
 def record_agreement(
     db: Session,
     *,
@@ -80,11 +103,13 @@ def record_agreement(
     card: PaymentCardModel,
     amount_cents: int | None = None,
     currency: str | None = None,
+    placement: OrderPlacementModel | None = None,
 ) -> None:
     """Keep what the seller agreed to, word for word. The caller commits."""
     db.add(
         PaymentAgreementModel(
             owner_user_id=card.owner_user_id,
+            placement_id=placement.id if placement else None,
             kind=kind,
             source=source,
             text=text,
@@ -223,14 +248,22 @@ def _delete_at_stripe(card: PaymentCardModel, db: Session) -> bool:
 
 def delete_unneeded_cards(db: Session) -> dict[str, int]:
     """Delete cards nothing needs any more, and retry deletions that failed."""
-    abandoned = db.scalars(
+    was_used = exists().where(OrderPlacementModel.card_id == PaymentCardModel.id)
+    is_needed = (
+        _unfinished_gifts()
+        .where(OrderPlacementModel.card_id == PaymentCardModel.id)
+        .correlate(PaymentCardModel)
+        .exists()
+    )
+    unneeded = db.scalars(
         select(PaymentCardModel).where(
             PaymentCardModel.saved.is_(False),
             PaymentCardModel.removed_at.is_(None),
-            PaymentCardModel.created_at <= _now() - UNUSED_CARD_AGE,
+            or_(was_used, PaymentCardModel.created_at <= _now() - UNUSED_CARD_AGE),
+            ~is_needed,
         )
     ).all()
-    for card in abandoned:
+    for card in unneeded:
         card.removed_at = _now()
         db.add(card)
     db.commit()

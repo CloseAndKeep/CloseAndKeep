@@ -4,23 +4,10 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from conftest import signup
+from conftest import order_with_unknown_address, signup
 
 from app.db import SessionLocal
 from app.models import GiftOrderModel
-
-
-def _request_payload(prospect_id: int, **overrides) -> dict:
-    payload = {
-        "prospect_id": prospect_id,
-        "gift_id": "cookies-4",
-        "recipient_name": "Dana Buyer",
-        "note": "Thanks for the great meeting!",
-        "request_recipient_address": True,
-        "recipient_email": "dana@example.com",
-    }
-    payload.update(overrides)
-    return payload
 
 
 def _expire_link(order_id: int, auth_client) -> None:
@@ -44,7 +31,7 @@ def test_expired_address_requests_requires_auth(client):
 
 
 def test_list_includes_expired_link_and_links_order(auth_client, prospect_id, stripe_stub):
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
     _expire_link(order["id"], auth_client)
 
     listed = auth_client.get("/gift-orders")
@@ -90,7 +77,7 @@ def test_list_excludes_canceled_order_that_had_an_address(
 
 
 def test_list_is_owner_only(auth_client, prospect_id, stripe_stub, make_client):
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
     _expire_link(order["id"], auth_client)
 
     other = make_client()
@@ -108,10 +95,10 @@ def test_resend_emails_a_new_link(auth_client, prospect_id, stripe_stub, monkeyp
 
     recipient_mail: dict = {}
     monkeypatch.setattr(
-        sp, "send_recipient_address_request", lambda **kw: recipient_mail.update(kw)
+        sp, "send_recipient_address_request", lambda **kw: recipient_mail.update(kw) or True
     )
 
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
     old_code = order["redeem_code"]
     _expire_link(order["id"], auth_client)
 
@@ -137,7 +124,7 @@ def test_resend_emails_a_new_link(auth_client, prospect_id, stripe_stub, monkeyp
 
 
 def test_resend_rejects_live_link(auth_client, prospect_id, stripe_stub):
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
 
     resp = auth_client.post(f"/gift-orders/{order['id']}/resend-address")
     assert resp.status_code == 400

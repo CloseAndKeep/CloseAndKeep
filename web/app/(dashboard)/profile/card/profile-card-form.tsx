@@ -23,7 +23,7 @@ export function ProfileCardForm() {
 }
 
 function SaveCardFields({ agreement }: { agreement: string }) {
-  const confirmCard = useConfirmCard();
+  const { accepted, confirmCard } = useConfirmCard();
   const [agreed, setAgreed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +49,7 @@ function SaveCardFields({ agreement }: { agreement: string }) {
 
   return (
     <form onSubmit={onSubmit}>
-      <CardFields />
+      <CardFields accepted={accepted} />
       <label className="mt-5 flex items-start gap-3 text-sm text-stone-700">
         <input
           type="checkbox"

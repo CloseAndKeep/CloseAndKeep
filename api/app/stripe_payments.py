@@ -108,6 +108,19 @@ def resolve_stripe_price_id(gift_id: str) -> str:
     return price_id
 
 
+def gift_price(gift_id: str) -> tuple[int, str]:
+    """Today's price of a gift, in cents, and its currency."""
+    ensure_stripe_configured()
+    try:
+        cents, currency = _price_amount(resolve_stripe_price_id(gift_id))
+    except stripe.error.StripeError:
+        logger.exception("Could not read the price of %s", gift_id)
+        cents = currency = None
+    if cents is None or currency is None:
+        raise HTTPException(status_code=503, detail="Prices aren't available. Please try again.")
+    return cents, currency
+
+
 def _address_form_url(token: str) -> str:
     return f"{settings.web_base_url.rstrip('/')}/ship/{token}"
 
@@ -125,7 +138,7 @@ def _gift_label(gift_id: str) -> str:
 
 
 def send_address_request_for_order(order: GiftOrderModel, db: Session) -> GiftOrderModel:
-    """Email the recipient an address-request link (once)."""
+    """Email the recipient an address-request link (once, even if called twice at the same time)."""
     if (
         not order.address_request_token
         or not order.redeem_code
@@ -133,9 +146,42 @@ def send_address_request_for_order(order: GiftOrderModel, db: Session) -> GiftOr
         or order.address_request_sent_at is not None
     ):
         return order
+    if not _mark_address_request(order, db, datetime.now(UTC)):
+        return order
 
     owner = db.get(UserModel, order.owner_user_id)
-    send_recipient_address_request(
+    try:
+        sent = _send_address_request(order, owner)
+    except Exception:
+        _mark_address_request(order, db, None)
+        raise
+    if not sent:
+        # Back to unsent, so the payments job tries again.
+        _mark_address_request(order, db, None)
+    return order
+
+
+def _mark_address_request(
+    order: GiftOrderModel, db: Session, sent_at: datetime | None
+) -> bool:
+    """Change when we emailed the recipient, unless someone else just did."""
+    column = GiftOrderModel.address_request_sent_at
+    marked = db.execute(
+        update(GiftOrderModel)
+        .where(
+            GiftOrderModel.id == order.id,
+            column.is_(None) if sent_at else column.is_not(None),
+        )
+        .values(address_request_sent_at=sent_at)
+        .execution_options(synchronize_session=False)
+    )
+    db.commit()
+    db.refresh(order)
+    return marked.rowcount == 1
+
+
+def _send_address_request(order: GiftOrderModel, owner: UserModel | None) -> bool:
+    return send_recipient_address_request(
         recipient_name=order.recipient_name,
         recipient_email=order.recipient_email,
         address_form_url=_address_form_url(order.address_request_token),
@@ -148,12 +194,6 @@ def send_address_request_for_order(order: GiftOrderModel, db: Session) -> GiftOr
         sender_avatar_data=owner.avatar_data if owner else None,
         sender_avatar_content_type=owner.avatar_content_type if owner else None,
     )
-    order.address_request_sent_at = datetime.now(UTC)
-    db.add(order)
-    db.commit()
-    db.refresh(order)
-    return order
-
 
 def _ensure_stripe_customer(current_user: UserModel, db: Session) -> str:
     """Return the user's Stripe customer id, creating and persisting one if needed.

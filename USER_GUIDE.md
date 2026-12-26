@@ -17,14 +17,16 @@ The Dashboard shows open, won, and lost counts plus your overall win rate. It al
 
 **Analytics** (the button on the Dashboard, or **Analytics** in the nav) shows how often recipients open the address link or redeem page on **your own gifts**, how many of those gifts get an address, declines, expired links, and recent address activity. You cannot see another account’s analytics. You can filter by all time, the last 30 days, or the last 7 days. These counts do not include IP addresses, device details, or location. Your order page also shows how many times that gift’s address page was opened.
 
-**Needs you today** lists unpaid checkouts to finish, gifts still waiting on a shipping address, and orders that just shipped so you can follow up.
+**Needs you today** lists orders you haven’t placed yet, gifts still waiting on a shipping address, and orders that just shipped so you can follow up.
 
 **Typical first gift (manual):**
 
 1. **Prospects** → add someone you’re working. Search by name or email, and filter the list by Open, Won, or Lost.
-2. **Orders** → **Send cookies** (or start from the prospect — name and email are filled in). It's one form: enter the recipient's email first. If they're already a prospect, we fill in their name; if not, we add them to **Prospects** when you pay.
+2. **Orders** → **Send cookies** (or start from the prospect — name and email are filled in). It's one form: enter the recipient's email first. If they're already a prospect, we fill in their name; if not, we add them to **Prospects** when you click **Review order**.
 3. On the same form, choose pack size (**4** or **12** cookies), add a note up to **150 characters** (Crumbl’s gift-note limit), enter shipping (company is optional — use it for office / building delivery) or skip address so we email them for it. If they never reply, that link lasts about **7 days**; if it expires, the order is canceled.
-4. If you entered the address, pay at Stripe Checkout. Have a code? Enter it on the Stripe checkout page. After you pay — or if you leave checkout — you stay signed in and land on **Orders** (`/orders`).
+4. Click **Review order**. Check the gift, the total and the card, then click **Place order**. Your saved card is already filled in; you can use a different one. If you don’t have one, enter it there, and tick **Save this card for future gifts** if you want to skip this step next time.
+
+**You aren’t charged when you place an order.** We charge your card when we send the gift, at the price you saw. Nobody is emailed, and nothing is sent, until you place the order. An order you don’t place within 30 days is canceled.
 
 **After you send a gift:**
 
@@ -93,9 +95,11 @@ Bob Jones,bob@example.com,12,,,,,,,
 3. If validation fails, **no orders are created** — fix the listed row errors and try again.
 
 From Excel, use **File → Save As** and choose **CSV UTF-8 (Comma delimited) (*.csv)**. Older Excel lists that type as **CSV (Comma delimited) (*.csv)**. From Google Sheets, use **File → Download → Comma-separated values (.csv)**. Uploading the workbook (`.xlsx`, `.xlsm`, or `.xls`) will not import, and renaming it to `.csv` does not convert it. Sheets can use commas, semicolons, or tabs; a title row above the headers is fine. If a column is named something like `Number of Cookies (4 or 12)`, the error names that column. Rename it to `Cookies`.
-4. If it succeeds:
-   - **Rows with an address** → one shared “pay together” Stripe checkout. After you pay, you stay signed in and return to **Orders**.
-   - **Rows without street/city/state/ZIP** → we email the recipient a shipping link. If they do not reply within about **7 days**, that order is canceled.
+4. If it succeeds, you go to one review page for the whole file. Check the gifts and the total, then click **Place order**.
+   - **Rows with an address** → we get them ready to send.
+   - **Rows without street/city/state/ZIP** → we email the recipient a shipping link once you place the order. If they do not reply within about **7 days**, that gift is canceled and you aren’t charged for it.
+
+Each gift is charged on its own, when we send it.
 
 ### Limits & notes
 

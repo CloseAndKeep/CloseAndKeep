@@ -272,13 +272,13 @@ def _send_recipient_gift_email(
     sender_avatar_data: bytes | None,
     sender_avatar_content_type: str | None,
     support_email: str,
-) -> None:
+) -> bool:
     """Ask the gift recipient for a shipping address (first email or reminder)."""
     context = "recipient-address-followup" if reminder else "recipient-address-request"
     to = recipient_email.strip().lower()
     if not to:
         logger.warning("Recipient email empty; skipping %s email.", context)
-        return
+        return False
 
     first_name = (recipient_name or "").strip().split()[0] if (recipient_name or "").strip() else "there"
     sender = (sender_name or "").strip()
@@ -344,7 +344,7 @@ def _send_recipient_gift_email(
         "</p>"
         "</body></html>"
     )
-    _send(
+    return _send(
         to=to,
         subject=subject,
         text_body=text_body,
@@ -368,9 +368,9 @@ def send_recipient_address_request(
     sender_avatar_data: bytes | None = None,
     sender_avatar_content_type: str | None = None,
     support_email: str = "Agent@closeandkeep.com",
-) -> None:
-    """Ask the gift recipient to view the gift and share a shipping address."""
-    _send_recipient_gift_email(
+) -> bool:
+    """Ask the gift recipient to view the gift and share a shipping address. Returns True when accepted."""
+    return _send_recipient_gift_email(
         reminder=False,
         recipient_name=recipient_name,
         recipient_email=recipient_email,
@@ -525,7 +525,7 @@ def send_auto_order_started(
     to_email: str,
     prospect_name: str,
     gift_label: str,
-    order_url: str,
+    review_url: str,
 ) -> None:
     """Tell the owner that a CRM stage started a cookie order that needs their review."""
     to = to_email.strip().lower()
@@ -534,14 +534,14 @@ def send_auto_order_started(
     subject = f"Review your order — cookies for {prospect_name}"
     text_body = (
         f"We automatically started a cookie order for {prospect_name} ({gift_label}).\n\n"
-        f"Review it: {order_url}\n"
+        f"Review it: {review_url}\n"
     )
     esc = html.escape
     html_body = (
         "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px;line-height:1.5'>"
         f"<p>We automatically started a cookie order for <strong>{esc(prospect_name)}</strong> "
         f"({esc(gift_label)}).</p>"
-        f"<p><a href='{esc(order_url)}' style='display:inline-block;padding:10px 16px;"
+        f"<p><a href='{esc(review_url)}' style='display:inline-block;padding:10px 16px;"
         "background:#8B5E3C;color:#fff;text-decoration:none;border-radius:8px'>"
         "Review order</a></p>"
         "</body></html>"

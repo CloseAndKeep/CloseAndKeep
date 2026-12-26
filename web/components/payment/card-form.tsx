@@ -1,8 +1,8 @@
 "use client";
 
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
-import { loadStripe, type Stripe, type StripePaymentElementOptions } from "@stripe/stripe-js";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { loadStripe, type Stripe } from "@stripe/stripe-js";
+import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
 
 type CardSetup = {
@@ -16,16 +16,22 @@ type OpenForm = CardSetup & { stripe: Promise<Stripe | null> };
 /** True when the browser loaded this page itself, so the page's security policy applies. */
 function isFullPageLoad(): boolean {
   const [load] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
-  return (
-    !load ||
-    load.type === "reload" ||
-    new URL(load.name).pathname === window.location.pathname
-  );
+  return !load || new URL(load.name).pathname === window.location.pathname;
+}
+
+/** Reloads the page if it was opened without a full load. True once it's safe to show a card form. */
+export function useFullPageLoad(): boolean {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (isFullPageLoad()) setReady(true);
+    else window.location.reload();
+  }, []);
+  return ready;
 }
 
 /**
  * Opens Stripe's card form. Children show the fields with `<CardFields />` and
- * submit them with `useConfirmCard()`. Entering a card never charges it.
+ * submit them with `useConfirmCard`. Entering a card never charges it.
  */
 export function CardForm({
   setupPath,
@@ -36,22 +42,19 @@ export function CardForm({
 }) {
   const [form, setForm] = useState<OpenForm | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const pageReady = useFullPageLoad();
   const opened = useRef(false);
 
   useEffect(() => {
-    if (opened.current) return;
+    if (!pageReady || opened.current) return;
     opened.current = true;
-    if (!isFullPageLoad()) {
-      window.location.reload();
-      return;
-    }
     apiFetch<CardSetup>(setupPath, {
       method: "POST",
       errorMessage: "We couldn't open the card form. Please try again.",
     })
       .then((setup) => setForm({ ...setup, stripe: loadStripe(setup.publishable_key) }))
       .catch((openError: Error) => setError(openError.message));
-  }, [setupPath]);
+  }, [pageReady, setupPath]);
 
   if (error) {
     return <CardError message={error} />;
@@ -74,13 +77,27 @@ export function CardForm({
   );
 }
 
-export function CardFields({ applePay }: Pick<StripePaymentElementOptions, "applePay">) {
+/** The card fields, until Stripe accepts the card. */
+export function CardFields({ accepted }: { accepted: boolean }) {
   const [error, setError] = useState<string | null>(null);
+  if (accepted) {
+    return (
+      <p className="text-sm text-stone-600">
+        Card accepted.{" "}
+        <button
+          type="button"
+          className="font-medium text-wood-dark hover:underline"
+          onClick={() => window.location.reload()}
+        >
+          Use a different card
+        </button>
+      </p>
+    );
+  }
   return (
     <>
       <PaymentElement
         options={{
-          applePay,
           layout: { type: "accordion", defaultCollapsed: false },
           // We show our own wording for when the card is charged.
           terms: { card: "never", applePay: "never", googlePay: "never" },
@@ -94,15 +111,18 @@ export function CardFields({ applePay }: Pick<StripePaymentElementOptions, "appl
   );
 }
 
-/** Submits the card to Stripe and returns the setup id our API needs. Throws what went wrong. */
-export function useConfirmCard(): () => Promise<string> {
+/**
+ * Submits the card to Stripe and returns the setup id our API needs. Throws what went wrong.
+ *
+ * Stripe accepts a form once, so if our own request fails after that, a retry reuses the card.
+ */
+export function useConfirmCard(): { accepted: boolean; confirmCard: () => Promise<string> } {
   const stripe = useStripe();
   const elements = useElements();
-  // Stripe accepts a form once. If our own request fails after that, a retry reuses the card.
-  const accepted = useRef<string | null>(null);
+  const [setupIntentId, setSetupIntentId] = useState<string | null>(null);
 
-  return useCallback(async () => {
-    if (accepted.current) return accepted.current;
+  async function confirmCard(): Promise<string> {
+    if (setupIntentId) return setupIntentId;
     if (!stripe || !elements) throw new Error("The card form is still loading.");
     const { error, setupIntent } = await stripe.confirmSetup({
       elements,
@@ -112,9 +132,11 @@ export function useConfirmCard(): () => Promise<string> {
     if (error || !setupIntent) {
       throw new Error(error?.message ?? "Your card wasn't accepted. Please try again.");
     }
-    accepted.current = setupIntent.id;
+    setSetupIntentId(setupIntent.id);
     return setupIntent.id;
-  }, [stripe, elements]);
+  }
+
+  return { accepted: setupIntentId !== null, confirmCard };
 }
 
 export function CardError({ message }: { message: string }) {

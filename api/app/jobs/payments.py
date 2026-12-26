@@ -14,12 +14,17 @@ from sqlalchemy.orm import Session
 
 from ..cards import delete_unneeded_cards
 from ..db import SessionLocal
+from ..placements import cancel_expired_drafts, retry_unsent_address_requests
 
 logger = logging.getLogger(__name__)
 
 
-def run_payment_housekeeping(db: Session) -> dict[str, dict[str, int]]:
-    return {"cards": delete_unneeded_cards(db)}
+def run_payment_housekeeping(db: Session) -> dict:
+    return {
+        "expired_drafts": cancel_expired_drafts(db),
+        "address_emails_retried": retry_unsent_address_requests(db),
+        "cards": delete_unneeded_cards(db),
+    }
 
 
 def main() -> None:

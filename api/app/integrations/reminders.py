@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import logging
 from datetime import UTC, datetime, timedelta
-from secrets import randbelow, token_urlsafe
 from typing import Any
 
 from fastapi import HTTPException
@@ -27,6 +26,7 @@ from ..order_email import (
     send_auto_order_held_junk,
     send_cookie_reminder,
 )
+from ..placements import order_review_url, start_order
 from ..shipping_address import (
     empty_shipping_address_values,
     parts_from_cookie_fields,
@@ -64,7 +64,9 @@ DEFAULT_TRIGGER_STAGE = "Demo Completed"
 DEFAULT_REGIFT_WINDOW_DAYS = 90
 REGIFT_SKIP_STATUS = "skipped_regift"
 RETRYABLE_EVENT_STATUSES = frozenset({"error", "held", "held_junk"})
-_SUCCESSFUL_ORDER_STATUSES = frozenset({"queued", "shipped", "delivered"})
+_SUCCESSFUL_ORDER_STATUSES = frozenset(
+    {"no_address", "ready", "queued", "ordered", "shipped", "delivered"}
+)
 _PLACEHOLDER_EMAIL_SUFFIXES = ("@unknown.salesforce", "@unknown.hubspot")
 
 
@@ -290,24 +292,6 @@ def upsert_prospect_from_crm(
     return prospect
 
 
-def _mint_address_token() -> tuple[str, datetime]:
-    token = token_urlsafe(32)
-    expires = datetime.now(UTC) + timedelta(days=settings.address_request_ttl_days)
-    return token, expires
-
-
-def _mint_redeem_code(db: Session) -> str:
-    """Allocate a short human redeem code like CK-48291 (matches main.py)."""
-    for _ in range(40):
-        code = f"CK-{randbelow(100_000):05d}"
-        exists = db.scalar(
-            select(GiftOrderModel.id).where(GiftOrderModel.redeem_code == code).limit(1)
-        )
-        if not exists:
-            return code
-    raise RuntimeError("Unable to mint redeem code")
-
-
 def _clean_note(note: str | None) -> str:
     cleaned = (note or "").strip()
     if not cleaned:
@@ -382,37 +366,17 @@ def _create_auto_order(
             "has_shipping_address": False,
         }
 
-    if has_address:
-        order = GiftOrderModel(
-            owner_user_id=owner.id,
-            prospect_id=prospect.id,
-            gift_id=gift_id,
-            recipient_name=prospect.name,
-            **address_values,
-            recipient_email=order_email,
-            note=note,
-            status="pending_payment",
-            payment_status="pending",
-        )
-    else:
-        token, expires_at = _mint_address_token()
-        order = GiftOrderModel(
-            owner_user_id=owner.id,
-            prospect_id=prospect.id,
-            gift_id=gift_id,
-            recipient_name=prospect.name,
-            **empty_shipping_address_values(),
-            recipient_email=order_email,
-            note=note,
-            status="no_address",
-            payment_status="pending",
-            address_request_token=token,
-            redeem_code=_mint_redeem_code(db),
-            address_request_expires_at=expires_at,
-            address_request_sent_at=None,
-            address_requested=True,
-        )
-    db.add(order)
+    order = GiftOrderModel(
+        owner_user_id=owner.id,
+        prospect_id=prospect.id,
+        gift_id=gift_id,
+        recipient_name=prospect.name,
+        **address_values,
+        recipient_email=order_email,
+        note=note,
+        address_requested=not has_address,
+    )
+    placement = start_order(owner, [order], source="crm", db=db)
     db.commit()
     db.refresh(order)
 
@@ -422,7 +386,7 @@ def _create_auto_order(
         to_email=owner.email,
         prospect_name=prospect.name,
         gift_label=_gift_label(gift_id),
-        order_url=order_url,
+        review_url=order_review_url(placement),
     )
     return {
         "status": "auto_ordered",

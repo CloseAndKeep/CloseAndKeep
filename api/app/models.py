@@ -1,7 +1,7 @@
 from datetime import datetime, UTC
 
 from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint, func
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
 
@@ -103,6 +103,32 @@ class PaymentCardModel(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class OrderPlacementModel(Base):
+    """One order: the gifts a seller reviews and places together, and the card for them."""
+
+    __tablename__ = "order_placements"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    # The review link. Only the owner, signed in, can open it.
+    token: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    owner_user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # Where it was started: web | csv | api | claude | crm
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    card_id: Mapped[int | None] = mapped_column(
+        ForeignKey("payment_cards.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # Null until the seller presses Place order.
+    placed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    card: Mapped[PaymentCardModel | None] = relationship()
+
+
 class PaymentAgreementModel(Base):
     """What a seller agreed to about their card, word for word. Rows are never edited."""
 
@@ -112,7 +138,10 @@ class PaymentAgreementModel(Base):
     owner_user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    # save_card
+    placement_id: Mapped[int | None] = mapped_column(
+        ForeignKey("order_placements.id", ondelete="SET NULL"), nullable=True
+    )
+    # save_card | place_order
     kind: Mapped[str] = mapped_column(String(32), nullable=False)
     # Where they agreed: web | csv | claude | api | crm | profile
     source: Mapped[str] = mapped_column(String(16), nullable=False)
@@ -259,7 +288,15 @@ class GiftOrderModel(Base):
     shipping_address: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     recipient_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     note: Mapped[str] = mapped_column(String(1000), nullable=False)
-    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending_payment")
+    # The order this gift was placed in, and the price locked when it was placed.
+    placement_id: Mapped[int | None] = mapped_column(
+        ForeignKey("order_placements.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    price_cents: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    # draft (not placed) | no_address | ready (to fulfill, not charged) |
+    # queued (paid, OK to order) | ordered | shipped | delivered | canceled
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
     # pending | paid | canceled
     payment_status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
     tracking_number: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -305,6 +342,8 @@ class GiftOrderModel(Base):
     requested_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC), index=True
     )
+
+    placement: Mapped[OrderPlacementModel | None] = relationship(lazy="joined")
 
 
 class AddressLinkEventModel(Base):
