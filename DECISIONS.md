@@ -104,4 +104,15 @@ Locked behaviors after medium-severity review:
 - **Removed:** the manual-capture Checkout for ask-the-recipient orders (`capture_method=manual`, `defer_capture`), the `authorized` payment status, capture on address submit, releasing the hold on cancel or decline, the `payment_intent.canceled` webhook, and the seller "hold expired" email. Payment statuses are `pending`, `paid` and `canceled`. No migration.
 - **Why:** a hold can be captured only once and lapses after about 7 days ([Stripe: place a hold on a payment method](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method)). Multicapture and extended authorizations are IC+ only.
 - **Kept:** the recipient link and redeem code, the 7-day link expiry (an expired link cancels the order), the recipient follow-up email, and **Resend** on expired links, which now emails a new link.
-- **Next:** ask-the-recipient orders get the saved-card payment path in the next PR. Until it lands they are created unpaid with no payment step.
+- **Next:** ask-the-recipient orders are paid after the address arrives. See Pay links.
+
+## Pay links (2026-12)
+
+- **Ask-the-recipient orders:** the recipient is emailed as soon as the order is placed, before any payment. When the address arrives (link, redeem code or admin), the seller is emailed a link to pay. Nothing ships until it is paid for. The recipient may send an address for a gift the seller never pays for; saved cards will close that gap.
+- **What:** that email, the MCP `confirm_gift_order` tool and the CRM auto-order email link to `{WEB_BASE_URL}/pay/{token}`, which sends the seller on to Stripe Checkout. The website and `POST /gift-orders` still use the Stripe URL: the website redirects right away, and the published API docs tell clients to expect a Stripe URL.
+- **Why:** the link is on our domain, and it outlives Checkout, which expires after 24 hours at most ([Stripe: create a Checkout Session](https://docs.stripe.com/api/checkout/sessions/create) > `expires_at`). The card is still entered on Stripe's page.
+- **One Checkout at a time:** the link reuses the open Checkout and starts a new one only after it expired, with the orders' rows locked so two opens can't each start one. If a completed Checkout's payment hasn't settled, it shows "confirming".
+- **Token:** `gift_orders.pay_token` (migration `0032`), random, shared by the orders in one Checkout. An order that gets its own Checkout later gets its own token.
+- **The page is a client page, like `/ship`,** not a server redirect: it can wait out a cold API and show paid or canceled orders. It is not indexed.
+- **CSV import** emails recipients after the response is sent, two per second, to stay under Resend's limit.
+- **No saved cards.** They come back with organizations (a card on the org or the individual, charged when the address arrives).

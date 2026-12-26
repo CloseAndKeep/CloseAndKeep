@@ -70,6 +70,7 @@ See `.env.example` for the full list. Important knobs:
 - `GET /gift-orders/expired-address-requests` — orders canceled when their address link expired
 - `POST /gift-orders/{id}/resend-address` — email a new address link
 - `POST /gift-orders/{id}/checkout` — retry unpaid checkout
+- `POST /public/pay/{token}` — no session; what `/pay/{token}` on the web calls. Returns `{checkout_url, payment_state}`: the orders' open Checkout, or a new one if it expired. `checkout_url` is null when there is nothing to pay
 - `GET /gift-orders/import/template`, `GET /gift-orders/import/example`
 - `POST /gift-orders/import` — CSV batch (size/row capped)
 

@@ -24,7 +24,7 @@ The Dashboard shows open, won, and lost counts plus your overall win rate. It al
 1. **Prospects** → add someone you’re working. Search by name or email, and filter the list by Open, Won, or Lost.
 2. **Orders** → **Send cookies** (or start from the prospect — name, email, and pack are filled in).
 3. Choose pack size (**4** or **12** cookies), add a note up to **150 characters** (Crumbl’s gift-note limit; you can save cookie-note templates and reuse them on new orders), enter shipping (company is optional — use it for office / building delivery) or skip address so we email them for it. If they never reply, that link lasts about **7 days**; if it expires, the order is canceled.
-4. If you entered the address, pay at Stripe Checkout. Have a code? Enter it on the Stripe checkout page. After you pay — or if you leave checkout — you stay signed in and land on **Orders** (`/orders`).
+4. If you entered the address, pay at Stripe Checkout. If you skipped it, you pay later: when the recipient sends their address, we email you a link to pay, and the cookies ship after that. Have a code? Enter it on the Stripe checkout page. After you pay — or if you leave checkout — you stay signed in and land on **Orders** (`/orders`).
 
 **After you send a gift:**
 
@@ -89,7 +89,7 @@ Bob Jones,bob@example.com,12,,,,,,,
 From Excel, use **File → Save As** and choose **CSV UTF-8 (Comma delimited) (*.csv)**. Older Excel lists that type as **CSV (Comma delimited) (*.csv)**. From Google Sheets, use **File → Download → Comma-separated values (.csv)**. Uploading the workbook (`.xlsx`, `.xlsm`, or `.xls`) will not import, and renaming it to `.csv` does not convert it. Sheets can use commas, semicolons, or tabs; a title row above the headers is fine. If a column is named something like `Number of Cookies (4 or 12)`, the error names that column. Rename it to `Cookies`.
 4. If it succeeds:
    - **Rows with an address** → one shared “pay together” Stripe checkout. After you pay, you stay signed in and return to **Orders**.
-   - **Rows without street/city/state/ZIP** → we email the recipient a shipping link. If they do not reply within about **7 days**, that order is canceled.
+   - **Rows without street/city/state/ZIP** → we email the recipient a shipping link. When they send their address, we email you a link to pay for that order. If they do not reply within about **7 days**, that order is canceled.
 
 ### Limits & notes
 
@@ -147,7 +147,7 @@ Create these on the **Opportunity** (Salesforce) or **Deal** (HubSpot). Reps fil
 | ZIP / postal code | **Cookie_Postal_Code__c** | **cookie_postal_code** | Text |
 
 - If street, city, state, and ZIP are all filled → order is created ready to pay (and can ship after payment).
-- If those fields are blank → we still create the order and email the recipient for shipping. A legacy **Cookie_Address__c** / **cookie_address** long-text field is still read if the split fields are empty.
+- If those fields are blank → we still create the order and email the recipient for shipping, then email you a link to pay when the address arrives. A legacy **Cookie_Address__c** / **cookie_address** long-text field is still read if the split fields are empty.
 - If **Cookie Note** is blank → we use: *“Thanks for meeting with us — enjoy these cookies!”*
 - Cookie Note / gift notes are capped at **150 characters** (Crumbl’s limit). Longer CRM notes are shortened when we auto-create the order.
 
@@ -230,7 +230,7 @@ To place orders from chat without pasting an API key:
 1. Sign up (not guest) and verify your email.
 2. Open **Use with AI** (`/developers/ai`) and copy the MCP URL (today: `https://closeandkeep-api.onrender.com/mcp`).
 3. In Claude, ChatGPT, or Cursor, add that URL as a connector / MCP server, then **Connect** and **Allow** on CloseAndKeep.
-4. Ask the AI to send cookies. It drafts the gift, you confirm, then you get a Stripe pay link. Manage or disconnect under **AI connections**.
+4. Ask the AI to send cookies. It drafts the gift, you confirm, then you get a CloseAndKeep link that opens Stripe's checkout. The link keeps working until the gift is paid for or canceled. If we're asking the recipient for their address, we email you that link when the address arrives. Manage or disconnect under **AI connections**.
 
 ### AI Helper: Order Cookies (no Connect)
 

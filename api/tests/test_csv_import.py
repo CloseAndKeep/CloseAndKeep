@@ -390,7 +390,10 @@ def test_mixed_import_pays_known_address_rows_in_one_checkout(
             db,
         )
 
-    assert recipient_mails == []
+    assert [m["recipient_email"] for m in recipient_mails] == [
+        "bob@example.com",
+        "casey@example.com",
+    ]
     for email in ("jane@example.com", "alex@example.com"):
         fetched = auth_client.get(f"/gift-orders/{by_email[email]['id']}").json()
         assert fetched["payment_status"] == "paid"

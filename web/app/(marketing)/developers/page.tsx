@@ -124,11 +124,12 @@ export default function DevelopersDocsPage() {
           <code className="text-xs">shipping_address</code> string if your system only has a
           combined address. Omit both and set{" "}
           <code className="text-xs">request_recipient_address: true</code> to email the recipient
-          for shipping.
+          for shipping. Those orders are paid for later: we email you a link to pay when the
+          address arrives.
         </p>
         <p>
           Response includes <code className="text-xs">checkout_url</code>. Open it in a browser to
-          pay. Poll{" "}
+          pay. It is null when we are asking the recipient for the address. Poll{" "}
           <code className="text-xs">GET /gift-orders/{"{id}"}</code> for{" "}
           <code className="text-xs">payment_status</code> and <code className="text-xs">status</code>.
         </p>

@@ -647,6 +647,41 @@ def send_orderer_receipt(
     )
 
 
+def send_seller_payment_due(
+    *,
+    order_id: int,
+    seller_email: str,
+    recipient_name: str,
+    gift_label: str,
+    pay_url: str,
+    order_url: str,
+) -> None:
+    """Tell the seller the recipient's address arrived and the gift can be paid for."""
+    esc = html.escape
+    _send(
+        to=seller_email,
+        subject=f"{recipient_name} sent their address. Pay to send the cookies",
+        text_body=(
+            f"We have the shipping address for {recipient_name} ({gift_label}).\n\n"
+            "Pay for the gift and we'll send it. It won't ship until it's paid for.\n\n"
+            f"Pay now: {pay_url}\n"
+            f"View order: {order_url}\n"
+        ),
+        html_body=(
+            "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px;line-height:1.5'>"
+            f"<p>We have the shipping address for <strong>{esc(recipient_name)}</strong> "
+            f"({esc(gift_label)}).</p>"
+            "<p>Pay for the gift and we'll send it. It won't ship until it's paid for.</p>"
+            f"<p><a href='{esc(pay_url)}' style='display:inline-block;padding:10px 16px;"
+            "background:#8B5E3C;color:#fff;text-decoration:none;border-radius:8px'>"
+            "Pay now</a></p>"
+            f"<p><a href='{esc(order_url)}'>View order</a></p>"
+            "</body></html>"
+        ),
+        context=f"seller-payment-due order_id={order_id}",
+    )
+
+
 def send_auto_order_checkout(
     *,
     to_email: str,

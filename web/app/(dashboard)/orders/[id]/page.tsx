@@ -182,7 +182,8 @@ export default function OrderDetailPage() {
           <p className="mt-2 text-sm text-stone-600">
             {order.recipient_email
               ? "We emailed the recipient to enter their address."
-              : "Share the code below with the recipient so they can enter their address."}
+              : "Share the code below with the recipient so they can enter their address."}{" "}
+            When it arrives, we&apos;ll email you a link to pay.
           </p>
           {order.recipient_email ? (
             <p className="mt-2 text-sm text-stone-600">

@@ -56,7 +56,7 @@ const EXAMPLE_PROMPTS = [
     prompt:
       "Send 4 cookies to Dana Lee at dana@acme.com. Say thanks for the demo, and ask for the address by email.",
     result:
-      "Finds or adds Dana as a prospect and drafts the gift. After you say yes, it places the order and gives you the Stripe link. Dana gets the email once you finish checkout.",
+      "Finds or adds Dana as a prospect and drafts the gift. After you say yes, it places the order and we email Dana for the address. When it arrives, we email you a link to pay.",
   },
   {
     prompt: "Which of my gifts are still waiting for an address?",
@@ -91,7 +91,7 @@ const TROUBLESHOOTING = [
   },
   {
     problem: "The recipient didn’t get the address email",
-    fix: "It’s sent after you finish the Stripe checkout. Ask the AI for the order’s status, and have the recipient check spam.",
+    fix: "It’s sent as soon as the order is placed. Ask the AI for the order’s status, and have the recipient check spam.",
   },
   {
     problem: "You need to change or cancel an order",

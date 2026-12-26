@@ -19,6 +19,7 @@ from .config import GIFT_CATALOG, is_known_gift, settings
 from .gift_notes import GIFT_NOTE_MAX_LENGTH
 from .mcp_oauth import DRAFT_TTL, McpAuthContext
 from .models import GiftOrderModel, McpOrderDraftModel, ProspectModel, UserModel
+from .stripe_payments import pay_url
 
 logger = logging.getLogger(__name__)
 
@@ -141,7 +142,9 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "confirm_gift_order",
         "Place gift order",
         "Places the gift order for a draft_id from draft_gift_order. Each draft works once. "
-        "Returns checkout_url, the Stripe page where the seller pays.",
+        "Returns checkout_url, a CloseAndKeep link that opens Stripe Checkout, where the seller "
+        "pays. If the recipient is asked for their address, checkout_url is null: the "
+        "recipient is emailed now, and the seller is emailed a link to pay when the address arrives.",
         properties={
             "draft_id": {"type": "string", "description": "draft_id from draft_gift_order"},
         },
@@ -193,8 +196,8 @@ SERVER_INSTRUCTIONS = (
     "CloseAndKeep sends cookie gifts to a sales rep's prospects. To send one: "
     "1) find the person with list_prospects, or add them with create_prospect; "
     "2) call draft_gift_order; 3) show the seller the draft summary and get their explicit yes; "
-    "4) call confirm_gift_order. The seller pays on the returned checkout_url, so card "
-    "numbers are never needed in chat. Orders can't be changed or canceled with these tools."
+    "4) call confirm_gift_order. The seller pays on the returned checkout_url, or on a link "
+    "we email them once the recipient sends an address, so card numbers are never needed in chat. Orders can't be changed or canceled with these tools."
 )
 
 
@@ -332,7 +335,9 @@ def _draft_summary(payload: dict[str, Any], prospect: ProspectModel) -> str:
             f"{payload.get('shipping_state')} {payload.get('shipping_postal_code')}."
         )
     if not payload.get("request_recipient_address"):
-        lines.append("After confirm you will get a Stripe Checkout link to pay.")
+        lines.append("After confirm you will get a link to pay on Stripe Checkout.")
+    else:
+        lines.append("You pay after the address arrives. We'll email you a link.")
     lines.append("Reply yes to confirm, or change the details.")
     return "\n".join(lines)
 
@@ -381,12 +386,20 @@ class _ToolRequest(Request):
         super().__init__(scope)
 
 
-def _placed_message(*, address_requested: bool) -> str:
-    if address_requested:
-        return "The recipient has not been emailed yet."
+def _placed_message(order: GiftOrderModel) -> str:
+    if order.status == "no_address":
+        ask = (
+            f"We emailed {order.recipient_email} to ask for the shipping address."
+            if order.recipient_email
+            else f"Share redeem code {order.redeem_code} so the recipient can enter their address."
+        )
+        return (
+            f"{ask} Nothing is charged yet. When the address arrives, we'll email the seller "
+            "a link to pay, and the gift ships after that."
+        )
     return (
-        "The gift is not paid for yet. Paying on the Stripe Checkout link charges the card "
-        "right away, and the gift is then queued."
+        "The gift is not paid for yet. Paying at checkout_url charges the card right away, "
+        "and the gift is then queued."
     )
 
 
@@ -424,10 +437,11 @@ def confirm_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) 
         db=db,
     )
     body = result.model_dump()
+    order = db.get(GiftOrderModel, body["id"])
     return {
         "order": {k: body[k] for k in ("id", "prospect_id", "gift_id", "recipient_name", "status", "payment_status", "note")},
-        "checkout_url": body.get("checkout_url"),
-        "message": _placed_message(address_requested=payload.request_recipient_address),
+        "checkout_url": pay_url(order) if body["checkout_url"] else None,
+        "message": _placed_message(order),
     }
 
 

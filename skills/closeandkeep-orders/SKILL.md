@@ -93,6 +93,7 @@ Without address (email recipient for `/ship` link):
 ### 3) Tell the seller what happened
 
 - Give them the `checkout_url` Stripe link to pay. Do not open or complete Checkout yourself.
+- For an address request, `checkout_url` is null. Tell them the recipient was emailed for the address, and that CloseAndKeep emails them a link to pay when it arrives.
 - Save/report the order `id` so they can ask for status later.
 - Do not retry a successful create.
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from datetime import UTC, datetime
+from secrets import token_urlsafe
 from urllib.parse import urlparse
 
 import stripe
@@ -13,8 +14,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .config import GIFT_CATALOG, settings, stripe_price_for_gift
+from .db import SessionLocal
 from .models import GiftOrderModel, ProspectModel, UserModel
-from .order_email import send_orderer_receipt, send_recipient_address_request
+from .order_email import (
+    send_orderer_receipt,
+    send_recipient_address_request,
+    send_seller_payment_due,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -113,6 +119,11 @@ def _address_form_url(token: str) -> str:
     return f"{settings.web_base_url.rstrip('/')}/ship/{token}"
 
 
+def pay_url(order: GiftOrderModel) -> str:
+    """Our link to the order's Checkout, for emails and AI tools (see open_pay_link)."""
+    return f"{settings.web_base_url.rstrip('/')}/pay/{order.pay_token}"
+
+
 def _redeem_page_url() -> str:
     return f"{settings.web_base_url.rstrip('/')}/redeem"
 
@@ -192,6 +203,40 @@ def send_address_request_for_order(order: GiftOrderModel, db: Session) -> GiftOr
     return order
 
 
+def send_address_requests(order_ids: list[int]) -> None:
+    """Email the recipients of a CSV import. Runs after the response is sent."""
+    with SessionLocal() as db:
+        for index, order_id in enumerate(order_ids):
+            if index:
+                # Stay under Resend's per-second limit; a refused email is not retried.
+                time.sleep(0.5)
+            order = db.get(GiftOrderModel, order_id)
+            if order is not None:
+                send_address_request_for_order(order, db)
+
+
+def request_payment_for_order(order: GiftOrderModel, db: Session) -> None:
+    """The recipient's address arrived: email the seller a link to pay.
+
+    No Checkout is created here. It would expire within 24 hours, so the link
+    starts one when the seller opens it.
+    """
+    if order.pay_token is None:
+        order.pay_token = token_urlsafe(32)
+        db.commit()
+    owner = db.get(UserModel, order.owner_user_id)
+    if owner is None:
+        return
+    send_seller_payment_due(
+        order_id=order.id,
+        seller_email=owner.email,
+        recipient_name=order.recipient_name,
+        gift_label=_gift_label(order.gift_id),
+        pay_url=pay_url(order),
+        order_url=f"{settings.web_base_url.rstrip('/')}/orders/{order.id}",
+    )
+
+
 def close_checkout_before_cancel(order: GiftOrderModel, db: Session) -> None:
     """Make sure an unpaid order can't still be paid for once it is canceled.
 
@@ -263,7 +308,7 @@ def _replace_shared_checkout(session_id: str, canceled: GiftOrderModel, db: Sess
     if not others or owner is None:
         return
     try:
-        create_checkout_session_for_orders(others, owner, db)
+        create_checkout_session_for_orders(others, owner, db, pay_token=canceled.pay_token)
     except (HTTPException, stripe.error.StripeError):
         # Not fatal: Pay on each remaining order still starts a new checkout.
         logger.exception("Failed to replace shared checkout session=%s", session_id)
@@ -524,17 +569,42 @@ def _closeandkeep_host_pair(base: str) -> set[str]:
     return set()
 
 
+def _pay_token_for(orders: list[GiftOrderModel], db: Session) -> str:
+    """The orders' pay token, or a new one if they don't have one to themselves.
+
+    An order that gets its own Checkout after a batch must leave the batch's link.
+    Otherwise that link would open a second Checkout for it.
+    """
+    tokens = {order.pay_token for order in orders}
+    token = tokens.pop() if len(tokens) == 1 else None
+    if token is None:
+        return token_urlsafe(32)
+    shared = db.scalar(
+        select(GiftOrderModel.id)
+        .where(
+            GiftOrderModel.pay_token == token,
+            GiftOrderModel.id.not_in([order.id for order in orders]),
+            GiftOrderModel.payment_status == "pending",
+            GiftOrderModel.status == "pending_payment",
+        )
+        .limit(1)
+    )
+    return token if shared is None else token_urlsafe(32)
+
+
 def create_checkout_session_for_orders(
     orders: list[GiftOrderModel],
     current_user: UserModel,
     db: Session,
     *,
     origin: str | None = None,
+    pay_token: str | None = None,
 ) -> str:
     """One Checkout Session covering one or more known-address orders.
 
     CSV import passes every row that already has a shipping address, so the
-    buyer enters their card once.
+    buyer enters their card once. ``pay_token`` keeps an existing /pay link
+    pointing at these orders.
     """
     if not orders:
         raise HTTPException(status_code=400, detail="No orders to check out.")
@@ -593,13 +663,93 @@ def create_checkout_session_for_orders(
 
     session = stripe.checkout.Session.create(**session_params)
     session_id = session["id"]
+    pay_token = pay_token or _pay_token_for(orders, db)
     for order in orders:
         order.stripe_checkout_session_id = session_id
+        order.pay_token = pay_token
         db.add(order)
     db.commit()
     for order in orders:
         db.refresh(order)
     return session["url"]
+
+
+def open_pay_link(token: str, db: Session, *, origin: str | None) -> tuple[str, str | None]:
+    """Where a /pay link leads: the orders' payment state, and a Checkout URL to pay at.
+
+    The URL is None when there is nothing to pay. Opening the link only ever
+    opens a Checkout, because email scanners open links too. It reuses the orders'
+    open Checkout and starts a new one only once that has expired.
+    """
+    orders = _orders_with_pay_token(token, db)
+    if not orders:
+        raise HTTPException(status_code=404, detail="This payment link is invalid.")
+
+    ensure_stripe_configured()
+    session_ids = {
+        o.stripe_checkout_session_id
+        for o in orders
+        if o.stripe_checkout_session_id and _payment_state(o) == "needs_checkout"
+    }
+    completed: set[str] = set()
+    try:
+        for session_id in session_ids:
+            session = stripe.checkout.Session.retrieve(session_id)
+            if _field(session, "status") == "complete":
+                completed.add(session_id)
+                fulfill_order_from_checkout_session(session, db)
+
+        owner = db.get(UserModel, orders[0].owner_user_id)
+        if any(_payment_state(o) == "needs_checkout" for o in orders):
+            # Saving a new customer commits, which would release the lock below.
+            _ensure_stripe_customer(owner, db)
+
+        # Locked until create_checkout_session_for_orders commits, so two opens at
+        # once can't each start a Checkout. The second waits, then reuses the first's.
+        orders = _orders_with_pay_token(token, db, lock=True)
+        due = [o for o in orders if _payment_state(o) == "needs_checkout"]
+        if any(o.stripe_checkout_session_id in completed for o in due):
+            # Checkout was completed but its payment hasn't settled. Don't take another.
+            return "confirming", None
+        if due:
+            # An order that left the batch's Checkout is paid from its order page.
+            in_checkout = [o for o in due if o.stripe_checkout_session_id] or due
+            url = create_checkout_session_for_orders(
+                in_checkout, owner, db, origin=origin, pay_token=token
+            )
+            return "needs_checkout", url
+    except stripe.error.StripeError as exc:
+        logger.exception("Couldn't open the Checkout behind a pay link")
+        raise HTTPException(
+            status_code=502, detail="Unable to open checkout. Try again shortly."
+        ) from exc
+
+    states = {_payment_state(o) for o in orders}
+    for state in ("awaiting_address", "paid"):
+        if state in states:
+            return state, None
+    return "canceled", None
+
+
+def _payment_state(order: GiftOrderModel) -> str:
+    if order.payment_status == "paid":
+        return "paid"
+    if order.status == "canceled":
+        return "canceled"
+    if order.status == "no_address":
+        return "awaiting_address"
+    return "needs_checkout"
+
+
+def _orders_with_pay_token(
+    token: str, db: Session, *, lock: bool = False
+) -> list[GiftOrderModel]:
+    query = (
+        select(GiftOrderModel).where(GiftOrderModel.pay_token == token).order_by(GiftOrderModel.id)
+    )
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    return list(db.scalars(query))
 
 
 def fulfill_order_from_checkout_session(session: dict, db: Session) -> None:

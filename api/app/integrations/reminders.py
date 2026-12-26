@@ -9,7 +9,7 @@ from secrets import randbelow, token_urlsafe
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -36,6 +36,8 @@ from ..stripe_payments import (
     AUTO_ORDER_GIFT_IDS,
     create_checkout_session_for_orders,
     _gift_label,
+    pay_url,
+    send_address_request_for_order,
 )
 from .contact_quality import (
     ADDRESS_USABLE,
@@ -125,6 +127,11 @@ def find_recent_successful_gift(
             or_(
                 GiftOrderModel.payment_status == "paid",
                 GiftOrderModel.status.in_(_SUCCESSFUL_ORDER_STATUSES),
+                # Unpaid but promised: the recipient was asked for an address.
+                and_(
+                    GiftOrderModel.address_request_sent_at.is_not(None),
+                    GiftOrderModel.status != "canceled",
+                ),
             ),
             or_(*identity),
         )
@@ -436,9 +443,11 @@ def _create_auto_order(
             to_email=owner.email,
             prospect_name=prospect.name,
             gift_label=_gift_label(gift_id),
-            checkout_url=checkout_url,
+            checkout_url=pay_url(order),
             order_url=order_url,
         )
+    else:
+        send_address_request_for_order(order, db)
     return {
         "status": "auto_ordered",
         "order_id": order.id,

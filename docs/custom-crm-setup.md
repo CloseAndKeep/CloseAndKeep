@@ -262,7 +262,8 @@ gift_id must be cookies-4 or cookies-12.
 
 ### 3) Show checkout
 
-The create-order response includes checkout_url.
+The create-order response includes checkout_url. It is null when we are asking the
+recipient for the address: CloseAndKeep emails the seller a link to pay when it arrives.
 - Show a "Pay for cookies" button/link that opens it in a new tab.
 - Do not try to charge a card via the API.
 - Optionally poll GET /gift-orders/{id} for payment_status and status.

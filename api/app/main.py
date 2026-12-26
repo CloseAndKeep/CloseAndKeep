@@ -8,7 +8,17 @@ import re
 logger = logging.getLogger(__name__)
 
 import bcrypt
-from fastapi import Depends, FastAPI, File, HTTPException, Query, Response, Request, UploadFile
+from fastapi import (
+    BackgroundTasks,
+    Depends,
+    FastAPI,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, RedirectResponse
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
@@ -94,6 +104,10 @@ from .stripe_payments import (
     ensure_stripe_webhook_configured,
     fulfill_order_from_checkout_session,
     list_gift_prices,
+    open_pay_link,
+    request_payment_for_order,
+    send_address_request_for_order,
+    send_address_requests,
     sync_order_payment_from_stripe,
 )
 
@@ -403,6 +417,13 @@ class GiftOrderImportResponse(BaseModel):
 
 class StripeCheckoutResponse(BaseModel):
     checkout_url: str
+
+
+class PayLinkResponse(BaseModel):
+    # Where to send the seller to pay. Null when there is nothing to pay.
+    checkout_url: str | None = None
+    # needs_checkout | confirming | awaiting_address | paid | canceled
+    payment_state: str
 
 
 class BillingPrefsUpdateRequest(BaseModel):
@@ -1909,6 +1930,7 @@ def create_gift_order(
         db.add(order)
         db.commit()
         db.refresh(order)
+        order = send_address_request_for_order(order, db)
         response = _gift_order_response(
                 order, include_analytics=True
             )
@@ -2013,6 +2035,7 @@ def download_gift_order_csv_example(
 @app.post("/gift-orders/import", response_model=GiftOrderImportResponse, status_code=201)
 async def import_gift_orders_csv(
     request: Request,
+    background: BackgroundTasks,
     file: UploadFile = File(...),
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -2150,6 +2173,9 @@ async def import_gift_orders_csv(
         db.commit()
         raise
 
+    background.add_task(
+        send_address_requests, [o.id for o in staged_orders if o.status == "no_address"]
+    )
     return GiftOrderImportResponse(created=created, batch_checkout_url=batch_checkout_url)
 
 
@@ -2207,6 +2233,7 @@ def _submit_shipping_for_order(
     db.add(order)
     db.commit()
     db.refresh(order)
+    request_payment_for_order(order, db)
 
     return AddressRequestPublicResponse(
         recipient_name=order.recipient_name,
@@ -2263,6 +2290,16 @@ def _enforce_address_open_rate_limit(request: Request, order_id: int) -> None:
         limit=120,
         window_seconds=600,
     )
+
+
+@app.post("/public/pay/{token}", response_model=PayLinkResponse)
+def open_payment_link(
+    token: str, request: Request, db: Session = Depends(get_db)
+) -> PayLinkResponse:
+    """What a /pay link opens. POST, because it may start a new Checkout."""
+    limiter.check(f"pay-link:ip:{client_ip(request)}", limit=60, window_seconds=600)
+    payment_state, checkout_url = open_pay_link(token, db, origin=request.headers.get("origin"))
+    return PayLinkResponse(checkout_url=checkout_url, payment_state=payment_state)
 
 
 @app.get("/dashboard/analytics", response_model=AnalyticsSummaryResponse)
@@ -2563,6 +2600,9 @@ def admin_update_gift_order(
     db.add(order)
     db.commit()
     db.refresh(order)
+
+    if previous_status == "no_address" and order.status == "pending_payment":
+        request_payment_for_order(order, db)
 
     owner = db.get(UserModel, order.owner_user_id)
     prospect = db.get(ProspectModel, order.prospect_id)

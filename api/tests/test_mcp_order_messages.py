@@ -65,23 +65,31 @@ SHIP = {
 }
 
 
-def test_address_request_without_checkout(call, prospect_id, stripe_stub, address_emails):
+def test_address_request_is_emailed_and_paid_later(
+    call, prospect_id, stripe_stub, address_emails
+):
     summary, placed = _place(call, prospect_id, **ASK)
 
+    assert "You pay after the address arrives. We'll email you a link." in summary.splitlines()
     assert placed["checkout_url"] is None
-    assert placed["message"] == "The recipient has not been emailed yet."
-    assert not any("Stripe Checkout" in line for line in summary.splitlines())
+    assert placed["message"] == (
+        "We emailed dana@example.com to ask for the shipping address. Nothing is charged yet. "
+        "When the address arrives, we'll email the seller a link to pay, and the gift ships "
+        "after that."
+    )
     # The facts behind the message.
-    assert address_emails == []
+    assert address_emails == ["dana@example.com"]
     assert stripe_stub.session_create_calls == []
 
 
-def test_full_address_with_checkout(call, prospect_id, stripe_stub):
+def test_full_address_returns_our_pay_link(call, prospect_id, stripe_stub, address_emails):
     summary, placed = _place(call, prospect_id, **SHIP)
 
-    assert placed["checkout_url"]
+    assert "/pay/" in placed["checkout_url"]
+    assert "stripe" not in placed["checkout_url"]
     assert placed["message"] == (
-        "The gift is not paid for yet. Paying on the Stripe Checkout link charges the card "
-        "right away, and the gift is then queued."
+        "The gift is not paid for yet. Paying at checkout_url charges the card right away, "
+        "and the gift is then queued."
     )
-    assert "After confirm you will get a Stripe Checkout link to pay." in summary.splitlines()
+    assert "After confirm you will get a link to pay on Stripe Checkout." in summary.splitlines()
+    assert address_emails == []

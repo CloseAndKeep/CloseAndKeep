@@ -336,7 +336,9 @@ Bob Jones,bob@example.com,12,,,,,,,`}</pre>
                 <p className="text-sm text-stone-600">
                   {needsAddress.length === 1
                     ? "1 order needs an address."
-                    : `${needsAddress.length} orders need an address.`}
+                    : `${needsAddress.length} orders need an address.`}{" "}
+                  We&apos;re emailing each recipient for it. When one arrives, we&apos;ll email
+                  you a link to pay.
                 </p>
                 <ul className="mt-3 divide-y divide-emerald-100/80 overflow-hidden rounded-xl border border-emerald-200/70 bg-white">
                   {needsAddress.map((order) => (

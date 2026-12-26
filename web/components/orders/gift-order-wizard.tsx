@@ -362,12 +362,11 @@ export function GiftOrderWizard() {
                   );
                 })}
               </div>
-              {requestAddress ? null : (
-                <p className="mt-2 text-xs text-stone-500">
-                  You pay once at Stripe checkout when you submit. Have a code? Enter it on the
-                  Stripe checkout page.
-                </p>
-              )}
+              <p className="mt-2 text-xs text-stone-500">
+                {requestAddress
+                  ? "You pay after the recipient sends their address. We'll email you a link."
+                  : "You pay once at Stripe checkout when you submit. Have a code? Enter it on the Stripe checkout page."}
+              </p>
               {selectedPack ? (
                 <p className="mt-2 text-sm font-medium text-espresso">
                   Order total: {selectedPriceLabel ?? "shown at checkout"}
@@ -492,7 +491,7 @@ export function GiftOrderWizard() {
                   placeholder={selectedProspect?.email ?? "recipient@company.com"}
                 />
                 <p className="mt-1 text-xs text-stone-500">
-                  If you leave this blank, you&apos;ll get a redeem code after checkout to share
+                  If you leave this blank, you&apos;ll get a redeem code on the order page to share
                   yourself. With an email, we send them a link and include the code as a backup.
                 </p>
               </div>
@@ -576,12 +575,11 @@ export function GiftOrderWizard() {
               <p className="text-xs font-semibold uppercase text-stone-500">Note</p>
               <p className="text-stone-700 whitespace-pre-line">{note}</p>
             </div>
-            {requestAddress ? null : (
-              <p className="text-stone-500">
-                Submitting saves your order and opens Stripe to pay once. Fulfillment starts after
-                payment. Have a code? Enter it on the Stripe checkout page.
-              </p>
-            )}
+            <p className="text-stone-500">
+              {requestAddress
+                ? "Submitting asks the recipient for their address. When it arrives, we'll email you a link to pay, and the cookies ship after that."
+                : "Submitting saves your order and opens Stripe to pay once. Fulfillment starts after payment. Have a code? Enter it on the Stripe checkout page."}
+            </p>
           </div>
         )}
       </div>
