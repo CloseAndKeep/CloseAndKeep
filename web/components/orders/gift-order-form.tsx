@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { hasCardPagePolicy } from "@/lib/card-pages";
 import { cookiePacks, labelForGiftId } from "@/lib/gift-catalog";
 import { GIFT_NOTE_MAX_LENGTH } from "@/lib/gift-notes";
 import { formatGiftPrice, useGiftPrices } from "@/lib/gifts";
@@ -56,6 +57,11 @@ export function GiftOrderForm() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { byId: priceById } = useGiftPrices();
+
+  // Address search needs Google, which a card page's policy blocks until the next full load.
+  useEffect(() => {
+    if (hasCardPagePolicy()) window.location.reload();
+  }, []);
 
   // Keep link / typed values; only fill blanks from the prospect record.
   function applyProspect(prospect: Prospect) {

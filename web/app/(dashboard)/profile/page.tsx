@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Camera, UserRound } from "lucide-react";
+import { SavedCard } from "@/components/payment/saved-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { apiFetch, fetchErrorMessage } from "@/lib/api";
 
@@ -318,6 +319,8 @@ export default function ProfilePage() {
           </div>
         )}
       </div>
+
+      {!loading && me && !me.is_guest ? <SavedCard /> : null}
 
       {!loading && me && !me.is_guest && me.crm_connected ? (
         <div className="mt-6 rounded-2xl border border-stone-200/90 bg-white/90 p-8 shadow-sm">

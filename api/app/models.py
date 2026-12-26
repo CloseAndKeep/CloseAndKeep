@@ -1,6 +1,6 @@
 from datetime import datetime, UTC
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, UniqueConstraint, func
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -19,6 +19,7 @@ class UserModel(Base):
     auto_order_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     # cookies-4 | cookies-12 when auto_order_enabled.
     auto_order_gift_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # From monthly billing, which is gone. Not used: see PaymentCardModel.
     stripe_default_payment_method_id: Mapped[str | None] = mapped_column(
         String(255), nullable=True
     )
@@ -71,6 +72,58 @@ class ApiKeyModel(Base):
     )
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PaymentCardModel(Base):
+    """A card a seller entered in our form. Stripe holds the number; see app/cards.py."""
+
+    __tablename__ = "payment_cards"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    owner_user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    setup_intent_id: Mapped[str] = mapped_column(
+        String(255), nullable=False, unique=True, index=True
+    )
+    # Null until the seller finishes the card form.
+    payment_method_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    brand: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    last4: Mapped[str | None] = mapped_column(String(4), nullable=True)
+    # apple_pay | google_pay | link
+    wallet: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # True when the seller ticked "Save this card for future gifts".
+    saved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    failed_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)
+    )
+    # We stopped using it, then Stripe confirmed it's deleted.
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PaymentAgreementModel(Base):
+    """What a seller agreed to about their card, word for word. Rows are never edited."""
+
+    __tablename__ = "payment_agreements"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    owner_user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # save_card
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    # Where they agreed: web | csv | claude | api | crm | profile
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    amount_cents: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    card_brand: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    card_last4: Mapped[str | None] = mapped_column(String(4), nullable=True)
+    agreed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)
+    )
 
 
 class ProspectModel(Base):

@@ -54,6 +54,18 @@ from .integrations.reminders import (
     process_stage_completed_reminder,
     retry_failed_auto_order,
 )
+from .cards import (
+    SAVE_CARD_AGREEMENT,
+    card_form_failed,
+    card_label,
+    card_removed_at_stripe,
+    card_updated_at_stripe,
+    confirm_card,
+    remove_card,
+    save_card,
+    saved_card,
+    start_card_setup,
+)
 from .models import (
     ApiKeyModel,
     CrmReminderEventModel,
@@ -66,6 +78,7 @@ from .models import (
 from .fulfillment import notify_seller_status_change
 from .jobs.address_request_followups import send_due_address_request_followups
 from .jobs.notify_dead_letters import retry_notify_dead_letters
+from .jobs.payments import run_payment_housekeeping
 from .notify_dead_letter import list_ops_notify_dead_letters
 from .order_email import send_orderer_gift_declined
 from .rate_limit import client_ip, limiter
@@ -405,6 +418,20 @@ class BillingPrefsUpdateRequest(BaseModel):
         if normalized not in AUTO_ORDER_GIFT_IDS:
             raise ValueError("auto_order_gift_id must be 'cookies-4' or 'cookies-12'")
         return normalized
+
+
+class SavedCardResponse(BaseModel):
+    label: str | None = None
+
+
+class CardSetupResponse(BaseModel):
+    client_secret: str
+    publishable_key: str
+    save_card_agreement: str = SAVE_CARD_AGREEMENT
+
+
+class SaveCardRequest(BaseModel):
+    setup_intent_id: str = Field(min_length=1, max_length=255)
 
 
 class AddressRequestPublicResponse(BaseModel):
@@ -1101,6 +1128,31 @@ def get_current_admin(
     return current_user
 
 
+def get_browser_user(
+    request: Request,
+    current_user: UserModel = Depends(get_current_user),
+) -> UserModel:
+    """Cards and placing an order need the person themselves, not an API key."""
+    if getattr(request.state, "auth_method", None) == "api_key":
+        raise HTTPException(
+            status_code=403,
+            detail="This needs a signed-in browser session, not an API key.",
+        )
+    return current_user
+
+
+def _enforce_card_setup_rate_limit(request: Request, user: UserModel) -> None:
+    window = settings.rate_limit_card_setup_window_seconds
+    limiter.check(
+        f"card-setup:user:{user.id}", limit=settings.rate_limit_card_setup, window_seconds=window
+    )
+    limiter.check(
+        f"card-setup:ip:{client_ip(request)}",
+        limit=settings.rate_limit_card_setup_ip,
+        window_seconds=window,
+    )
+
+
 def _enforce_api_key_create_rate_limit(request: Request, user: UserModel) -> None:
     limiter.check(
         f"api-key-create:user:{user.id}",
@@ -1189,6 +1241,16 @@ def run_notify_dead_letters(
     """Retry failed ops new-order Resend emails for paid orders."""
     _require_cron_secret(request)
     return retry_notify_dead_letters(db)
+
+
+@app.post("/internal/jobs/payments")
+def run_payments_job(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Payment housekeeping. Never charges a card."""
+    _require_cron_secret(request)
+    return run_payment_housekeeping(db)
 
 
 @app.get("/internal/jobs/notify-dead-letters")
@@ -1494,6 +1556,59 @@ def update_billing_prefs(
     return _me_response(current_user, db)
 
 
+def _require_account_for_card(user: UserModel) -> None:
+    if user.role == "guest":
+        raise HTTPException(
+            status_code=403, detail="Guest accounts can't save a card. Please create an account."
+        )
+
+
+@app.get("/auth/me/card", response_model=SavedCardResponse)
+def get_my_card(
+    current_user: UserModel = Depends(get_browser_user),
+    db: Session = Depends(get_db),
+) -> SavedCardResponse:
+    card = saved_card(current_user, db)
+    return SavedCardResponse(label=card_label(card) if card else None)
+
+
+@app.post("/auth/me/card/setup", response_model=CardSetupResponse)
+def set_up_my_card(
+    request: Request,
+    current_user: UserModel = Depends(get_browser_user),
+    db: Session = Depends(get_db),
+) -> CardSetupResponse:
+    """Open the card form. Makes no charge."""
+    _require_account_for_card(current_user)
+    _enforce_card_setup_rate_limit(request, current_user)
+    return CardSetupResponse(**start_card_setup(current_user, db))
+
+
+@app.put("/auth/me/card", response_model=SavedCardResponse)
+def save_my_card(
+    payload: SaveCardRequest,
+    current_user: UserModel = Depends(get_browser_user),
+    db: Session = Depends(get_db),
+) -> SavedCardResponse:
+    """Save the card from a finished form, replacing any saved one. Makes no charge."""
+    _require_account_for_card(current_user)
+    card = confirm_card(current_user, payload.setup_intent_id, db)
+    save_card(card, source="profile", db=db)
+    db.commit()
+    return SavedCardResponse(label=card_label(card))
+
+
+@app.delete("/auth/me/card", response_model=SavedCardResponse)
+def delete_my_card(
+    current_user: UserModel = Depends(get_browser_user),
+    db: Session = Depends(get_db),
+) -> SavedCardResponse:
+    card = saved_card(current_user, db)
+    if card:
+        remove_card(card, db)
+    return SavedCardResponse()
+
+
 @app.get("/auth/me/avatar")
 def get_my_avatar(current_user: UserModel = Depends(get_current_user)) -> Response:
     if not current_user.avatar_data:
@@ -1613,7 +1728,7 @@ def delete_api_key(
 
 
 @app.post("/billing/webhook")
-async def stripe_webhook(request: Request) -> dict[str, bool]:
+async def stripe_webhook(request: Request, db: Session = Depends(get_db)) -> dict[str, bool]:
     ensure_stripe_webhook_configured()
     payload = await request.body()
     signature = request.headers.get("Stripe-Signature")
@@ -1627,11 +1742,15 @@ async def stripe_webhook(request: Request) -> dict[str, bool]:
         # Raised by construct_event when the request body is not valid JSON.
         raise HTTPException(status_code=400, detail="Invalid Stripe webhook payload.")
 
-    if event["type"] in {
-        "checkout.session.completed",
-        "checkout.session.async_payment_succeeded",
-    }:
-        alert_late_checkout_payment(event["data"]["object"])
+    event_type, payload_object = event["type"], event["data"]["object"]
+    if event_type in {"checkout.session.completed", "checkout.session.async_payment_succeeded"}:
+        alert_late_checkout_payment(payload_object)
+    elif event_type == "setup_intent.setup_failed":
+        card_form_failed(payload_object, db)
+    elif event_type == "payment_method.detached":
+        card_removed_at_stripe(payload_object, db)
+    elif event_type in {"payment_method.automatically_updated", "payment_method.updated"}:
+        card_updated_at_stripe(payload_object, db)
 
     return {"received": True}
 

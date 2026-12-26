@@ -34,6 +34,8 @@ class Settings(BaseModel):
         if email.strip()
     }
     stripe_secret_key: str = os.getenv("STRIPE_SECRET_KEY", "")
+    # Sent to the browser with each card form; safe to share.
+    stripe_publishable_key: str = os.getenv("STRIPE_PUBLISHABLE_KEY", "")
     stripe_webhook_secret: str = os.getenv("STRIPE_WEBHOOK_SECRET", "")
     # Default one-time price when a per-pack price env var is not set.
     stripe_price_id: str = os.getenv("STRIPE_PRICE_ID", "")
@@ -68,6 +70,12 @@ class Settings(BaseModel):
     rate_limit_order_create_ip: int = int(os.getenv("RATE_LIMIT_ORDER_CREATE_IP", "60"))
     rate_limit_order_create_ip_window_seconds: int = int(
         os.getenv("RATE_LIMIT_ORDER_CREATE_IP_WINDOW_SECONDS", "60")
+    )
+    # Card forms opened, so our form can't be used to test stolen cards.
+    rate_limit_card_setup: int = int(os.getenv("RATE_LIMIT_CARD_SETUP", "10"))
+    rate_limit_card_setup_ip: int = int(os.getenv("RATE_LIMIT_CARD_SETUP_IP", "30"))
+    rate_limit_card_setup_window_seconds: int = int(
+        os.getenv("RATE_LIMIT_CARD_SETUP_WINDOW_SECONDS", "3600")
     )
     # Auth endpoints (login / signup / guest) — IP + email buckets.
     rate_limit_auth_ip: int = int(os.getenv("RATE_LIMIT_AUTH_IP", "30"))

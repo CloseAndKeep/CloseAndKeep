@@ -63,6 +63,8 @@ services:
         sync: false
       - key: STRIPE_SECRET_KEY
         sync: false
+      - key: STRIPE_PUBLISHABLE_KEY
+        sync: false
       - key: STRIPE_WEBHOOK_SECRET
         sync: false
       - key: STRIPE_PRICE_ID
@@ -137,4 +139,32 @@ services:
       - key: RESEND_FROM
         sync: false
       - key: ORDER_NOTIFICATION_TO
+        sync: false
+
+  # Every 10 minutes: payment housekeeping, such as deleting cards nothing needs.
+  # It never charges a card.
+  - type: cron
+    name: closeandkeep-payments
+    runtime: python
+    region: oregon
+    rootDir: api
+    schedule: "*/10 * * * *"
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m app.jobs.payments
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: WEB_BASE_URL
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM
+        sync: false
+      - key: ORDER_NOTIFICATION_TO
+        sync: false
+      - key: STRIPE_SECRET_KEY
         sync: false
