@@ -1,0 +1,95 @@
+web/app/(marketing)/page.tsx
+  s_47a5a650069fc8::t_1e5ee1d73c98e9 135-136
+Architecture.MD
+  s_47a5a650069fc8::t_32676c75ba62bd 13,15,17,19,24-28,65,128,158,161-164,168,278-279,281-283,285,347,357,360,518-521,529,546,640-641,656
+web/app/(dashboard)/api-keys/page.tsx
+  s_47a5a650069fc8::t_1e5ee1d73c98e9 111
+ai-helper-order-cookies/INSTRUCTIONS.md
+  s_47a5a650069fc8::t_1e5ee1d73c98e9 46
+docs/next-feature-brief.md
+  s_47a5a650069fc8::t_11873ff3cd3b6a 71,73
+  s_47a5a650069fc8::t_32676c75ba62bd 10-12,24,38,47
+docs/ai-helper-order-cookies.md
+  s_47a5a650069fc8::t_32676c75ba62bd 3,29,70
+README.md
+  s_47a5a650069fc8::t_32676c75ba62bd 78,80,99,107,119
+SoftwareRequirements.MD
+  s_47a5a650069fc8::t_32676c75ba62bd 7,19,114,125-126,129-143,159,163,166-167,169,275,284-285,291,296,425,469-472,507,562
+web/app/(marketing)/developers/ai/page.tsx
+  s_47a5a650069fc8::t_1e5ee1d73c98e9 59,92-95,98,177-179,187,265-266
+.cursor/rules/web.mdc
+  s_47a5a650069fc8::t_32676c75ba62bd 43
+api/tests/test_skill_gift_order_examples.py
+  s_47a5a650069fc8::t_69f11133c15fd2 51
+skills/closeandkeep-orders/references/openapi-orders.yaml
+  s_47a5a650069fc8::t_1e5ee1d73c98e9 6-8,71
+web/app/(dashboard)/profile/page.tsx
+  s_47a5a650069fc8::t_1e5ee1d73c98e9 362
+web/app/(marketing)/privacy/page.tsx
+  s_47a5a650069fc8::t_1e5ee1d73c98e9 25,60-63,113-114,295-298,312
+Test.MD
+  s_47a5a650069fc8::t_32676c75ba62bd 31,50,55,138-139,145,147-151,156,160,162-163,356,388-389
+AGENTS.md
+  s_47a5a650069fc8::t_32676c75ba62bd 9-10,30
+docs/custom-crm-setup.md
+  s_47a5a650069fc8::t_32676c75ba62bd 108,145,154-155,159,175,205,264,266-267,270,286,302
+skills/closeandkeep-orders/references/api-cheat-sheet.md
+  s_47a5a650069fc8::t_1e5ee1d73c98e9 11
+web/app/(marketing)/pricing/layout.tsx
+  s_47a5a650069fc8::t_1e5ee1d73c98e9 6,14
+web/app/(marketing)/terms/page.tsx
+  s_47a5a650069fc8::t_1e5ee1d73c98e9 25,91-107,113,118,132-133
+.cursor/rules/api.mdc
+  s_47a5a650069fc8::t_32676c75ba62bd 38-39,48
+docs/bakery-fulfill-later.md
+  s_47a5a650069fc8::t_32676c75ba62bd 31-32,38,80
+web/app/(marketing)/developers/page.tsx
+  s_47a5a650069fc8::t_1e5ee1d73c98e9 8,16,28-30,69-74,107,134-135,144,146
+docs/headless-ai-orders.md
+  s_47a5a650069fc8::t_32676c75ba62bd 15,23,30-33,48,69,81,143,145,210,260,265,274,280
+web/public/ai-helper-order-cookies/INSTRUCTIONS.txt
+  s_47a5a650069fc8::t_1e5ee1d73c98e9 47
+USER_GUIDE.md
+  s_47a5a650069fc8::t_1e5ee1d73c98e9 5,171-173,247,265,315
+.cursor/skills/lab-notes/SKILL.md
+  s_47a5a650069fc8::t_32676c75ba62bd 31
+api/README.md
+  s_47a5a650069fc8::t_11873ff3cd3b6a 3
+web/app/(marketing)/pricing/page.tsx
+  s_47a5a650069fc8::t_1e5ee1d73c98e9 24-25,31-32,42,51
+.cursor/rules/user-guide.mdc
+  s_47a5a650069fc8::t_32676c75ba62bd 14-15
+web/app/(marketing)/support/page.tsx
+  s_47a5a650069fc8::t_1e5ee1d73c98e9 44,54-56
+DECISIONS.md
+  s_47a5a650069fc8::t_32676c75ba62bd 16,18,20-24,28,38-39,55,88,100,107-117
+skills/closeandkeep-orders/SKILL.md
+  s_47a5a650069fc8::t_1e5ee1d73c98e9 28,30,95-97,106-113
+  s_47a5a650069fc8::t_2bb65c221a7da6 114
+render.yaml
+  s_47a5a650069fc8::t_11873ff3cd3b6a 121
+TaskList.MD
+  s_47a5a650069fc8::t_32676c75ba62bd 28,32,127,172,177-183,248,319
+web/app/llms.txt/route.ts
+  s_47a5a650069fc8::t_1e5ee1d73c98e9 12,18
+web/README.md
+  s_47a5a650069fc8::t_32676c75ba62bd 29
+skills/closeandkeep-orders/evals.md
+  s_47a5a650069fc8::t_1e5ee1d73c98e9 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "246106daa6472c30ee70225549cb72f6457c9fa3",
+  "prompts": {},
+  "sessions": {
+    "s_47a5a650069fc8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "83e99829-56ee-4258-a383-03e12a2f4d3e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
