@@ -2,9 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
 import { ExpiredAddressRequests } from "@/components/dashboard/expired-address-requests";
-import { CheckoutCanceledNotice } from "@/components/orders/checkout-notices";
 import { PageHeader } from "@/components/ui/page-header";
 import { apiFetch } from "@/lib/api";
 import { labelForGiftId } from "@/lib/gift-catalog";
@@ -28,8 +26,6 @@ type Prospect = {
 };
 
 export default function OrdersPage() {
-  const searchParams = useSearchParams();
-  const paymentNotice = searchParams.get("payment");
   const [orders, setOrders] = useState<GiftOrder[]>([]);
   const [prospects, setProspects] = useState<Prospect[]>([]);
   const [loading, setLoading] = useState(true);
@@ -98,12 +94,6 @@ export default function OrdersPage() {
         }
       />
 
-      {paymentNotice === "success" ? (
-        <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          Payment received.
-        </p>
-      ) : null}
-      {paymentNotice === "cancel" ? <CheckoutCanceledNotice /> : null}
       {error ? (
         <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
           {error}
@@ -172,7 +162,7 @@ export default function OrdersPage() {
                     <>
                       <p className="font-medium text-espresso">No orders yet</p>
                       <p className="mt-1 text-sm text-stone-500">
-                        Send cookies after a pitch — pay once at checkout.
+                        Send cookies after a pitch.
                       </p>
                       <Link
                         href="/orders/new"

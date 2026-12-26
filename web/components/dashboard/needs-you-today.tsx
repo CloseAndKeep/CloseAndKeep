@@ -27,7 +27,7 @@ const BUCKETS = [
   {
     key: "unpaid",
     title: "Unpaid",
-    hint: "Finish checkout so the gift can move.",
+    hint: "Not paid for yet.",
   },
   {
     key: "no_address",
@@ -111,7 +111,7 @@ export function NeedsYouToday() {
     <section className="mt-10 rounded-2xl border border-stone-200/90 bg-white/80 p-6 shadow-sm">
       <h2 className="font-display text-xl text-espresso">Needs you today</h2>
       <p className="mt-2 text-sm text-stone-600">
-        Unpaid checkouts, gifts waiting on an address, and orders that just shipped.
+        Unpaid orders, gifts waiting on an address, and orders that just shipped.
       </p>
 
       {error ? (

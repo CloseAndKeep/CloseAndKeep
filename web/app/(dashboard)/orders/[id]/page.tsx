@@ -2,13 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
-import {
-  CheckoutCanceledNotice,
-  ORDER_NOT_PLACED_MESSAGE,
-} from "@/components/orders/checkout-notices";
+import { useParams } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
-import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api";
 import { labelForGiftId } from "@/lib/gift-catalog";
 import { formatGiftPrice, useGiftPrices } from "@/lib/gifts";
@@ -42,13 +37,9 @@ type Prospect = {
 
 export default function OrderDetailPage() {
   const params = useParams<{ id: string }>();
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const paymentNotice = searchParams.get("payment");
   const [order, setOrder] = useState<GiftOrder | null>(null);
   const [prospect, setProspect] = useState<Prospect | null>(null);
   const [loading, setLoading] = useState(true);
-  const [payLoading, setPayLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { byId: priceById } = useGiftPrices();
 
@@ -79,34 +70,10 @@ export default function OrderDetailPage() {
   }, [params.id]);
 
   useEffect(() => {
-    if (paymentNotice === "success") {
-      router.replace("/orders?payment=success");
-    }
-  }, [paymentNotice, router]);
-
-  useEffect(() => {
     if (params.id) {
       void loadOrder();
     }
   }, [params.id, loadOrder]);
-
-  async function completePayment() {
-    if (!order) return;
-    setPayLoading(true);
-    setError(null);
-    try {
-      const data = await apiFetch<{ checkout_url: string }>(`/gift-orders/${order.id}/checkout`, {
-        method: "POST",
-        errorMessage: "Unable to start checkout.",
-      });
-      window.location.href = data.checkout_url;
-    } catch (payError) {
-      const message =
-        payError instanceof Error ? payError.message : "Unable to start checkout.";
-      setError(message);
-      setPayLoading(false);
-    }
-  }
 
   if (loading) {
     return <p className="text-sm text-stone-500">Loading order...</p>;
@@ -130,8 +97,6 @@ export default function OrderDetailPage() {
 
   const priceLabel = formatGiftPrice(priceById.get(order.gift_id));
   const awaitingAddress = order.status === "no_address";
-  const needsCheckout =
-    order.payment_status === "pending" && !awaitingAddress;
 
   return (
     <>
@@ -140,40 +105,10 @@ export default function OrderDetailPage() {
         description={`Submitted ${new Date(order.requested_at).toLocaleString()}`}
       />
 
-      {paymentNotice === "success" && order.payment_status === "paid" ? (
-        <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          Payment received. Your order is queued for fulfillment.
-        </p>
-      ) : null}
-      {paymentNotice === "success" && needsCheckout ? (
-        <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          Payment is processing. Refresh in a moment if status does not update.
-        </p>
-      ) : null}
-      {/* The checkout panel below already carries this message; do not show it twice. */}
-      {paymentNotice === "cancel" && !needsCheckout ? <CheckoutCanceledNotice /> : null}
       {error ? (
         <p className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           {error}
         </p>
-      ) : null}
-
-      {needsCheckout ? (
-        <div className="mb-6 rounded-2xl border border-amber-200/90 bg-amber-50/60 p-6">
-          <h2 className="font-medium text-espresso">Payment required</h2>
-          <p className="mt-2 text-sm text-stone-600">
-            {ORDER_NOT_PLACED_MESSAGE}
-          </p>
-          <Button
-            type="button"
-            variant="primary"
-            className="mt-4"
-            disabled={payLoading}
-            onClick={completePayment}
-          >
-            {payLoading ? "Redirecting..." : "Complete checkout"}
-          </Button>
-        </div>
       ) : null}
 
       {awaitingAddress ? (

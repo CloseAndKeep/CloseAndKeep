@@ -197,7 +197,7 @@ def test_junk_email_without_address_holds_and_emails_ae(auth_client, monkeypatch
         "app.integrations.reminders.send_auto_order_held_junk",
         lambda **kwargs: held.append(kwargs),
     )
-    monkeypatch.setattr("app.integrations.reminders.send_auto_order_checkout", lambda **_k: None)
+    monkeypatch.setattr("app.integrations.reminders.send_auto_order_started", lambda **_k: None)
     monkeypatch.setattr("app.integrations.reminders.send_cookie_reminder", lambda **_k: None)
 
     body = _run_reminder(connection_id, opportunity_id="006NOEMAIL", contact_email="")

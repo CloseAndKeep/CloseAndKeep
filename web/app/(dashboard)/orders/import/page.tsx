@@ -58,7 +58,6 @@ export default function ImportOrdersPage() {
   const [error, setError] = useState<string | null>(null);
   const [rowErrors, setRowErrors] = useState<ImportError[]>([]);
   const [created, setCreated] = useState<CreatedOrder[] | null>(null);
-  const [batchCheckoutUrl, setBatchCheckoutUrl] = useState<string | null>(null);
 
   const withAddress = useMemo(
     () => (created ?? []).filter((order) => Boolean(order.shipping_address)),
@@ -71,7 +70,6 @@ export default function ImportOrdersPage() {
 
   function chooseFile(next: File | null) {
     setCreated(null);
-    setBatchCheckoutUrl(null);
     setRowErrors([]);
     if (!next) {
       setFile(null);
@@ -123,13 +121,11 @@ export default function ImportOrdersPage() {
     setError(null);
     setRowErrors([]);
     setCreated(null);
-    setBatchCheckoutUrl(null);
     try {
       const body = new FormData();
       body.append("file", file);
       const data = await apiFetch<{
         created?: CreatedOrder[];
-        batch_checkout_url?: string | null;
       }>("/gift-orders/import", {
         method: "POST",
         body,
@@ -137,7 +133,6 @@ export default function ImportOrdersPage() {
       });
 
       setCreated(data.created ?? []);
-      setBatchCheckoutUrl(data.batch_checkout_url ?? null);
       setFile(null);
     } catch (uploadError) {
       if (uploadError instanceof ApiError) {
@@ -242,7 +237,7 @@ Bob Jones,bob@example.com,12,,,,,,,`}</pre>
         >
           <h2 className="text-base font-semibold text-espresso">Upload</h2>
           <p className="mt-1 text-sm text-stone-600">
-            Rows with an address are charged together in one Stripe checkout. {CSV_SAVE_HINT}
+            {CSV_SAVE_HINT}
           </p>
           <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
             <input
@@ -294,18 +289,11 @@ Bob Jones,bob@example.com,12,,,,,,,`}</pre>
               Created {created.length} order{created.length === 1 ? "" : "s"}
             </h2>
 
-            {batchCheckoutUrl && withAddress.length > 0 ? (
+            {withAddress.length > 0 ? (
               <div className="mt-4 rounded-xl border border-emerald-200/80 bg-white px-4 py-4">
                 <p className="text-sm text-stone-600">
-                  {withAddress.length} order{withAddress.length === 1 ? "" : "s"} with an address 
-                  pay once for all of them.
+                  {withAddress.length} order{withAddress.length === 1 ? "" : "s"} with an address.
                 </p>
-                <a
-                  href={batchCheckoutUrl}
-                  className="mt-3 inline-flex rounded-full bg-wood px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-wood-dark"
-                >
-                  Pay {withAddress.length} order{withAddress.length === 1 ? "" : "s"} together
-                </a>
                 <ul className="mt-4 divide-y divide-stone-100 border-t border-stone-100">
                   {withAddress.map((order) => (
                     <li key={order.id} className="flex items-center justify-between gap-3 py-2">

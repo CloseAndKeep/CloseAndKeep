@@ -123,7 +123,6 @@ def test_resend_emails_a_new_link(auth_client, prospect_id, stripe_stub, monkeyp
     assert body["payment_status"] == "pending"
     assert body["redeem_code"]
     assert body["redeem_code"] != old_code
-    assert stripe_stub.session_create_calls == []
 
     with SessionLocal() as db:
         row = db.get(GiftOrderModel, order["id"])

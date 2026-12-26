@@ -30,7 +30,7 @@ _TEST_DB_FD, _TEST_DB_PATH = tempfile.mkstemp(prefix="closeandkeep_test_", suffi
 os.close(_TEST_DB_FD)
 os.environ["DATABASE_URL"] = f"sqlite:///{_TEST_DB_PATH}"
 
-# Seed payment/email config so the checkout code paths execute. The Stripe SDK
+# Seed payment/email config so the payment code paths execute. The Stripe SDK
 # is stubbed per-test, so these values are never sent anywhere.
 os.environ.setdefault("STRIPE_SECRET_KEY", "sk_test_dummy")
 os.environ.setdefault("STRIPE_WEBHOOK_SECRET", "whsec_test_dummy")
@@ -87,31 +87,13 @@ class StripeStub:
     """
 
     def __init__(self) -> None:
-        self.session_create_calls: list[dict] = []
-        self.session_expire_calls: list[str] = []
         self.customer_create_calls: list[dict] = []
         self.customer_retrieve_calls: list[str] = []
         # Response returned by Customer.retrieve. Defaults to a live, existing
         # customer so a stored id is reused; set to None to simulate a customer
         # that does not exist in the current Stripe mode (raises InvalidRequest).
         self.retrieved_customer: dict | None = {"id": "cus_test_123"}
-        # Response returned by checkout.Session.create.
-        self.created_session = {
-            "id": "cs_test_created",
-            "url": "https://checkout.stripe.test/pay/cs_test_created",
-        }
-        # A replacement checkout (e.g. after one batch order is canceled) gets
-        # its own id so sibling lookups don't collide with the old session.
-        self._payment_session_seq = 0
-        # Response returned by checkout.Session.retrieve (used by session reuse
-        # and payment sync). Defaults to an open, unpaid session.
-        self.retrieved_session = {
-            "id": "cs_test_created",
-            "status": "open",
-            "payment_status": "unpaid",
-            "url": "https://checkout.stripe.test/pay/cs_test_created",
-        }
-        # Catalog price lookups used by amount verification on fulfill.
+        # Catalog price lookups shown in the app and locked on an order.
         self.retrieved_price = {
             "id": "price_default_test",
             "unit_amount": 100,
@@ -119,36 +101,6 @@ class StripeStub:
         }
 
     # --- fake Stripe SDK surface --------------------------------------------
-    def _session_create(self, **params):
-        self.session_create_calls.append(params)
-        self._payment_session_seq += 1
-        session = dict(self.created_session)
-        # Uniquify only while the stub still uses the default id. Tests that
-        # override created_session keep full control of the returned id/url.
-        if self._payment_session_seq > 1 and session.get("id") == "cs_test_created":
-            session_id = f"cs_test_created_{self._payment_session_seq}"
-            session["id"] = session_id
-            session["url"] = f"https://checkout.stripe.test/pay/{session_id}"
-        return session
-
-    def _session_retrieve(self, session_id, **_kwargs):
-        result = dict(self.retrieved_session)
-        result.setdefault("id", session_id)
-        return result
-
-    def _session_expire(self, session_id, **_kwargs):
-        """Like Stripe, only an open session can be expired."""
-        import stripe
-
-        self.session_expire_calls.append(session_id)
-        if self.retrieved_session.get("status") != "open":
-            raise stripe.error.InvalidRequestError(
-                "Only Checkout Sessions with a status in [\"open\"] can be expired.",
-                param=None,
-            )
-        self.retrieved_session = {**self.retrieved_session, "status": "expired", "url": None}
-        return dict(self.retrieved_session)
-
     def _price_retrieve(self, price_id, **_kwargs):
         result = dict(self.retrieved_price)
         result["id"] = price_id
@@ -177,9 +129,6 @@ def stripe_stub(monkeypatch):
     import stripe
 
     stub = StripeStub()
-    monkeypatch.setattr(stripe.checkout.Session, "create", staticmethod(stub._session_create))
-    monkeypatch.setattr(stripe.checkout.Session, "retrieve", staticmethod(stub._session_retrieve))
-    monkeypatch.setattr(stripe.checkout.Session, "expire", staticmethod(stub._session_expire))
     monkeypatch.setattr(stripe.Customer, "create", staticmethod(stub._customer_create))
     monkeypatch.setattr(stripe.Customer, "retrieve", staticmethod(stub._customer_retrieve))
     monkeypatch.setattr(stripe.Price, "retrieve", staticmethod(stub._price_retrieve))

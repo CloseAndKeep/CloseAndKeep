@@ -144,35 +144,6 @@ def test_duplicate_submit_creates_distinct_orders(auth_client, prospect_id, stri
 # --- §8.2 Notification on fulfillment ----------------------------------------
 
 
-def test_payment_triggers_notification_with_order_details(
-    auth_client, prospect_id, stripe_stub, monkeypatch
-):
-    payload = make_order_payload(prospect_id)
-    order = auth_client.post("/gift-orders", json=payload).json()
-
-    captured: dict = {}
-    import app.fulfillment as fulfillment
-
-    monkeypatch.setattr(
-        fulfillment, "send_new_order_notification", lambda **kw: captured.update(kw)
-    )
-
-    # Reading the order reconciles it to paid from Stripe, firing the email job.
-    stripe_stub.retrieved_session = {
-        "id": "cs_test_created",
-        "status": "complete",
-        "payment_status": "paid",
-        "amount_total": 100,
-        "currency": "usd",
-    }
-    auth_client.get(f"/gift-orders/{order['id']}")
-
-    assert captured["order_id"] == order["id"]
-    assert captured["recipient_name"] == payload["recipient_name"]
-    assert captured["shipping_address"] == payload["shipping_address"]
-    assert captured["note"] == payload["note"]
-
-
 def test_create_requires_authentication(client, stripe_stub):
     resp = client.post("/gift-orders", json=make_order_payload(1))
     assert resp.status_code == 401
@@ -215,48 +186,3 @@ def test_fulfillment_notifies_without_shipping_address(monkeypatch):
     assert len(sent) == 1
     assert sent[0]["order_id"] == 1
     assert sent[0]["shipping_address"] == ""
-
-
-def test_fulfillment_batch_sends_one_email(monkeypatch):
-    """CSV / shared Checkout should produce one ops digest, not N emails."""
-    from app.fulfillment import ManualEmailFulfillment
-    from datetime import UTC, datetime
-    from types import SimpleNamespace
-
-    singles: list = []
-    batches: list = []
-    monkeypatch.setattr(
-        "app.fulfillment.send_new_order_notification",
-        lambda **kw: singles.append(kw) or True,
-    )
-    monkeypatch.setattr(
-        "app.fulfillment.send_new_orders_batch_notification",
-        lambda **kw: batches.append(kw) or True,
-    )
-    provider = ManualEmailFulfillment()
-    now = datetime.now(UTC)
-    items = [
-        (
-            SimpleNamespace(
-                id=i,
-                shipping_address="1 Main" if i == 1 else None,
-                requested_at=now,
-                gift_id="cookies-4",
-                recipient_name=f"R{i}",
-                note="n",
-                status="queued",
-                payment_status="paid",
-            ),
-            SimpleNamespace(name=f"P{i}", email=f"p{i}@x.com", deal_status="open"),
-        )
-        for i in (1, 2)
-    ]
-    provider.submit_queued_orders_batch(
-        items,
-        owner=SimpleNamespace(email="o@x.com"),
-        db=None,
-    )
-    assert singles == []
-    assert len(batches) == 1
-    assert batches[0]["placed_by_email"] == "o@x.com"
-    assert [row["order_id"] for row in batches[0]["orders"]] == [1, 2]

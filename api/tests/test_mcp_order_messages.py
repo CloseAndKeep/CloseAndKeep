@@ -65,23 +65,16 @@ SHIP = {
 }
 
 
-def test_address_request_without_checkout(call, prospect_id, stripe_stub, address_emails):
-    summary, placed = _place(call, prospect_id, **ASK)
+def test_address_request_message(call, prospect_id, address_emails):
+    _summary, placed = _place(call, prospect_id, **ASK)
 
-    assert placed["checkout_url"] is None
     assert placed["message"] == "The recipient has not been emailed yet."
-    assert not any("Stripe Checkout" in line for line in summary.splitlines())
-    # The facts behind the message.
     assert address_emails == []
-    assert stripe_stub.session_create_calls == []
 
 
-def test_full_address_with_checkout(call, prospect_id, stripe_stub):
-    summary, placed = _place(call, prospect_id, **SHIP)
+def test_full_address_message(call, prospect_id):
+    _summary, placed = _place(call, prospect_id, **SHIP)
 
-    assert placed["checkout_url"]
     assert placed["message"] == (
-        "The gift is not paid for yet. Paying on the Stripe Checkout link charges the card "
-        "right away, and the gift is then queued."
+        "The gift is not paid for yet. The seller finishes the order on the CloseAndKeep website."
     )
-    assert "After confirm you will get a Stripe Checkout link to pay." in summary.splitlines()

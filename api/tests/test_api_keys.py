@@ -59,10 +59,8 @@ def test_bearer_key_can_create_prospect_and_order(make_client, stripe_stub):
     )
     assert order_resp.status_code == 201, order_resp.text
     data = order_resp.json()
-    assert data["checkout_url"].startswith("https://checkout.stripe.test/")
     assert data["status"] == "pending_payment"
     assert data["payment_status"] == "pending"
-    assert len(stripe_stub.session_create_calls) == 1
 
     get_resp = api.get(f"/gift-orders/{data['id']}", headers=headers)
     assert get_resp.status_code == 200

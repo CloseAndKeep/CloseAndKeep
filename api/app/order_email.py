@@ -233,154 +233,27 @@ def send_new_order_notification(
     )
 
 
-def send_new_orders_batch_notification(
-    *,
-    placed_by_email: str,
-    orders: list[dict[str, Any]],
-) -> bool:
-    """One ops email listing every order in a CSV/batch checkout.
-
-    Each item needs: order_id, requested_at, gift_id, recipient_name,
-    shipping_address, note, status, prospect_name, prospect_email,
-    prospect_deal_status, and optional payment_status.
-    """
+def send_ops_payment_alert(*, subject: str, details: dict[str, str], context: str) -> bool:
+    """Tell the team about money that needs a person to look at it."""
     to = list(settings.order_notification_to or [])
     if not to:
-        logger.warning(
-            "ORDER_NOTIFICATION_TO is empty; skipping batch new-order notification email."
-        )
+        logger.warning("ORDER_NOTIFICATION_TO is empty; skipping payment alert (%s).", context)
         return False
-    if not orders:
-        return False
-
-    missing_count = sum(
-        1 for item in orders if not _ops_order_has_address(item.get("shipping_address"))
+    rows = "".join(
+        f"<tr><th align='left' style='padding:4px 12px 4px 0;vertical-align:top'>"
+        f"{html.escape(label)}</th><td>{html.escape(value)}</td></tr>"
+        for label, value in details.items()
     )
-    count = len(orders)
-    if missing_count:
-        subject = (
-            f"New cookie orders ({count}) — {missing_count} missing address"
-            f"{'es' if missing_count != 1 else ''}"
-        )
-        heading = "New cookie orders — includes missing addresses"
-    else:
-        subject = f"New cookie orders ({count})"
-        heading = "New cookie orders"
-
-    esc = html.escape
-    text_blocks: list[str] = [
-        f"Placed_by_account: {placed_by_email}",
-        f"Order_count: {count}",
-        f"Missing_address_count: {missing_count}",
-        "",
-    ]
-    html_sections: list[str] = []
-
-    for index, item in enumerate(orders, start=1):
-        order_id = item.get("order_id")
-        requested_at = item.get("requested_at")
-        when = (
-            requested_at.isoformat(timespec="seconds")
-            if isinstance(requested_at, datetime)
-            else str(requested_at or "")
-        )
-        address_display = format_ops_shipping_address(item.get("shipping_address"))
-        missing = not _ops_order_has_address(item.get("shipping_address"))
-        payment_status = item.get("payment_status")
-        text_blocks.extend(
-            [
-                f"--- Order {index} of {count} ---",
-                f"Order_ID: {order_id}",
-                f"Requested_at: {when}",
-                f"Status: {item.get('status') or ''}",
-            ]
-        )
-        if payment_status:
-            text_blocks.append(f"Payment_status: {payment_status}")
-        if missing:
-            text_blocks.append("Address_status: MISSING — do not place bakery order yet")
-        text_blocks.extend(
-            [
-                f"Gift_or_pack_id: {item.get('gift_id') or ''}",
-                f"Prospect_name: {item.get('prospect_name') or ''}",
-                f"Prospect_email: {item.get('prospect_email') or ''}",
-                f"Prospect_deal_status: {item.get('prospect_deal_status') or ''}",
-                f"Recipient_name: {item.get('recipient_name') or ''}",
-                f"Shipping_address: {address_display}",
-                f"Gift_note: {item.get('note') or ''}",
-                "",
-            ]
-        )
-
-        address_html = esc(address_display).replace("\n", "<br/>")
-        note_html = esc(str(item.get("note") or "")).replace("\n", "<br/>")
-        missing_banner = (
-            "<p style='margin:0 0 8px;padding:8px 10px;background:#fff7ed;border:1px solid #fdba74;"
-            "border-radius:8px;color:#9a3412;font-size:13px'>"
-            "<strong>No shipping address yet.</strong> Do not place the bakery order yet."
-            "</p>"
-            if missing
-            else ""
-        )
-        payment_row = (
-            f"<tr><th align='left' style='padding:2px 12px 2px 0'>Payment status</th>"
-            f"<td>{esc(str(payment_status))}</td></tr>"
-            if payment_status
-            else ""
-        )
-        html_sections.append(
-            "<section style='margin:0 0 20px;padding:0 0 16px;border-bottom:1px solid #e7e5e4'>"
-            f"<h3 style='margin:0 0 8px'>Order #{esc(str(order_id))} "
-            f"({index} of {count})</h3>"
-            f"{missing_banner}"
-            "<table style='border-collapse:collapse'>"
-            f"<tr><th align='left' style='padding:2px 12px 2px 0'>Requested at</th>"
-            f"<td>{esc(when)}</td></tr>"
-            f"<tr><th align='left' style='padding:2px 12px 2px 0'>Status</th>"
-            f"<td>{esc(str(item.get('status') or ''))}</td></tr>"
-            f"{payment_row}"
-            f"<tr><th align='left' style='padding:2px 12px 2px 0'>Gift / pack ID</th>"
-            f"<td>{esc(str(item.get('gift_id') or ''))}</td></tr>"
-            f"<tr><th align='left' style='padding:2px 12px 2px 0'>Prospect</th>"
-            f"<td>{esc(str(item.get('prospect_name') or ''))} "
-            f"&lt;{esc(str(item.get('prospect_email') or ''))}&gt;</td></tr>"
-            f"<tr><th align='left' style='padding:2px 12px 2px 0'>Recipient</th>"
-            f"<td>{esc(str(item.get('recipient_name') or ''))}</td></tr>"
-            f"<tr><th align='left' style='padding:2px 12px 2px 0;vertical-align:top'>"
-            "Shipping address</th>"
-            f"<td style='white-space:pre-wrap'>{address_html}</td></tr>"
-            f"<tr><th align='left' style='padding:2px 12px 2px 0;vertical-align:top'>"
-            "Gift note</th>"
-            f"<td style='white-space:pre-wrap'>{note_html}</td></tr>"
-            "</table></section>"
-        )
-
-    text_body = "\n".join(text_blocks)
-    top_banner = (
-        "<p style='margin:0 0 16px;padding:10px 12px;background:#fff7ed;border:1px solid #fdba74;"
-        "border-radius:8px;color:#9a3412'>"
-        f"<strong>{missing_count} of {count} order(s) have no shipping address.</strong> "
-        "Those rows are marked below — do not place bakery orders for them yet."
-        "</p>"
-        if missing_count
-        else ""
-    )
-    html_body = (
-        "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px'>"
-        f"<h2 style='margin:0 0 8px'>{esc(heading)}</h2>"
-        f"<p style='margin:0 0 16px'>Placed by <strong>{esc(placed_by_email)}</strong> "
-        f"· {count} order(s)</p>"
-        f"{top_banner}"
-        f"{''.join(html_sections)}"
-        "</body></html>"
-    )
-    order_ids = ",".join(str(item.get("order_id")) for item in orders)
     return _send(
         to=to,
         subject=subject,
-        text_body=text_body,
-        html_body=html_body,
-        context=f"ops-new-order-batch order_ids={order_ids}",
+        text_body=_lines(**details),
+        html_body=(
+            "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px'>"
+            f"<h2 style='margin:0 0 12px'>{html.escape(subject)}</h2>"
+            f"<table style='border-collapse:collapse'>{rows}</table></body></html>"
+        ),
+        context=context,
     )
 
 
@@ -647,33 +520,30 @@ def send_orderer_receipt(
     )
 
 
-def send_auto_order_checkout(
+def send_auto_order_started(
     *,
     to_email: str,
     prospect_name: str,
     gift_label: str,
-    checkout_url: str,
     order_url: str,
 ) -> None:
-    """Notify the owner that CRM auto-order created a Checkout-pending order."""
+    """Tell the owner that a CRM stage started a cookie order that needs their review."""
     to = to_email.strip().lower()
     if not to:
         return
-    subject = f"Complete payment — cookies for {prospect_name}"
+    subject = f"Review your order — cookies for {prospect_name}"
     text_body = (
         f"We automatically started a cookie order for {prospect_name} ({gift_label}).\n\n"
-        f"Complete payment: {checkout_url}\n"
-        f"View order: {order_url}\n"
+        f"Review it: {order_url}\n"
     )
     esc = html.escape
     html_body = (
         "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px;line-height:1.5'>"
         f"<p>We automatically started a cookie order for <strong>{esc(prospect_name)}</strong> "
         f"({esc(gift_label)}).</p>"
-        f"<p><a href='{esc(checkout_url)}' style='display:inline-block;padding:10px 16px;"
+        f"<p><a href='{esc(order_url)}' style='display:inline-block;padding:10px 16px;"
         "background:#8B5E3C;color:#fff;text-decoration:none;border-radius:8px'>"
-        "Complete payment</a></p>"
-        f"<p><a href='{esc(order_url)}'>View order</a></p>"
+        "Review order</a></p>"
         "</body></html>"
     )
     _send(
@@ -681,7 +551,7 @@ def send_auto_order_checkout(
         subject=subject,
         text_body=text_body,
         html_body=html_body,
-        context="auto-order-checkout",
+        context="auto-order-started",
     )
 
 

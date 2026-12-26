@@ -23,7 +23,7 @@ from ..models import (
     UserModel,
 )
 from ..order_email import (
-    send_auto_order_checkout,
+    send_auto_order_started,
     send_auto_order_held_junk,
     send_cookie_reminder,
 )
@@ -32,11 +32,7 @@ from ..shipping_address import (
     parts_from_cookie_fields,
     shipping_address_values,
 )
-from ..stripe_payments import (
-    AUTO_ORDER_GIFT_IDS,
-    create_checkout_session_for_orders,
-    _gift_label,
-)
+from ..stripe_payments import AUTO_ORDER_GIFT_IDS, _gift_label
 from .contact_quality import (
     ADDRESS_USABLE,
     crm_address_quality,
@@ -422,27 +418,15 @@ def _create_auto_order(
 
     order_url = f"{settings.web_base_url.rstrip('/')}/orders/{order.id}"
 
-    checkout_url: str | None = None
-    if has_address:
-        try:
-            checkout_url = create_checkout_session_for_orders([order], owner, db)
-        except Exception:
-            logger.exception("Auto-order checkout failed order_id=%s", order.id)
-            db.delete(order)
-            db.commit()
-            return {"status": "error", "reason": "checkout_failed"}
-
-        send_auto_order_checkout(
-            to_email=owner.email,
-            prospect_name=prospect.name,
-            gift_label=_gift_label(gift_id),
-            checkout_url=checkout_url,
-            order_url=order_url,
-        )
+    send_auto_order_started(
+        to_email=owner.email,
+        prospect_name=prospect.name,
+        gift_label=_gift_label(gift_id),
+        order_url=order_url,
+    )
     return {
         "status": "auto_ordered",
         "order_id": order.id,
-        "checkout_url": checkout_url,
         "order_url": order_url,
         "order_status": order.status,
         "has_shipping_address": has_address,

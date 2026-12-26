@@ -1,15 +1,8 @@
-"""Fulfillment handoff after payment succeeds.
+"""Hands a gift to the people (or, later, the service) that send it.
 
-Payment and fulfillment stay decoupled on purpose:
-
-1. Stripe Checkout + webhook mark the order ``paid`` / ``queued``.
-2. This module is the only place that should talk to a gift vendor later
-   (e.g. a bakery API). Today it only notifies ops by email.
-
-When you add a bakery integration, implement a new provider that submits the
-order to the vendor, stores their id (e.g. on ``admin_notes`` or a dedicated
-column), and advances ``status`` toward ``ordered`` / ``shipped``. Keep that
-logic out of checkout creation and out of the public order API.
+This module is the only place that should talk to a gift vendor. Today it emails
+the team. When a vendor integration arrives, add a provider here and advance
+``status`` toward ``ordered`` / ``shipped``.
 """
 
 from __future__ import annotations
@@ -23,7 +16,6 @@ from .models import GiftOrderModel, ProspectModel, UserModel
 from .notify_dead_letter import ops_new_order_kwargs, record_ops_notify_dead_letter
 from .order_email import (
     send_new_order_notification,
-    send_new_orders_batch_notification,
     send_seller_order_delivered,
     send_seller_order_shipped,
 )
@@ -37,14 +29,6 @@ class FulfillmentProvider(Protocol):
         order: GiftOrderModel,
         *,
         prospect: ProspectModel,
-        owner: UserModel,
-        db: Session,
-    ) -> None: ...
-
-    def submit_queued_orders_batch(
-        self,
-        items: list[tuple[GiftOrderModel, ProspectModel]],
-        *,
         owner: UserModel,
         db: Session,
     ) -> None: ...
@@ -74,41 +58,6 @@ def _send_one_ops_notify(
         )
 
 
-def _send_batch_ops_notify(
-    items: list[tuple[GiftOrderModel, ProspectModel]],
-    *,
-    owner: UserModel,
-    db: Session,
-) -> None:
-    if not items:
-        return
-    if len(items) == 1:
-        order, prospect = items[0]
-        _send_one_ops_notify(order, prospect=prospect, owner=owner, db=db)
-        return
-
-    payload = [
-        ops_new_order_kwargs(order, prospect, owner) for order, prospect in items
-    ]
-    last_error: str | None = None
-    try:
-        ok = send_new_orders_batch_notification(
-            placed_by_email=owner.email,
-            orders=payload,
-        )
-    except Exception as exc:
-        logger.exception(
-            "Ops batch new-order notify raised for order_ids=%s",
-            [order.id for order, _prospect in items],
-        )
-        ok = False
-        last_error = f"{type(exc).__name__}: {exc}"
-    if ok is False:
-        error = last_error or "Ops batch new-order email was not accepted"
-        for order, _prospect in items:
-            record_ops_notify_dead_letter(db, order, last_error=error)
-
-
 class ManualEmailFulfillment:
     """MVP provider: email ops so a human can place the bakery order."""
 
@@ -123,15 +72,6 @@ class ManualEmailFulfillment:
         # Always notify so ops sees every paid order. Missing addresses are
         # marked clearly in the email body.
         _send_one_ops_notify(order, prospect=prospect, owner=owner, db=db)
-
-    def submit_queued_orders_batch(
-        self,
-        items: list[tuple[GiftOrderModel, ProspectModel]],
-        *,
-        owner: UserModel,
-        db: Session,
-    ) -> None:
-        _send_batch_ops_notify(items, owner=owner, db=db)
 
 
 def get_fulfillment_provider() -> FulfillmentProvider:
@@ -154,26 +94,6 @@ def dispatch_queued_fulfillment(
     except Exception:
         # Never roll back payment because fulfillment notify failed.
         logger.exception("Fulfillment provider failed for order %s", order.id)
-
-
-def dispatch_queued_fulfillment_batch(
-    items: list[tuple[GiftOrderModel, ProspectModel]],
-    *,
-    owner: UserModel,
-    db: Session,
-) -> None:
-    """One ops email for a CSV/batch of orders that share a payment event."""
-    if not items:
-        return
-    try:
-        get_fulfillment_provider().submit_queued_orders_batch(
-            items, owner=owner, db=db
-        )
-    except Exception:
-        logger.exception(
-            "Fulfillment batch provider failed for order_ids=%s",
-            [order.id for order, _prospect in items],
-        )
 
 
 def notify_seller_status_change(

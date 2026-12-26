@@ -43,7 +43,7 @@ def test_guest_cannot_request_recipient_address(client, stripe_stub):
     assert "guest" in resp.json()["detail"].lower()
 
 
-def test_request_address_creates_unpaid_order_without_checkout(
+def test_request_address_creates_unpaid_order(
     auth_client, prospect_id, stripe_stub
 ):
     resp = auth_client.post("/gift-orders", json=_request_payload(prospect_id))
@@ -54,8 +54,6 @@ def test_request_address_creates_unpaid_order_without_checkout(
     assert order["payment_status"] == "pending"
     assert order["shipping_address"] is None
     assert order["recipient_email"] == "dana@example.com"
-    assert order["checkout_url"] is None
-    assert stripe_stub.session_create_calls == []
 
 
 def test_address_request_email_has_links_and_sender(
@@ -146,15 +144,6 @@ def test_normal_order_still_requires_shipping_address(auth_client, prospect_id, 
     del payload["shipping_address"]
     resp = auth_client.post("/gift-orders", json=payload)
     assert resp.status_code == 422
-
-
-def test_no_address_order_cannot_be_checked_out(auth_client, prospect_id, stripe_stub):
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-
-    resp = auth_client.post(f"/gift-orders/{order['id']}/checkout")
-    assert resp.status_code == 400
-    assert "shipping address" in resp.json()["detail"].lower()
-    assert stripe_stub.session_create_calls == []
 
 
 def test_recipient_submit_records_address_and_waits_for_payment(
