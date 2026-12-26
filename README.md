@@ -18,9 +18,9 @@ scripts/setup.sh   # env files, Python and web packages, Portless, local SQLite 
 scripts/dev.sh     # API and web app together; Ctrl-C stops both
 ```
 
-`setup.sh` is safe to re-run and takes a few seconds in a git worktree (web packages are cloned from the main checkout when the lockfile matches). It creates `admin@example.com` / `devpassword123` in the local database only (an admin when `ADMIN_EMAILS` includes it).
+`setup.sh` is safe to re-run. In a git worktree it takes a few seconds, because web packages are cloned from the main checkout when they match; a separate clone runs `npm ci` the first time. It creates `admin@example.com` / `devpassword123` in the local database only (an admin when `ADMIN_EMAILS` includes it).
 
-`dev.sh` uses [Portless](https://portless.sh) so every checkout gets its own URLs and several worktrees can run at once: `http://closeandkeep.localhost:1355` (API at `http://api.closeandkeep.localhost:1355`), or `http://<branch>.closeandkeep.localhost:1355` in a worktree, where `<branch>` is the last part of the branch name. `PORTLESS=0 scripts/dev.sh` uses `localhost:3000` and `:8000` instead. Stripe webhooks are not forwarded; run `stripe listen` yourself when testing payments.
+`dev.sh` uses [Portless](https://portless.sh) so every checkout gets its own URLs and several worktrees can run at once: `http://closeandkeep.localhost:1356` (API at `http://api.closeandkeep.localhost:1356`), or `http://<branch>.closeandkeep.localhost:1356` in a worktree or clone on another branch, where `<branch>` is the last part of the branch name. It runs its own Portless proxy on port 1356. `PORTLESS=0 scripts/dev.sh` uses `localhost:3000` and `:8000` instead. Stripe webhooks are not forwarded; run `stripe listen` yourself when testing payments.
 
 Manual setup:
 
