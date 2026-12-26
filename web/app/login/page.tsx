@@ -2,12 +2,18 @@
 
 import { Suspense, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { GoogleSignInSection } from "@/components/auth/google-sign-in-button";
 import { MagicLinkForm } from "@/components/auth/magic-link-form";
 import { BrandLogo } from "@/components/brand-logo";
+import { Button } from "@/components/ui/button";
+import { apiFetch, fetchErrorMessage } from "@/lib/api";
 import { googleErrorMessage, googleSignInEnabled, startGoogleSignIn } from "@/lib/google-sign-in";
 import { safeInternalPath } from "@/lib/utils";
+
+// Only in `next dev`: signs in as the dev user that scripts/setup.sh creates, through
+// POST /auth/dev-login (which only exists locally). Production builds drop this button.
+const localLoginEnabled = process.env.NODE_ENV === "development";
 
 export default function LoginPage() {
   return (
@@ -18,11 +24,29 @@ export default function LoginPage() {
 }
 
 function LoginForm() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const [error, setError] = useState<string | null>(
     googleErrorMessage(searchParams.get("error")),
   );
+  const [localLoading, setLocalLoading] = useState(false);
   const nextPath = safeInternalPath(searchParams.get("next"));
+
+  async function localLogin() {
+    setError(null);
+    setLocalLoading(true);
+    try {
+      await apiFetch("/auth/dev-login", {
+        method: "POST",
+        errorMessage: "Local login failed. Run scripts/setup.sh to create the dev user.",
+      });
+      router.replace(nextPath);
+    } catch (loginError) {
+      setError(fetchErrorMessage(loginError, "Local login failed."));
+    } finally {
+      setLocalLoading(false);
+    }
+  }
 
   return (
     <main className="bg-cream px-4 py-16">
@@ -37,6 +61,18 @@ function LoginForm() {
         ) : null}
 
         <MagicLinkForm getNextPath={() => nextPath} error={error} onError={setError} />
+
+        {localLoginEnabled ? (
+          <Button
+            type="button"
+            variant="secondary"
+            className="mt-3 w-full"
+            disabled={localLoading}
+            onClick={() => void localLogin()}
+          >
+            {localLoading ? "Signing in..." : "Local login"}
+          </Button>
+        ) : null}
 
         <p className="mt-4 text-sm text-stone-600">
           Need an account?{" "}
