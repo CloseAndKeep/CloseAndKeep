@@ -41,8 +41,8 @@ from .csv_import import (
     workbook_upload_message,
 )
 from .gift_notes import GIFT_NOTE_MAX_LENGTH
-from .db import SessionLocal
-from . import google_auth, magic_link
+from .db import SessionLocal, database_url
+from . import dev_seed, google_auth, magic_link
 from .integrations import hubspot as hs
 from .integrations import salesforce as sf
 from .integrations.reminders import (
@@ -1352,6 +1352,33 @@ def confirm_login_code(
     db.refresh(user)
     _start_user_session(user, request, response, db)
     return {"status": "ok", "next_path": next_path}
+
+
+_LOOPBACK_HOSTS = {"127.0.0.1", "::1"}
+
+
+def _dev_login_allowed(request: Request) -> bool:
+    """Local login needs development mode, a local SQLite database, and a request from this machine."""
+    host = request.client.host if request.client else ""
+    return (
+        settings.app_env.lower() == "development"
+        and database_url.startswith("sqlite")
+        and host in _LOOPBACK_HOSTS
+    )
+
+
+@app.post("/auth/dev-login", include_in_schema=False)
+def dev_login(request: Request, response: Response, db: Session = Depends(get_db)) -> dict[str, str]:
+    """Sign in as the local dev user (scripts/setup.sh). Anywhere else this route answers 404."""
+    if not _dev_login_allowed(request):
+        raise HTTPException(status_code=404, detail="Not Found")
+    user = db.query(UserModel).filter(UserModel.email == dev_seed.DEV_EMAIL).first()
+    if user is None:
+        raise HTTPException(
+            status_code=404, detail="No local dev user yet. Run scripts/setup.sh first."
+        )
+    _start_user_session(user, request, response, db)
+    return {"status": "ok"}
 
 
 def _google_redirect(origin: str, path: str, **params: str) -> RedirectResponse:
