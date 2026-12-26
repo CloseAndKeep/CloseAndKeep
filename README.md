@@ -40,6 +40,15 @@ pip install -r requirements-dev.txt
 python -m pytest tests/ -q
 ```
 
+Working in several git worktrees? Keep one copy of your local env files outside the repo and copy them into each worktree (macOS/Linux):
+
+```bash
+scripts/copy-local-env.sh --save   # once, from a checkout that has api/.env and web/.env.local
+scripts/copy-local-env.sh          # in each new worktree (add --force to replace existing files)
+```
+
+The files are kept in `~/.config/closeandkeep` (override with `CLOSEANDKEEP_ENV_DIR`) and are never committed.
+
 See `api/README.md` and `api/.env.example` for env vars (Stripe, Resend, optional `REDIS_URL`, CSV caps, address-request TTL, password policy).
 
 ## Deployment
