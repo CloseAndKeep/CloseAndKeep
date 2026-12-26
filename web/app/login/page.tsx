@@ -11,6 +11,13 @@ import { Button } from "@/components/ui/button";
 import { googleErrorMessage, googleSignInEnabled, startGoogleSignIn } from "@/lib/google-sign-in";
 import { safeInternalPath } from "@/lib/utils";
 
+// Only in `next dev`: signs in as the dev user that scripts/setup.sh creates (api/app/dev_seed.py).
+// Production builds drop this button.
+const LOCAL_LOGIN =
+  process.env.NODE_ENV === "development"
+    ? { email: "admin@example.com", password: "devpassword123" }
+    : null;
+
 export default function LoginPage() {
   return (
     <Suspense fallback={<main className="bg-cream px-4 py-16" />}>
@@ -29,18 +36,21 @@ function LoginForm() {
   );
   const [loading, setLoading] = useState(false);
   const [guestLoading, setGuestLoading] = useState(false);
+  const [localLoading, setLocalLoading] = useState(false);
   const nextPath = safeInternalPath(searchParams.get("next"));
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function signIn(
+    credentials: { email: string; password: string },
+    setBusy: (busy: boolean) => void,
+  ) {
     setError(null);
-    setLoading(true);
+    setBusy(true);
 
     try {
       await apiFetch("/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify(credentials),
         errorMessage: "Login failed. Check your credentials.",
       });
       router.replace(nextPath);
@@ -50,13 +60,18 @@ function LoginForm() {
         submitError.status === 403 &&
         String(submitError.message).toLowerCase().includes("verification")
       ) {
-        router.replace(`/check-email?email=${encodeURIComponent(email.trim())}`);
+        router.replace(`/check-email?email=${encodeURIComponent(credentials.email.trim())}`);
         return;
       }
       setError(fetchErrorMessage(submitError, "Login failed."));
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
+  }
+
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void signIn({ email, password }, setLoading);
   }
 
   async function continueAsGuest() {
@@ -79,7 +94,7 @@ function LoginForm() {
     }
   }
 
-  const busy = loading || guestLoading;
+  const busy = loading || guestLoading || localLoading;
 
   return (
     <main className="bg-cream px-4 py-16">
@@ -150,6 +165,17 @@ function LoginForm() {
           >
             {guestLoading ? "Starting guest session..." : "Continue as guest"}
           </Button>
+          {LOCAL_LOGIN ? (
+            <Button
+              type="button"
+              variant="secondary"
+              className="mt-3 w-full"
+              disabled={busy}
+              onClick={() => void signIn(LOCAL_LOGIN, setLocalLoading)}
+            >
+              {localLoading ? "Signing in..." : "Local login"}
+            </Button>
+          ) : null}
         </div>
 
         <p className="mt-4 text-sm text-stone-600">
