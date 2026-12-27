@@ -11,10 +11,11 @@ import { apiFetch } from "@/lib/api";
 import { NoteTemplates } from "@/components/orders/note-templates";
 import {
   formatShippingAddress,
+  isCompleteShippingAddress,
   shippingAddressPayload,
-  ShippingAddressFields,
   type ShippingAddressValue,
 } from "@/components/orders/shipping-address-fields";
+import { ShippingAddressSearch } from "@/components/orders/shipping-address-search";
 import { parseOrderPrefill, type AddressMode } from "@/lib/order-prefill";
 
 type Prospect = {
@@ -111,6 +112,11 @@ export function GiftOrderForm() {
 
   async function submitOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    // Before an address is picked, only the search box shows, so native `required` can't catch it.
+    if (!requestAddress && !isCompleteShippingAddress(address)) {
+      setError("Enter the shipping address.");
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
@@ -283,7 +289,7 @@ export function GiftOrderForm() {
         ) : null}
 
         {requestAddress ? null : (
-          <ShippingAddressFields idPrefix="order-shipping" value={address} onChange={setAddress} />
+          <ShippingAddressSearch idPrefix="order-shipping" value={address} onChange={setAddress} />
         )}
 
         <div>
