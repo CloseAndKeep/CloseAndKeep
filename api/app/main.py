@@ -126,19 +126,20 @@ from .shipping_address import (
 from .placements import (
     agreement_card_name,
     change_card_agreement,
+    can_use_promo_code,
     get_owned_order,
     order_gifts,
     order_review_url,
-    order_total,
     place_order,
     place_order_agreement,
+    quote_order,
     receive_address,
     review_url,
     send_address_requests,
+    set_promo_code,
     start_order,
 )
 from .stripe_payments import (
-    gift_price,
     AUTO_ORDER_GIFT_IDS,
     _gift_label,
     alert_late_checkout_payment,
@@ -486,6 +487,7 @@ class ReviewGift(BaseModel):
     shipping_address: str | None = None
     note: str
     status: str
+    # Before any promo code while it's a draft; after, what we charge.
     price_cents: int
     needs_approval: bool = False
 
@@ -496,6 +498,11 @@ class ReviewResponse(BaseModel):
     gifts: list[ReviewGift]
     total_cents: int
     currency: str
+    can_use_promo_code: bool = False
+    # A code taken off the total, or why the one they entered isn't.
+    promo_code: str | None = None
+    discount_cents: int = 0
+    promo_problem: str | None = None
     # The seller's saved card or, once placed, the one that will be charged.
     card_label: str | None = None
     can_save_card: bool
@@ -512,6 +519,11 @@ class PlaceOrderRequest(BaseModel):
     # A finished card form. Leave out to use the saved card.
     setup_intent_id: str | None = Field(default=None, min_length=1, max_length=255)
     save_card: bool = False
+
+
+class PromoCodeRequest(BaseModel):
+    # Empty takes the code off.
+    code: str = Field(max_length=64)
 
 
 class ChangeCardRequest(BaseModel):
@@ -2139,11 +2151,13 @@ def _review_response(
     else:
         state = "needs_card" if any(g.status == "needs_card" for g in gifts) else "placed"
 
-    if state == "draft":
-        gifts = drafts
-        total_cents, currency = order_total(gifts)
+    quote = quote_order(placement, drafts) if state == "draft" else None
+    if quote:
+        gifts, prices = quote.gifts, quote.list_prices
+        total_cents, currency = quote.total_cents, quote.currency
     else:
-        total_cents = sum(gift.price_cents or 0 for gift in gifts)
+        prices = [gift.price_cents or 0 for gift in gifts]
+        total_cents = sum(prices)
         currency = next((gift.currency for gift in gifts if gift.currency), "usd")
 
     asks_for_card = state in {"draft", "needs_card"}
@@ -2154,8 +2168,8 @@ def _review_response(
 
     def agreement(used_card: PaymentCardModel | None) -> str:
         name = agreement_card_name(used_card)
-        if state == "draft":
-            return place_order_agreement(gifts, name)
+        if quote:
+            return place_order_agreement(quote, name)
         return change_card_agreement(unfinished_gifts(placement, db), name)
 
     return ReviewResponse(
@@ -2169,15 +2183,17 @@ def _review_response(
                 shipping_address=gift.shipping_address,
                 note=gift.note,
                 status=gift.status,
-                price_cents=(
-                    gift_price(gift.gift_id)[0] if state == "draft" else gift.price_cents or 0
-                ),
+                price_cents=price,
                 needs_approval=waits_for_approval(gift),
             )
-            for gift in gifts
+            for gift, price in zip(gifts, prices, strict=True)
         ],
         total_cents=total_cents,
         currency=currency,
+        can_use_promo_code=bool(quote) and can_use_promo_code(placement, gifts),
+        promo_code=quote.promo_code if quote else placement.promo_code,
+        discount_cents=quote.discount_cents if quote else 0,
+        promo_problem=quote.promo_problem if quote else None,
         card_label=card_label(card) if card else None,
         can_save_card=user.role != "guest",
         saved_card_agreement=agreement(card) if asks_for_card and card else None,
@@ -2205,6 +2221,19 @@ def get_review(
     db: Session = Depends(get_db),
 ) -> ReviewResponse:
     return _review_response(get_owned_order(token, current_user, db), current_user, db)
+
+
+@app.put("/reviews/{token}/promo-code", response_model=ReviewResponse)
+def set_order_promo_code(
+    token: str,
+    payload: PromoCodeRequest,
+    current_user: UserModel = Depends(get_browser_user),
+    db: Session = Depends(get_db),
+) -> ReviewResponse:
+    placement = get_owned_order(token, current_user, db)
+    limiter.check(f"promo-code:user:{current_user.id}", limit=20, window_seconds=3600)
+    set_promo_code(placement, payload.code.strip() or None, db)
+    return _review_response(placement, current_user, db)
 
 
 @app.post("/reviews/{token}/card-setup", response_model=CardSetupResponse)

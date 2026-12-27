@@ -231,7 +231,11 @@ def _create_payment(gift: GiftOrderModel, card: PaymentCardModel, db: Session) -
             # The seller's statement shows our short name, then this.
             # https://docs.stripe.com/get-started/account/statement-descriptors
             statement_descriptor_suffix=f"ORDER {gift.id}",
-            metadata={"gift_order_id": str(gift.id), "charge_key": gift.charge_key},
+            metadata={
+                "gift_order_id": str(gift.id),
+                "charge_key": gift.charge_key,
+                "promo_code": gift.placement.promo_code or "",
+            },
             idempotency_key=gift.charge_key,
         )
     except stripe.error.CardError as exc:

@@ -106,6 +106,9 @@ class StripeStub:
         self.payment_methods: dict[str, dict] = {}
         self.detach_error: Exception | None = None
 
+        # Promo codes that are active in Stripe, by code.
+        self.promo_codes: dict[str, dict] = {}
+
         # Every charge we asked for, by Stripe id.
         self.payments: dict[str, dict] = {}
         # What happens to the next charges: "succeeded", "declined", "approval", or an
@@ -129,6 +132,14 @@ class StripeStub:
         }
         self.setup_intents[setup_intent_id].update(status="succeeded", payment_method=method_id)
         return setup_intent_id
+
+    def add_promo_code(self, code: str, *, rules=None, **coupon) -> None:
+        self.promo_codes[code] = {
+            "code": code,
+            "restrictions": {},
+            "promotion": {"type": "coupon", "coupon": {"valid": True, "currency": "usd", **coupon}},
+            **(rules or {}),
+        }
 
     # --- fake Stripe SDK surface --------------------------------------------
     def _setup_create(self, **params):
@@ -220,6 +231,10 @@ class StripeStub:
             raise stripe.error.InvalidRequestError("Not attached to a customer.", param=None)
         return self.payment_methods.pop(method_id)
 
+    def _promo_list(self, code, **_kwargs):
+        # Stripe ignores upper and lower case.
+        return {"data": [p for name, p in self.promo_codes.items() if name.lower() == code.lower()]}
+
     def _price_retrieve(self, price_id, **_kwargs):
         result = dict(self.retrieved_price)
         result["id"] = price_id
@@ -247,10 +262,14 @@ def stripe_stub(monkeypatch):
     """Patch the Stripe SDK used by the app with an in-memory recorder."""
     import stripe
 
+    from app.stripe_payments import _PRICE_CACHE
+
+    _PRICE_CACHE.clear()
     stub = StripeStub()
     monkeypatch.setattr(stripe.Customer, "create", staticmethod(stub._customer_create))
     monkeypatch.setattr(stripe.Customer, "retrieve", staticmethod(stub._customer_retrieve))
     monkeypatch.setattr(stripe.Price, "retrieve", staticmethod(stub._price_retrieve))
+    monkeypatch.setattr(stripe.PromotionCode, "list", staticmethod(stub._promo_list))
     monkeypatch.setattr(stripe.SetupIntent, "create", staticmethod(stub._setup_create))
     monkeypatch.setattr(stripe.SetupIntent, "retrieve", staticmethod(stub._setup_retrieve))
     monkeypatch.setattr(stripe.SetupIntent, "cancel", staticmethod(stub._setup_cancel))

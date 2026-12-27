@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from secrets import token_urlsafe
 
@@ -23,6 +24,7 @@ from .config import settings
 from .db import SessionLocal
 from .models import GiftOrderModel, OrderPlacementModel, PaymentCardModel, UserModel
 from .money import format_money
+from .promo_codes import PromoCodeError, look_up_discount
 from .stripe_payments import gift_price, send_address_request_for_order
 
 logger = logging.getLogger(__name__)
@@ -104,19 +106,70 @@ def get_owned_order(token: str, user: UserModel, db: Session) -> OrderPlacementM
 # --- Placing ---------------------------------------------------------------
 
 
-def order_total(gifts: Sequence[GiftOrderModel]) -> tuple[int, str]:
-    """Today's total for draft gifts, in cents, and its currency."""
+@dataclass(frozen=True)
+class Quote:
+    """What an order costs right now, before it's placed."""
+
+    gifts: list[GiftOrderModel]
+    list_prices: list[int]
+    currency: str
+    # A promo code takes its discount off the order's only gift.
+    promo_code: str | None = None
+    discount_cents: int = 0
+    # Why the code the seller entered isn't used.
+    promo_problem: str | None = None
+
+    @property
+    def prices(self) -> list[int]:
+        return [cents - self.discount_cents for cents in self.list_prices]
+
+    @property
+    def total_cents(self) -> int:
+        return sum(self.prices)
+
+
+def can_use_promo_code(placement: OrderPlacementModel, gifts: Sequence[GiftOrderModel]) -> bool:
+    return len(gifts) == 1 and placement.source != "csv"
+
+
+def quote_order(placement: OrderPlacementModel, gifts: list[GiftOrderModel]) -> Quote:
+    """Today's prices for draft gifts, with the order's promo code if it still works."""
     prices = [gift_price(gift.gift_id) for gift in gifts]
     currencies = {currency for _, currency in prices}
     if len(currencies) != 1:
         raise HTTPException(status_code=503, detail="Prices aren't available. Please try again.")
-    return sum(cents for cents, _ in prices), currencies.pop()
+    quote = Quote(gifts, [cents for cents, _ in prices], currencies.pop())
+    if not placement.promo_code:
+        return quote
+    if not can_use_promo_code(placement, gifts):
+        return replace(quote, promo_problem="Promo codes work on orders with one gift.")
+    try:
+        code, discount = look_up_discount(
+            placement.promo_code, quote.list_prices[0], quote.currency
+        )
+    except PromoCodeError as exc:
+        return replace(quote, promo_problem=str(exc))
+    return replace(quote, promo_code=code, discount_cents=discount)
 
 
-def place_order_agreement(gifts: Sequence[GiftOrderModel], card_name: str) -> str:
+def set_promo_code(placement: OrderPlacementModel, code: str | None, db: Session) -> None:
+    """Use a promo code on an order that isn't placed yet, or take it off."""
+    if placement.placed_at:
+        raise HTTPException(status_code=409, detail="This order is already placed.")
+    previous, placement.promo_code = placement.promo_code, code
+    if code:
+        quote = quote_order(placement, draft_gifts(placement, db))
+        if quote.promo_problem:
+            placement.promo_code = previous
+            raise HTTPException(status_code=400, detail=quote.promo_problem)
+    db.add(placement)
+    db.commit()
+
+
+def place_order_agreement(quote: Quote, card_name: str) -> str:
     """What the seller agrees to by pressing Place order."""
-    total, currency = order_total(gifts)
-    prices = {gift_price(gift.gift_id)[0] for gift in gifts}
+    gifts, prices = quote.gifts, set(quote.prices)
+    total, currency = quote.total_cents, quote.currency
     if len(gifts) == 1:
         charge = (
             f"You allow CloseAndKeep to charge {card_name} {format_money(total, currency)} for "
@@ -190,13 +243,17 @@ def place_order(
     gifts = draft_gifts(placement, db)
     if not gifts:
         raise HTTPException(status_code=409, detail="This order was canceled.")
-    total, currency = order_total(gifts)
+    quote = quote_order(placement, gifts)
+    total, currency = quote.total_cents, quote.currency
     if total != expected_total_cents:
+        why = f"{quote.promo_problem} " if quote.promo_problem else ""
         raise HTTPException(
             status_code=409,
-            detail=f"The total is now {format_money(total, currency)}. Please check it again.",
+            detail=(
+                f"{why}The total is now {format_money(total, currency)}. Please check it again."
+            ),
         )
-    check_agreement(agreement, place_order_agreement(gifts, card_name))
+    check_agreement(agreement, place_order_agreement(quote, card_name))
 
     now = _now()
     # Atomic claim: only one of two simultaneous requests can place the order.
@@ -207,7 +264,7 @@ def place_order(
             OrderPlacementModel.placed_at.is_(None),
             OrderPlacementModel.expires_at > now,
         )
-        .values(placed_at=now, card_id=card.id)
+        .values(placed_at=now, card_id=card.id, promo_code=quote.promo_code)
         .execution_options(synchronize_session=False)
     )
     if claimed.rowcount == 0:
@@ -217,9 +274,8 @@ def place_order(
             return
         raise HTTPException(status_code=410, detail="This link has expired. Please order again.")
 
-    for gift in gifts:
-        price_cents, gift_currency = gift_price(gift.gift_id)
-        values: dict = {"price_cents": price_cents, "currency": gift_currency, "status": "ready"}
+    for gift, price_cents in zip(gifts, quote.prices, strict=True):
+        values: dict = {"price_cents": price_cents, "currency": currency, "status": "ready"}
         if needs_address(gift):
             token, expires_at = mint_address_request_token()
             values.update(

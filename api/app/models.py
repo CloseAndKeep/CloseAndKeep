@@ -119,6 +119,8 @@ class OrderPlacementModel(Base):
     card_id: Mapped[int | None] = mapped_column(
         ForeignKey("payment_cards.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    # A code the seller entered. Once placed, the one that was used.
+    promo_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)
     )

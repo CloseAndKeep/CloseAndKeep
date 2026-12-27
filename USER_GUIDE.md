@@ -36,6 +36,8 @@ If you skipped the address and the recipient never sends one, the shipping link 
 
 Guest mode exists for a quick look, but guests can’t import CSVs or connect a CRM.
 
+**Promo codes:** enter a code on the review page, before you place the order. You see the new total, and that price is locked: it still counts if the code ends before we send the gift. Codes work on orders with one gift, and not on CSV files.
+
 ### Your card
 
 **Profile** → **Card** shows the card we use for gifts you order. Add, change or remove it there. You can use a card, Apple Pay, Google Pay or Link.

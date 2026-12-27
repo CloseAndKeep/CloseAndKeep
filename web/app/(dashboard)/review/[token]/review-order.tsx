@@ -33,6 +33,10 @@ type Review = {
   gifts: ReviewGift[];
   total_cents: number;
   currency: string;
+  can_use_promo_code: boolean;
+  promo_code: string | null;
+  discount_cents: number;
+  promo_problem: string | null;
   card_label: string | null;
   can_save_card: boolean;
   saved_card_agreement: string | null;
@@ -111,7 +115,11 @@ export function ReviewOrder({ token }: { token: string }) {
         <NeedsCardNotice token={token} review={review} onApproved={setReview} />
       ) : null}
 
-      <GiftList review={review} />
+      <GiftList review={review}>
+        {review.can_use_promo_code ? (
+          <PromoCode token={token} review={review} onChange={setReview} />
+        ) : null}
+      </GiftList>
 
       {review.state === "draft" || review.state === "needs_card" ? (
         <Payment token={token} review={review} submitCard={submitCard} />
@@ -192,7 +200,7 @@ function NeedsCardNotice({
   );
 }
 
-function GiftList({ review }: { review: Review }) {
+function GiftList({ review, children }: { review: Review; children?: React.ReactNode }) {
   return (
     <section className="rounded-2xl border border-stone-200/90 bg-white/90 shadow-sm">
       <ul className="max-h-[32rem] divide-y divide-stone-100 overflow-y-auto">
@@ -218,11 +226,89 @@ function GiftList({ review }: { review: Review }) {
           </li>
         ))}
       </ul>
+      {children}
       <p className="flex justify-between border-t border-stone-200 px-6 py-4 font-medium text-espresso">
         <span>Total</span>
         <span>{formatMoney(review.total_cents, review.currency)}</span>
       </p>
     </section>
+  );
+}
+
+function PromoCode({
+  token,
+  review,
+  onChange,
+}: {
+  token: string;
+  review: Review;
+  onChange: (review: Review) => void;
+}) {
+  const [code, setCode] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState<string | null>(review.promo_problem);
+
+  async function apply(newCode: string) {
+    setChecking(true);
+    setError(null);
+    try {
+      onChange(
+        await apiFetch<Review>(`/reviews/${token}/promo-code`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code: newCode }),
+          errorMessage: "We couldn't check that code. Please try again.",
+        }),
+      );
+      setCode("");
+    } catch (applyError) {
+      setError(applyError instanceof Error ? applyError.message : "Please try again.");
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  if (review.promo_code) {
+    return (
+      <p className="flex justify-between border-t border-stone-100 px-6 py-4 text-sm text-stone-600">
+        <span>
+          Code {review.promo_code}
+          <button
+            type="button"
+            className="ml-3 font-medium text-wood-dark hover:underline"
+            disabled={checking}
+            onClick={() => apply("")}
+          >
+            Remove
+          </button>
+        </span>
+        <span>−{formatMoney(review.discount_cents, review.currency)}</span>
+      </p>
+    );
+  }
+  return (
+    <form
+      className="border-t border-stone-100 px-6 py-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void apply(code);
+      }}
+    >
+      <div className="flex gap-2">
+        <input
+          aria-label="Promo code"
+          placeholder="Promo code"
+          maxLength={64}
+          className="w-48 rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-espresso outline-none focus:border-wood"
+          value={code}
+          onChange={(event) => setCode(event.target.value)}
+        />
+        <Button type="submit" variant="secondary" disabled={checking || !code.trim()}>
+          {checking ? "Checking…" : "Apply"}
+        </Button>
+      </div>
+      {error ? <CardError message={error} /> : null}
+    </form>
   );
 }
 

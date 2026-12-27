@@ -74,6 +74,7 @@ See `.env.example` for the full list. Important knobs:
 **Placing an order** (browser session of the seller who made it; API keys are refused)
 
 - `GET /reviews/{token}` — gifts, total, card and the wording the seller agrees to
+- `PUT /reviews/{token}/promo-code` — use a promo code, or take it off with an empty one
 - `POST /reviews/{token}/card-setup` — open the card form
 - `POST /reviews/{token}/place` — place the order; charges nothing
 - `POST /reviews/{token}/card` — use another card for unpaid gifts; charges nothing
@@ -124,7 +125,8 @@ A card is charged when our team presses **Charge card** on a gift, right before 
 
 - A gift is marked `charging` before Stripe is called, and each press has its own idempotency key, so it can't be charged twice. If Stripe's answer is lost, the gift can't be charged, ordered or canceled until we find out what happened.
 - `python -m app.jobs.payments` (cron, every 10 minutes) looks up lost answers, cancels gifts whose card wasn't fixed, cancels drafts nobody placed, retries address emails and deletes cards nothing needs. It never starts a charge.
-- Code: `app/placements.py` (placing), `app/charges.py` (charging), `app/cards.py` (cards).
+- Promo codes are created, expired and turned off in Stripe. They're checked when the order is placed, the discounted price is locked, and the code isn't looked at again. Stripe doesn't count these uses, so codes with a use limit, a customer, a minimum, a first-order rule or specific products are refused, and so are codes that take a gift below 50¢. One gift per order; not on CSV files.
+- Code: `app/placements.py` (placing), `app/promo_codes.py` (codes), `app/charges.py` (charging), `app/cards.py` (cards).
 
 ## Notes
 
