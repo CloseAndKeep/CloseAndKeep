@@ -1,0 +1,21 @@
+web/components/orders/gift-order-form.tsx
+  s_47a5a650069fc8::t_cae3cdcd8751d2 7,60-64
+web/lib/card-pages.ts
+  s_47a5a650069fc8::t_46bdac3d3f3e94 13-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "57ac18ef12d79c9d4bc74ef4adc76d90d83f954f",
+  "prompts": {},
+  "sessions": {
+    "s_47a5a650069fc8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "83e99829-56ee-4258-a383-03e12a2f4d3e",
+        "model": "unknown"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
