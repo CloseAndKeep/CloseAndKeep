@@ -3,7 +3,8 @@ const SELLER_LABELS: Record<string, string> = {
   draft: "Not placed yet",
   no_address: "Waiting for address",
   ready: "Getting ready to send",
-  queued: "Paid",
+  needs_card: "Needs another card",
+  queued: "Paid, being sent",
   ordered: "Ordered",
   shipped: "Shipped",
   delivered: "Delivered",
@@ -13,6 +14,7 @@ const SELLER_LABELS: Record<string, string> = {
 const TEAM_LABELS: Record<string, string> = {
   ...SELLER_LABELS,
   ready: "Ready to fulfill",
+  needs_card: "Declined, don't order",
   queued: "Paid, OK to order",
 };
 

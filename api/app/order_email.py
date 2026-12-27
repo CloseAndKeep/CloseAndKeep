@@ -5,12 +5,12 @@ from __future__ import annotations
 import base64
 import html
 import logging
-from datetime import datetime
 from typing import Any
 
 import resend
 
 from .config import settings
+from .money import format_money
 
 logger = logging.getLogger(__name__)
 
@@ -108,128 +108,134 @@ def _send(
         return False
 
 
-MISSING_SHIPPING_ADDRESS_LABEL = (
-    "(no shipping address yet — waiting on recipient)"
-)
+def _button_email(*, paragraphs: list[str], button: str, url: str) -> tuple[str, str]:
+    """A short email with one button, as text and HTML."""
+    esc = html.escape
+    text_body = "\n\n".join([*paragraphs, f"{button}: {url}"]) + "\n"
+    html_body = (
+        "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px;line-height:1.5'>"
+        + "".join(
+            f"<p>{esc(paragraph).replace(chr(10), '<br/>')}</p>" for paragraph in paragraphs
+        )
+        + f"<p><a href='{esc(url)}' style='display:inline-block;padding:10px 16px;"
+        "background:#8B5E3C;color:#fff;text-decoration:none;border-radius:8px'>"
+        f"{esc(button)}</a></p></body></html>"
+    )
+    return text_body, html_body
 
 
-def format_ops_shipping_address(shipping_address: str | None) -> str:
-    """Return the ship-to for ops mail, or a clear missing-address marker."""
-    text = (shipping_address or "").strip()
-    return text if text else MISSING_SHIPPING_ADDRESS_LABEL
-
-
-def _ops_order_has_address(shipping_address: str | None) -> bool:
-    return bool((shipping_address or "").strip())
-
-
-def send_new_order_notification(
+def send_ready_to_fulfill(
     *,
     order_id: int,
-    requested_at: datetime,
-    gift_id: str,
+    gift_label: str,
     recipient_name: str,
     shipping_address: str,
     note: str,
-    status: str,
-    prospect_name: str,
-    prospect_email: str,
-    prospect_deal_status: str,
     placed_by_email: str,
-    payment_status: str | None = None,
+    is_paid: bool,
+    admin_url: str,
 ) -> bool:
-    """Email ops about a new order. Returns True when Resend accepts the message."""
+    """Tell the team a gift can be sent. Returns True when Resend accepts the message."""
     to = list(settings.order_notification_to or [])
     if not to:
-        logger.warning("ORDER_NOTIFICATION_TO is empty; skipping new-order notification email.")
+        logger.warning("ORDER_NOTIFICATION_TO is empty; skipping ready-to-fulfill email.")
         return False
-
-    missing_address = not _ops_order_has_address(shipping_address)
-    address_display = format_ops_shipping_address(shipping_address)
-    if missing_address:
-        subject = f"New cookie order #{order_id} — no shipping address yet"
-    else:
-        subject = f"New cookie order #{order_id}"
-    when = requested_at.isoformat(timespec="seconds")
-
-    text_fields: dict[str, str] = {
-        "Order_ID": str(order_id),
-        "Requested_at": when,
-        "Status": status,
-        "Placed_by_account": placed_by_email,
-        "Gift_or_pack_id": gift_id,
-        "Prospect_name": prospect_name,
-        "Prospect_email": prospect_email,
-        "Prospect_deal_status": prospect_deal_status,
-        "Recipient_name": recipient_name,
-        "Shipping_address": address_display,
-        "Gift_note": note,
-    }
-    if payment_status:
-        text_fields["Payment_status"] = payment_status
-    if missing_address:
-        text_fields["Address_status"] = "MISSING — do not place bakery order yet"
-    text_body = _lines(**text_fields)
-
-    esc = html.escape
-    rows_parts: list[str] = []
-
-    def row(label: str, value: str, *, html_multiline: bool = False) -> None:
-        v_esc = esc(value)
-        if html_multiline:
-            v_html = v_esc.replace("\n", "<br/>")
-        else:
-            v_html = v_esc
-        rows_parts.append(
-            f"<tr><th align='left' style='padding:4px 12px 4px 0;vertical-align:top'>{esc(label)}</th>"
-            f"<td style='padding:4px 0;{ 'white-space:pre-wrap' if html_multiline else '' }'>{v_html}</td></tr>"
-        )
-
-    row("Order ID", str(order_id))
-    row("Requested at", when)
-    row("Status", status)
-    if payment_status:
-        row("Payment status", payment_status)
-    row("Placed by (account)", placed_by_email)
-    row("Gift / pack ID", gift_id)
-    row("Prospect name", prospect_name)
-    row("Prospect email", prospect_email)
-    row("Prospect deal status", prospect_deal_status)
-    row("Recipient name", recipient_name)
-    if missing_address:
-        row("Address status", "MISSING — do not place bakery order yet")
-    row("Shipping address", address_display, html_multiline=True)
-    row("Gift note", note, html_multiline=True)
-
-    rows = "".join(rows_parts)
-    if missing_address:
-        heading = "New cookie order — no shipping address yet"
-    else:
-        heading = "New cookie order"
-    banner = (
-        "<p style='margin:0 0 12px;padding:10px 12px;background:#fff7ed;border:1px solid #fdba74;"
-        "border-radius:8px;color:#9a3412'>"
-        "<strong>No shipping address yet.</strong> Waiting on the recipient — "
-        "do not place the bakery order until an address arrives."
-        "</p>"
-        if missing_address
-        else ""
+    next_step = (
+        "It's already paid, so don't charge it again. Place the order."
+        if is_paid
+        else "It isn't charged yet. Open it, press Charge card, then place the order."
     )
-    html_body = (
-        "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px'>"
-        f"<h2 style='margin:0 0 12px'>{html.escape(heading)}</h2>"
-        f"{banner}"
-        "<table style='border-collapse:collapse'>"
-        f"{rows}"
-        "</table></body></html>"
+    text_body, html_body = _button_email(
+        paragraphs=[
+            f"Order #{order_id} is ready to fulfill. {next_step}",
+            f"Gift: {gift_label}\nRecipient: {recipient_name}\nNote: {note}\n"
+            f"Ordered by: {placed_by_email}",
+            f"Ship to:\n{shipping_address}",
+        ],
+        button="Open the gift",
+        url=admin_url,
     )
-
     return _send(
         to=to,
-        subject=subject,
+        subject=f"Ready to fulfill: order #{order_id}, {gift_label} for {recipient_name}",
         text_body=text_body,
         html_body=html_body,
-        context=f"ops-new-order order_id={order_id}",
+        context=f"ready-to-fulfill order_id={order_id}",
+    )
+
+
+_CARD_PROBLEMS = {
+    "declined": (
+        "Your card was declined",
+        "Your card was declined, so we haven't sent it and you haven't been charged. "
+        "Use another card within 7 days, or the gift is canceled.",
+        "Use another card",
+    ),
+    "approval": (
+        "Your bank needs you to approve a payment",
+        "Your bank wants you to approve the charge before we can send it. You haven't been "
+        "charged. Approve it or use another card within 7 days, or the gift is canceled.",
+        "Approve the payment",
+    ),
+    "removed": (
+        "Your order needs a card",
+        "The card for this order was removed, so we haven't sent it and you haven't been "
+        "charged. Add another card within 7 days, or the gift is canceled.",
+        "Add a card",
+    ),
+}
+
+
+def send_card_problem(
+    *,
+    order_id: int,
+    seller_email: str,
+    problem: str,
+    gift_label: str,
+    recipient_name: str,
+    amount_cents: int,
+    currency: str,
+    fix_url: str,
+) -> bool:
+    """Ask the seller to fix the card for an order."""
+    subject, explanation, button = _CARD_PROBLEMS[problem]
+    text_body, html_body = _button_email(
+        paragraphs=[
+            f"Order #{order_id}: {gift_label} for {recipient_name}, "
+            f"{format_money(amount_cents, currency)}.",
+            explanation,
+        ],
+        button=button,
+        url=fix_url,
+    )
+    return _send(
+        to=seller_email,
+        subject=f"{subject} — gift for {recipient_name}",
+        text_body=text_body,
+        html_body=html_body,
+        context=f"card-problem order_id={order_id}",
+    )
+
+
+def send_order_to_place(
+    *, order_id: int, seller_email: str, gift_label: str, recipient_name: str, review_url: str
+) -> None:
+    """Ask the seller to place an older order whose recipient just sent an address."""
+    text_body, html_body = _button_email(
+        paragraphs=[
+            f"{recipient_name} sent the address for order #{order_id}: {gift_label}.",
+            "Review and place the order so we can send it. Your card is charged when we send the "
+            "gift, not now.",
+        ],
+        button="Review order",
+        url=review_url,
+    )
+    _send(
+        to=seller_email,
+        subject=f"Place your order — we have the address for {recipient_name}",
+        text_body=text_body,
+        html_body=html_body,
+        context=f"order-to-place order_id={order_id}",
     )
 
 
@@ -465,55 +471,26 @@ def send_orderer_receipt(
     gift_label: str,
     recipient_name: str,
     shipping_address: str | None,
+    amount_cents: int,
+    currency: str,
+    card_name: str | None,
     order_url: str,
 ) -> None:
-    """Send the buyer a receipt after payment is completed."""
-    to = orderer_email.strip().lower()
-    if not to:
-        logger.warning("Orderer email empty; skipping receipt.")
-        return
-
-    address = (shipping_address or "").strip()
-    subject = f"Receipt — order #{order_id}"
-    text_parts = [
-        f"Thanks for your order #{order_id}.",
-        "",
-        f"Gift: {gift_label}",
-        f"Recipient: {recipient_name}",
-    ]
-    if address:
-        text_parts.extend(["", f"Shipping address:\n{address}"])
-    text_parts.extend(
-        [
-            "",
-            "Your payment has been completed and the order is queued for fulfillment.",
-            f"View order: {order_url}",
-            "",
-        ]
-    )
-    text_body = "\n".join(text_parts)
-
-    esc = html.escape
-    address_html = (
-        f"<p style='white-space:pre-wrap'><strong>Shipping address:</strong><br/>{esc(address)}</p>"
-        if address
-        else ""
-    )
-    html_body = (
-        "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px;line-height:1.5'>"
-        f"<p>Thanks for your order <strong>#{order_id}</strong>.</p>"
-        f"<p><strong>Gift:</strong> {esc(gift_label)}<br/>"
-        f"<strong>Recipient:</strong> {esc(recipient_name)}</p>"
-        f"{address_html}"
-        "<p>Your payment has been completed and the order is queued for fulfillment.</p>"
-        f"<p><a href='{esc(order_url)}' style='display:inline-block;padding:10px 16px;"
-        "background:#8B5E3C;color:#fff;text-decoration:none;border-radius:8px'>"
-        "View order</a></p>"
-        "</body></html>"
+    """Send the seller a receipt once their card is charged for a gift."""
+    amount = format_money(amount_cents, currency)
+    text_body, html_body = _button_email(
+        paragraphs=[
+            f"We charged {card_name or 'your card'} {amount} and are sending your gift now.",
+            f"Order: #{order_id}\nGift: {gift_label}\nRecipient: {recipient_name}",
+            f"Shipping address:\n{(shipping_address or '').strip()}",
+            f"Your card statement shows ORDER {order_id}.",
+        ],
+        button="View order",
+        url=order_url,
     )
     _send(
-        to=to,
-        subject=subject,
+        to=orderer_email,
+        subject=f"Receipt — order #{order_id}, {amount}",
         text_body=text_body,
         html_body=html_body,
         context=f"orderer-receipt order_id={order_id}",

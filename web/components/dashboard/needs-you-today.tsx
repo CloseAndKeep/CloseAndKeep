@@ -12,22 +12,22 @@ export type NeedsAttentionItem = {
 };
 
 export type NeedsAttentionResponse = {
-  drafts: NeedsAttentionItem[];
+  needs_you: NeedsAttentionItem[];
   no_address: NeedsAttentionItem[];
   just_shipped: NeedsAttentionItem[];
 };
 
 const EMPTY: NeedsAttentionResponse = {
-  drafts: [],
+  needs_you: [],
   no_address: [],
   just_shipped: [],
 };
 
 const BUCKETS = [
   {
-    key: "drafts",
-    title: "Not placed yet",
-    hint: "Review the order to place it.",
+    key: "needs_you",
+    title: "Waiting on you",
+    hint: "Place the order, or give it another card.",
   },
   {
     key: "no_address",
@@ -105,13 +105,13 @@ export function NeedsYouToday() {
     void loadAttention();
   }, []);
 
-  const total = data.drafts.length + data.no_address.length + data.just_shipped.length;
+  const total = data.needs_you.length + data.no_address.length + data.just_shipped.length;
 
   return (
     <section className="mt-10 rounded-2xl border border-stone-200/90 bg-white/80 p-6 shadow-sm">
       <h2 className="font-display text-xl text-espresso">Needs you today</h2>
       <p className="mt-2 text-sm text-stone-600">
-        Orders to place, gifts waiting on an address, and orders that just shipped.
+        Orders that need you, gifts waiting on an address, and orders that just shipped.
       </p>
 
       {error ? (

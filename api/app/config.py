@@ -41,7 +41,7 @@ class Settings(BaseModel):
     stripe_price_id: str = os.getenv("STRIPE_PRICE_ID", "")
     resend_api_key: str = os.getenv("RESEND_API_KEY", "")
     resend_from: str = os.getenv("RESEND_FROM", "Agent@closeandkeep.com")
-    # Comma-separated inboxes for new-order ops alerts.
+    # Comma-separated team inboxes that hear when a gift is ready to fulfill.
     order_notification_to: list[str] = [
         email.strip().lower()
         for email in os.getenv(

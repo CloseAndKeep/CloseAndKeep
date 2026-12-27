@@ -61,7 +61,7 @@ def _item(order_id: int, recipient_name: str, status: str) -> dict:
 def test_needs_attention_empty_for_new_user(auth_client):
     resp = auth_client.get("/dashboard/needs-attention")
     assert resp.status_code == 200
-    assert resp.json() == {"drafts": [], "no_address": [], "just_shipped": []}
+    assert resp.json() == {"needs_you": [], "no_address": [], "just_shipped": []}
 
 
 def test_needs_attention_requires_auth(client):
@@ -129,11 +129,11 @@ def test_needs_attention_buckets(auth_client, prospect_id):
     )
 
     body = auth_client.get("/dashboard/needs-attention").json()
-    assert body["drafts"] == [_item(draft_id, "Draft Dana", "draft")]
+    assert body["needs_you"] == [_item(draft_id, "Draft Dana", "draft")]
     assert body["no_address"] == [_item(waiting_id, "Waiting Sam", "no_address")]
     assert body["just_shipped"] == [_item(shipped_id, "Shipped Riley", "shipped")]
     assert expired_id not in {item["id"] for item in body["no_address"]}
-    assert expired_id not in {item["id"] for item in body["drafts"]}
+    assert expired_id not in {item["id"] for item in body["needs_you"]}
 
 
 def test_needs_attention_is_owner_scoped(make_client):
@@ -160,10 +160,10 @@ def test_needs_attention_is_owner_scoped(make_client):
     owner_body = owner.get("/dashboard/needs-attention").json()
     other_body = other.get("/dashboard/needs-attention").json()
 
-    assert [item["id"] for item in owner_body["drafts"]] == [owner_order]
+    assert [item["id"] for item in owner_body["needs_you"]] == [owner_order]
     assert owner_body["just_shipped"] == []
     assert [item["id"] for item in other_body["just_shipped"]] == [other_order]
-    assert other_body["drafts"] == []
+    assert other_body["needs_you"] == []
 
 
 def test_needs_attention_caps_each_list(auth_client, prospect_id):
@@ -198,9 +198,9 @@ def test_needs_attention_caps_each_list(auth_client, prospect_id):
         )
 
     body = auth_client.get("/dashboard/needs-attention").json()
-    assert len(body["drafts"]) == 8
+    assert len(body["needs_you"]) == 8
     assert len(body["no_address"]) == 8
     assert len(body["just_shipped"]) == 8
-    assert body["drafts"][0]["recipient_name"] == "Draft 8"
+    assert body["needs_you"][0]["recipient_name"] == "Draft 8"
     assert body["no_address"][0]["recipient_name"] == "Waiting 8"
     assert body["just_shipped"][0]["recipient_name"] == "Ship 8"

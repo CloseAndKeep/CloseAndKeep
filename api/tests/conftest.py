@@ -36,7 +36,7 @@ os.environ.setdefault("STRIPE_SECRET_KEY", "sk_test_dummy")
 os.environ.setdefault("STRIPE_PUBLISHABLE_KEY", "pk_test_dummy")
 os.environ.setdefault("STRIPE_WEBHOOK_SECRET", "whsec_test_dummy")
 os.environ.setdefault("STRIPE_PRICE_ID", "price_default_test")
-# Keep email a no-op (send_new_order_notification short-circuits without a key).
+# Keep email a no-op (sending does nothing without a key).
 os.environ.setdefault("RESEND_API_KEY", "")
 os.environ.setdefault("ADMIN_EMAILS", "admin@example.com")
 
@@ -106,6 +106,12 @@ class StripeStub:
         self.payment_methods: dict[str, dict] = {}
         self.detach_error: Exception | None = None
 
+        # Every charge we asked for, by Stripe id.
+        self.payments: dict[str, dict] = {}
+        # What happens to the next charges: "succeeded", "declined", "approval", or an
+        # exception. "lost" charges the card but loses the answer.
+        self.next_charge: str | Exception = "succeeded"
+
     def finish_card_form(
         self, client_secret: str, *, brand="visa", last4="4242", wallet: str | None = None
     ) -> str:
@@ -114,6 +120,7 @@ class StripeStub:
         method_id = f"pm_{len(self.payment_methods) + 1}"
         self.payment_methods[method_id] = {
             "id": method_id,
+            "customer": "cus_test_123",
             "card": {
                 "brand": brand,
                 "last4": last4,
@@ -144,6 +151,65 @@ class StripeStub:
     def _setup_cancel(self, setup_intent_id, **_kwargs):
         self.setup_intents[setup_intent_id]["status"] = "canceled"
         return self.setup_intents[setup_intent_id]
+
+    @property
+    def charged(self) -> list[int]:
+        """The amounts that were actually charged."""
+        return [p["amount"] for p in self.payments.values() if p["status"] == "succeeded"]
+
+    def _payment_create(self, **params):
+        import stripe
+
+        for payment in self.payments.values():
+            if payment["idempotency_key"] == params["idempotency_key"]:
+                return payment
+        if isinstance(self.next_charge, Exception):
+            raise self.next_charge
+        payment_id = f"pi_{len(self.payments) + 1}"
+        payment = {
+            **params,
+            "id": payment_id,
+            "client_secret": f"{payment_id}_secret",
+            "status": "succeeded",
+            "last_payment_error": None,
+        }
+        self.payments[payment_id] = payment
+        if self.next_charge == "lost":
+            raise stripe.error.APIConnectionError("Connection reset.")
+        if self.next_charge in {"declined", "approval"}:
+            code = "card_declined" if self.next_charge == "declined" else "authentication_required"
+            payment.update(status="requires_payment_method", last_payment_error={"code": code})
+            raise stripe.error.CardError(
+                "Your card was declined.",
+                param=None,
+                code=code,
+                json_body={"error": {"code": code, "payment_intent": payment}},
+            )
+        return payment
+
+    def _payment_retrieve(self, payment_id, **_kwargs):
+        return self.payments[payment_id]
+
+    def _payment_cancel(self, payment_id, **_kwargs):
+        import stripe
+
+        if self.payments[payment_id]["status"] == "succeeded":
+            raise stripe.error.InvalidRequestError("It already succeeded.", param=None)
+        self.payments[payment_id]["status"] = "canceled"
+        return self.payments[payment_id]
+
+    def _payment_list(self, customer, **_kwargs):
+        from types import SimpleNamespace
+
+        found = [p for p in self.payments.values() if p["customer"] == customer]
+        return SimpleNamespace(auto_paging_iter=lambda: iter(found))
+
+    def _method_retrieve(self, method_id, **_kwargs):
+        import stripe
+
+        if method_id not in self.payment_methods:
+            raise stripe.error.InvalidRequestError("No such PaymentMethod.", param=None)
+        return self.payment_methods[method_id]
 
     def _method_detach(self, method_id, **_kwargs):
         import stripe
@@ -189,6 +255,11 @@ def stripe_stub(monkeypatch):
     monkeypatch.setattr(stripe.SetupIntent, "retrieve", staticmethod(stub._setup_retrieve))
     monkeypatch.setattr(stripe.SetupIntent, "cancel", staticmethod(stub._setup_cancel))
     monkeypatch.setattr(stripe.PaymentMethod, "detach", staticmethod(stub._method_detach))
+    monkeypatch.setattr(stripe.PaymentMethod, "retrieve", staticmethod(stub._method_retrieve))
+    monkeypatch.setattr(stripe.PaymentIntent, "create", staticmethod(stub._payment_create))
+    monkeypatch.setattr(stripe.PaymentIntent, "retrieve", staticmethod(stub._payment_retrieve))
+    monkeypatch.setattr(stripe.PaymentIntent, "cancel", staticmethod(stub._payment_cancel))
+    monkeypatch.setattr(stripe.PaymentIntent, "list", staticmethod(stub._payment_list))
     return stub
 
 
@@ -336,7 +407,9 @@ def order_with_unknown_address(client, stripe_stub, prospect_id: int, **details)
     return client.get(f"/gift-orders/{created.json()['id']}").json()
 
 
-def send_stripe_event(client, monkeypatch, event_type: str, payload: dict) -> None:
+def send_stripe_event(
+    client, monkeypatch, event_type: str, payload: dict, expect: int = 200
+) -> None:
     import stripe
 
     event = {"type": event_type, "data": {"object": payload}}
@@ -346,7 +419,7 @@ def send_stripe_event(client, monkeypatch, event_type: str, payload: dict) -> No
     resp = client.post(
         "/billing/webhook", content=b"{}", headers={"Stripe-Signature": "t=1,v1=sig"}
     )
-    assert resp.status_code == 200, resp.text
+    assert resp.status_code == expect, resp.text
 
 
 def mark_order_paid_db(order_id: int) -> None:
@@ -360,6 +433,22 @@ def mark_order_paid_db(order_id: int) -> None:
         order.status = "queued"
         db.add(order)
         db.commit()
+
+
+@pytest.fixture
+def outbox(monkeypatch) -> list[dict]:
+    """Emails the app sends, newest last. Clear it to look at one step only."""
+    import resend
+    from app.config import settings
+
+    sent: list[dict] = []
+    monkeypatch.setattr(settings, "resend_api_key", "re_test_dummy")
+    monkeypatch.setattr(settings, "resend_from", "ops@example.com")
+    monkeypatch.setattr(settings, "order_notification_to", ["team@example.com"])
+    monkeypatch.setattr(
+        resend.Emails, "send", staticmethod(lambda payload: sent.append(payload) or {"id": "e"})
+    )
+    return sent
 
 
 @pytest.fixture

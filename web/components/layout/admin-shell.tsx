@@ -55,7 +55,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         </nav>
         <div className="border-t border-stone-200/80 p-4 text-xs text-stone-500 leading-relaxed">
           <p className="font-medium text-stone-600">Admin mode</p>
-          <p className="mt-1">Fulfill paid orders and add tracking.</p>
+          <p className="mt-1">Charge, order and track gifts.</p>
           <button
             type="button"
             className="mt-3 inline-flex rounded-lg border border-stone-300 px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wood/40"

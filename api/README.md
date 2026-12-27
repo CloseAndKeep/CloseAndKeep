@@ -42,8 +42,8 @@ See `.env.example` for the full list. Important knobs:
 | `CSV_IMPORT_MAX_BYTES` / `CSV_IMPORT_MAX_ROWS` | Upload caps (defaults 256 KiB / 100 rows) |
 | `ADDRESS_REQUEST_TTL_DAYS` | Public address-link lifetime (default 7) |
 | `PASSWORD_MIN_LENGTH` | Signup minimum password length (default 12; letter + digit required) |
-| `STRIPE_*` | Secret key, webhook secret, default / per-pack price IDs |
-| `RESEND_*` / `ORDER_NOTIFICATION_TO` | Internal new-order email |
+| `STRIPE_*` | Secret key, publishable key, webhook secret, default / per-pack price IDs |
+| `RESEND_*` / `ORDER_NOTIFICATION_TO` | Team emails, including "Ready to fulfill" |
 
 ## Main routes
 
@@ -60,18 +60,25 @@ See `.env.example` for the full list. Important knobs:
 
 - `GET|POST /prospects`, `GET|PATCH /prospects/{id}` — list accepts `q` (name/email) and `deal_status` (`open|won|lost`)
 - `GET /dashboard/summary` — includes gifted vs ungifted close-rate counts
-- `GET /dashboard/needs-attention` — unpaid, no-address, just-shipped (owner-scoped, capped)
+- `GET /dashboard/needs-attention` — waiting on you, no-address, just-shipped (owner-scoped, capped)
 - `GET|POST|PATCH|DELETE /note-templates` — per-user saved cookie-note templates (max 20)
 
 **Gift orders**
 
-- `POST /gift-orders` — create (+ optional Checkout URL)
+- `POST /gift-orders` — create a draft; `review_url` is where the seller places it
 - `GET /gift-orders`, `GET /gift-orders/{id}`
 - `GET /gift-orders/expired-address-requests` — orders canceled when their address link expired
-- `POST /gift-orders/{id}/resend-address` — email a new address link
-- `POST /gift-orders/{id}/checkout` — retry unpaid checkout
 - `GET /gift-orders/import/template`, `GET /gift-orders/import/example`
 - `POST /gift-orders/import` — CSV batch (size/row capped)
+
+**Placing an order** (browser session of the seller who made it; API keys are refused)
+
+- `GET /reviews/{token}` — gifts, total, card and the wording the seller agrees to
+- `POST /reviews/{token}/card-setup` — open the card form
+- `POST /reviews/{token}/place` — place the order; charges nothing
+- `POST /reviews/{token}/card` — use another card for unpaid gifts; charges nothing
+- `POST /reviews/{token}/gifts/{id}/approval`, `…/approval/check` — approve a charge the bank stopped
+- `GET|PUT|DELETE /auth/me/card`, `POST /auth/me/card/setup` — the saved card
 
 **Public address request** (no session; token in URL)
 
@@ -79,7 +86,7 @@ See `.env.example` for the full list. Important knobs:
 
 **Billing**
 
-- `POST /billing/webhook` — Stripe events (`checkout.session.completed`, `payment_intent.canceled`, …)
+- `POST /billing/webhook` — Stripe events: `payment_intent.succeeded`, `setup_intent.setup_failed`, `payment_method.detached`, `payment_method.updated`, `payment_method.automatically_updated`, and `checkout.session.completed` for checkouts opened before saved cards
 
 **API keys**
 
@@ -105,30 +112,19 @@ See `.env.example` for the full list. Important knobs:
 **Admin**
 
 - `GET /admin/gift-orders`, `GET|PATCH /admin/gift-orders/{id}`
+- `POST /admin/gift-orders/{id}/charge` — charge the card for one gift, right before ordering it. The only place a charge starts.
 
 ## Payments behavior (as built)
 
-- One-time Checkout (`mode: payment`) per order (or batch for CSV import).
-- Before marking paid, reject Checkout amounts that **exceed** catalog Stripe prices (below catalog allowed for promos)
-- Deferred address: the order waits on `no_address` until the recipient submits, then moves to `pending_payment`. A link that expires (~7 days) cancels the order.
-- Cancel of an unpaid order **fails closed** if Stripe cannot expire its open Checkout Session (local state unchanged, HTTP 502).
-- Checkout already sets `allow_promotion_codes: True`. The app does **not** store a coupon code or env var; the seller types it in Stripe Checkout’s promo box.
+A card is charged when our team presses **Charge card** on a gift, right before placing its bakery order, and at no other time.
 
-### Test promotion code `TEST1C` (Dashboard, test mode only)
+1. **Placed.** Each gift's price and the order's card are locked. $0.
+2. **Ready.** The address is known, or arrives. The team gets a "Ready to fulfill" email. $0.
+3. **Charge card.** One PaymentIntent for one gift, at its locked price. Paid → the team can order it. Declined → don't order it; the seller has 7 days to use another card.
 
-Stripe coupons are **amount off** or **percentage off**. There is no Dashboard field that sets the charge to $0.01. Percentage-off is wrong here because the 4- and 12-cookie packs have different prices and will not land on 1¢. Use a fixed **Discount amount** of `catalog_price − $0.01` (look up the live Price under **Product catalog** / **Products**). Stripe usually will not charge $0, so do not set amount-off ≥ the pack price.
-
-One amount-off coupon cannot leave 1¢ on both packs. Prefer **Apply to specific products** = the 4-cookie product, and test with a 4-cookie order. Create a second test coupon if you also need 1¢ on the 12-pack.
-
-1. In the Stripe Dashboard, turn on **Test mode** (toggle). Never create `TEST1C` in live mode.
-2. Open **Product catalog → Coupons** (same page as **Products → Coupons**).
-3. Click **+ New** / **Create a coupon**.
-4. **Type:** Discount amount (fixed). **Discount amount:** pack price minus $0.01 (USD). **Duration:** once. Optionally limit with **Apply to specific products**.
-5. Enable **Use customer-facing promotion codes** and set the **Code** to `TEST1C`.
-6. Restrict if the Dashboard offers it: **Limit to a specific customer** (pick your existing Stripe Customer — there is no free-text email field), **Eligible for first-time order only**, and a low redemption limit.
-7. Create any **live / customer** coupon as a **separate** coupon + promotion code. Never reuse `TEST1C` in live mode.
-
-Webhooks already accept totals below catalog. See `DECISIONS.md` (promo / test codes row).
+- A gift is marked `charging` before Stripe is called, and each press has its own idempotency key, so it can't be charged twice. If Stripe's answer is lost, the gift can't be charged, ordered or canceled until we find out what happened.
+- `python -m app.jobs.payments` (cron, every 10 minutes) looks up lost answers, cancels gifts whose card wasn't fixed, cancels drafts nobody placed, retries address emails and deletes cards nothing needs. It never starts a charge.
+- Code: `app/placements.py` (placing), `app/charges.py` (charging), `app/cards.py` (cards).
 
 ## Notes
 

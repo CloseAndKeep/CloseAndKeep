@@ -141,7 +141,7 @@ class PaymentAgreementModel(Base):
     placement_id: Mapped[int | None] = mapped_column(
         ForeignKey("order_placements.id", ondelete="SET NULL"), nullable=True
     )
-    # save_card | place_order
+    # save_card | place_order | change_card
     kind: Mapped[str] = mapped_column(String(32), nullable=False)
     # Where they agreed: web | csv | claude | api | crm | profile
     source: Mapped[str] = mapped_column(String(16), nullable=False)
@@ -295,15 +295,32 @@ class GiftOrderModel(Base):
     price_cents: Mapped[int | None] = mapped_column(Integer, nullable=True)
     currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
     # draft (not placed) | no_address | ready (to fulfill, not charged) |
-    # queued (paid, OK to order) | ordered | shipped | delivered | canceled
+    # needs_card (declined, don't order) | queued (paid, OK to order) | ordered | shipped | delivered | canceled
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
-    # pending | paid | canceled
+    # pending | charging (waiting for Stripe's answer) | paid | canceled
     payment_status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
     tracking_number: Mapped[str | None] = mapped_column(String(255), nullable=True)
     admin_notes: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     stripe_checkout_session_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     stripe_payment_intent_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     stripe_price_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # When we told the team this gift is ready to fulfill.
+    ready_notified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # One per press of Charge card. Stripe never charges the same key twice.
+    charge_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    charging_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    charged_card: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # declined | approval | removed (see app/charges.py)
+    card_problem: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    card_problem_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    card_problem_emailed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     address_request_token: Mapped[str | None] = mapped_column(
         String(64), nullable=True, unique=True, index=True
     )
@@ -391,7 +408,7 @@ class NoteTemplateModel(Base):
 
 
 class NotifyDeadLetterModel(Base):
-    """Retry queue when the ops new-order Resend email fails after money is on the line."""
+    """Retry queue for "Ready to fulfill" emails to the team that Resend didn't accept."""
 
     __tablename__ = "notify_dead_letters"
     __table_args__ = (
@@ -402,14 +419,14 @@ class NotifyDeadLetterModel(Base):
     order_id: Mapped[int] = mapped_column(
         ForeignKey("gift_orders.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    # e.g. ops-new-order — only this context is written today.
+    # Only ready-to-fulfill is written today.
     context: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     last_error: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     last_attempt_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
     attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
-    # pending | sent | failed
+    # pending | sent | failed | skipped
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending", index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

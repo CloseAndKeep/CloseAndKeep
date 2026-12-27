@@ -29,7 +29,6 @@ from sqlalchemy.orm import Session
 from .address_requests import (
     expire_address_request,
     list_expired_address_requests,
-    resend_address_request,
 )
 from .api_keys import (
     authenticate_api_key,
@@ -38,6 +37,18 @@ from .api_keys import (
     revoke_api_key,
 )
 from .auth_email import send_email_verification
+from .charges import (
+    announce_ready,
+    announce_ready_gifts,
+    approval_details,
+    cancel_unpaid_gift,
+    change_card,
+    charge_gift,
+    check_approval,
+    payment_succeeded_at_stripe,
+    unfinished_gifts,
+    waits_for_approval,
+)
 from .config import is_known_gift, settings
 from .analytics import record_address_open, record_address_outcome, summarize_analytics
 from .dashboard import list_needs_attention, summarize_dashboard
@@ -84,6 +95,7 @@ from .models import (
     IntegrationConnectionModel,
     NoteTemplateModel,
     OrderPlacementModel,
+    PaymentCardModel,
     ProspectModel,
     UserModel,
 )
@@ -113,6 +125,7 @@ from .shipping_address import (
 )
 from .placements import (
     agreement_card_name,
+    change_card_agreement,
     get_owned_order,
     order_gifts,
     order_review_url,
@@ -280,7 +293,7 @@ class DashboardAttentionItem(BaseModel):
 
 
 class DashboardNeedsAttentionResponse(BaseModel):
-    drafts: list[DashboardAttentionItem]
+    needs_you: list[DashboardAttentionItem]
     no_address: list[DashboardAttentionItem]
     just_shipped: list[DashboardAttentionItem]
 
@@ -422,6 +435,11 @@ class GiftOrderResponse(BaseModel):
     # Locked when the order is placed; empty until then.
     price_cents: int | None = None
     currency: str | None = None
+    # When and how it was charged; empty until our team sends it.
+    paid_at: datetime | None = None
+    charged_card: str | None = None
+    # declined | approval | removed, while the seller has to fix their card.
+    card_problem: str | None = None
     # Where the seller finishes this order, when it needs them.
     review_url: str | None = None
 
@@ -469,15 +487,16 @@ class ReviewGift(BaseModel):
     note: str
     status: str
     price_cents: int
+    needs_approval: bool = False
 
 
 class ReviewResponse(BaseModel):
-    # draft | placed | canceled
+    # draft | needs_card (placed, but a charge didn't go through) | placed | canceled
     state: str
     gifts: list[ReviewGift]
     total_cents: int
     currency: str
-    # The card that will be charged: saved before placing, or used to place it.
+    # The seller's saved card or, once placed, the one that will be charged.
     card_label: str | None = None
     can_save_card: bool
     # What the seller agrees to, for the saved card and for one they type in.
@@ -493,6 +512,19 @@ class PlaceOrderRequest(BaseModel):
     # A finished card form. Leave out to use the saved card.
     setup_intent_id: str | None = Field(default=None, min_length=1, max_length=255)
     save_card: bool = False
+
+
+class ChangeCardRequest(BaseModel):
+    agreement: str = Field(max_length=2000)
+    # A finished card form. Leave out to use the saved card.
+    setup_intent_id: str | None = Field(default=None, min_length=1, max_length=255)
+    save_card: bool = False
+
+
+class ApprovalResponse(BaseModel):
+    client_secret: str
+    payment_method_id: str
+    publishable_key: str
 
 
 class CardSetupResponse(BaseModel):
@@ -673,6 +705,8 @@ class AdminGiftOrderResponse(GiftOrderResponse):
     owner_email: str
     owner_name: str | None = None
     owner_company: str | None = None
+    # Guests can't be emailed.
+    owner_is_guest: bool = False
     prospect_name: str
     prospect_email: str
 
@@ -1058,6 +1092,9 @@ def _gift_order_response(
         address_declined_at=order.address_declined_at if include_analytics else None,
         price_cents=order.price_cents,
         currency=order.currency,
+        paid_at=order.paid_at,
+        charged_card=order.charged_card if order.paid_at else None,
+        card_problem=order.card_problem if order.status == "needs_card" else None,
         review_url=review_url(order),
     )
 
@@ -1102,11 +1139,15 @@ def _admin_gift_order_response(
         address_declined_at=order.address_declined_at if include_analytics else None,
         price_cents=order.price_cents,
         currency=order.currency,
+        paid_at=order.paid_at,
+        charged_card=order.charged_card if order.paid_at else None,
+        card_problem=order.card_problem if order.status == "needs_card" else None,
         review_url=review_url(order),
         owner_user_id=order.owner_user_id,
         owner_email=owner.email if owner else "",
         owner_name=owner.name if owner else None,
         owner_company=owner.company if owner else None,
+        owner_is_guest=bool(owner and owner.role == "guest"),
         prospect_name=prospect.name if prospect else "",
         prospect_email=prospect.email if prospect else "",
     )
@@ -1301,7 +1342,7 @@ def run_notify_dead_letters(
     request: Request,
     db: Session = Depends(get_db),
 ) -> dict[str, int]:
-    """Retry failed ops new-order Resend emails for paid orders."""
+    """Retry "Ready to fulfill" emails to the team that failed."""
     _require_cron_secret(request)
     return retry_notify_dead_letters(db)
 
@@ -1311,7 +1352,7 @@ def run_payments_job(
     request: Request,
     db: Session = Depends(get_db),
 ) -> dict:
-    """Payment housekeeping. Never charges a card."""
+    """Payment housekeeping. Never starts a charge."""
     _require_cron_secret(request)
     return run_payment_housekeeping(db)
 
@@ -1321,7 +1362,7 @@ def get_notify_dead_letters(
     request: Request,
     db: Session = Depends(get_db),
 ) -> dict:
-    """Tiny ops list of pending/failed new-order notify dead letters."""
+    """"Ready to fulfill" emails that are waiting to be retried, or gave up."""
     _require_cron_secret(request)
     return list_ops_notify_dead_letters(db)
 
@@ -1816,6 +1857,8 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)) -> dic
         card_removed_at_stripe(payload_object, db)
     elif event_type in {"payment_method.automatically_updated", "payment_method.updated"}:
         card_updated_at_stripe(payload_object, db)
+    elif event_type == "payment_intent.succeeded":
+        payment_succeeded_at_stripe(payload_object, db)
 
     return {"received": True}
 
@@ -2091,17 +2134,32 @@ def _review_response(
 ) -> ReviewResponse:
     gifts = order_gifts(placement, db)
     drafts = [gift for gift in gifts if gift.status == "draft"]
-    is_draft = placement.placed_at is None and bool(drafts)
-    if is_draft:
+    if placement.placed_at is None:
+        state = "draft" if drafts else "canceled"
+    else:
+        state = "needs_card" if any(g.status == "needs_card" for g in gifts) else "placed"
+
+    if state == "draft":
         gifts = drafts
         total_cents, currency = order_total(gifts)
-        card = saved_card(user, db)
     else:
         total_cents = sum(gift.price_cents or 0 for gift in gifts)
         currency = next((gift.currency for gift in gifts if gift.currency), "usd")
+
+    asks_for_card = state in {"draft", "needs_card"}
+    if asks_for_card:
+        card = saved_card(user, db)
+    else:
         card = placement.card if placement.card and placement.card.removed_at is None else None
+
+    def agreement(used_card: PaymentCardModel | None) -> str:
+        name = agreement_card_name(used_card)
+        if state == "draft":
+            return place_order_agreement(gifts, name)
+        return change_card_agreement(unfinished_gifts(placement, db), name)
+
     return ReviewResponse(
-        state="draft" if is_draft else "placed" if placement.placed_at else "canceled",
+        state=state,
         gifts=[
             ReviewGift(
                 id=gift.id,
@@ -2112,8 +2170,9 @@ def _review_response(
                 note=gift.note,
                 status=gift.status,
                 price_cents=(
-                    gift_price(gift.gift_id)[0] if is_draft else gift.price_cents or 0
+                    gift_price(gift.gift_id)[0] if state == "draft" else gift.price_cents or 0
                 ),
+                needs_approval=waits_for_approval(gift),
             )
             for gift in gifts
         ],
@@ -2121,13 +2180,22 @@ def _review_response(
         currency=currency,
         card_label=card_label(card) if card else None,
         can_save_card=user.role != "guest",
-        saved_card_agreement=(
-            place_order_agreement(gifts, agreement_card_name(card)) if is_draft and card else None
-        ),
-        new_card_agreement=(
-            place_order_agreement(gifts, agreement_card_name(None)) if is_draft else None
-        ),
+        saved_card_agreement=agreement(card) if asks_for_card and card else None,
+        new_card_agreement=agreement(None) if asks_for_card else None,
     )
+
+
+def _chosen_card(
+    payload: PlaceOrderRequest | ChangeCardRequest, user: UserModel, db: Session
+) -> tuple[PaymentCardModel, str, bool]:
+    """The card the seller picked, what the page called it, and whether to save it."""
+    if payload.setup_intent_id:
+        card = confirm_card(user, payload.setup_intent_id, db)
+        return card, agreement_card_name(None), payload.save_card and user.role != "guest"
+    card = saved_card(user, db)
+    if card is None:
+        raise HTTPException(status_code=400, detail="Please add a card first.")
+    return card, agreement_card_name(card), False
 
 
 @app.get("/reviews/{token}", response_model=ReviewResponse)
@@ -2162,28 +2230,75 @@ def place_reviewed_order(
 ) -> ReviewResponse:
     """Place the order. Makes no charge: each gift is charged when we send it."""
     placement = get_owned_order(token, current_user, db)
-    if payload.setup_intent_id:
-        card = confirm_card(current_user, payload.setup_intent_id, db)
-        card_name = agreement_card_name(None)
-    else:
-        card = saved_card(current_user, db)
-        if card is None:
-            raise HTTPException(status_code=400, detail="Please add a card first.")
-        card_name = agreement_card_name(card)
+    card, card_name, save_for_future = _chosen_card(payload, current_user, db)
     place_order(
         placement,
         card=card,
         card_name=card_name,
         expected_total_cents=payload.total_cents,
         agreement=payload.agreement,
-        save_for_future=(
-            payload.save_card and bool(payload.setup_intent_id) and current_user.role != "guest"
-        ),
+        save_for_future=save_for_future,
         source="web",
         db=db,
     )
     background.add_task(send_address_requests, placement.id)
+    background.add_task(announce_ready_gifts, placement.id)
     return _review_response(placement, current_user, db)
+
+
+@app.post("/reviews/{token}/card", response_model=ReviewResponse)
+def change_order_card(
+    token: str,
+    payload: ChangeCardRequest,
+    background: BackgroundTasks,
+    current_user: UserModel = Depends(get_browser_user),
+    db: Session = Depends(get_db),
+) -> ReviewResponse:
+    """Use another card for an order's unpaid gifts. Makes no charge."""
+    placement = get_owned_order(token, current_user, db)
+    card, card_name, save_for_future = _chosen_card(payload, current_user, db)
+    change_card(
+        placement,
+        card=card,
+        card_name=card_name,
+        agreement=payload.agreement,
+        save_for_future=save_for_future,
+        source="web",
+        db=db,
+    )
+    background.add_task(announce_ready_gifts, placement.id)
+    return _review_response(placement, current_user, db)
+
+
+def _get_gift_in_order(token: str, gift_id: int, user: UserModel, db: Session) -> GiftOrderModel:
+    placement = get_owned_order(token, user, db)
+    for gift in order_gifts(placement, db):
+        if gift.id == gift_id:
+            return gift
+    raise HTTPException(status_code=404, detail="Gift order not found.")
+
+
+@app.post("/reviews/{token}/gifts/{gift_id}/approval", response_model=ApprovalResponse)
+def start_approval(
+    token: str,
+    gift_id: int,
+    current_user: UserModel = Depends(get_browser_user),
+    db: Session = Depends(get_db),
+) -> ApprovalResponse:
+    """Let the seller approve, with their bank, the charge our team already started."""
+    return ApprovalResponse(**approval_details(_get_gift_in_order(token, gift_id, current_user, db)))
+
+
+@app.post("/reviews/{token}/gifts/{gift_id}/approval/check", response_model=ReviewResponse)
+def finish_approval(
+    token: str,
+    gift_id: int,
+    current_user: UserModel = Depends(get_browser_user),
+    db: Session = Depends(get_db),
+) -> ReviewResponse:
+    gift = _get_gift_in_order(token, gift_id, current_user, db)
+    check_approval(gift, db)
+    return _review_response(gift.placement, current_user, db)
 
 
 def _find_or_create_prospect_for_import(
@@ -2380,6 +2495,7 @@ def _submit_shipping_for_order(
     db.add(order)
     db.commit()
     db.refresh(order)
+    announce_ready(order, db)
 
     return AddressRequestPublicResponse(
         recipient_name=order.recipient_name,
@@ -2565,18 +2681,6 @@ def list_expired_address_request_orders(
     ]
 
 
-@app.post("/gift-orders/{order_id}/resend-address", response_model=GiftOrderResponse)
-def resend_gift_order_address(
-    order_id: int,
-    request: Request,
-    current_user: UserModel = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> GiftOrderResponse:
-    _enforce_order_create_rate_limit(request, current_user)
-    order = resend_address_request(order_id, current_user, db)
-    return _gift_order_response(order, include_analytics=True)
-
-
 @app.get("/gift-orders/{order_id}", response_model=GiftOrderResponse)
 def get_gift_order(
     order_id: int,
@@ -2665,7 +2769,31 @@ def _admin_apply_shipping_address(
     db.add(order)
     db.commit()
     db.refresh(order)
+    if was_waiting:
+        announce_ready(order, db)
     return order
+
+
+@app.post("/admin/gift-orders/{order_id}/charge", response_model=AdminGiftOrderResponse)
+def admin_charge_gift_order(
+    order_id: int,
+    _admin: UserModel = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> AdminGiftOrderResponse:
+    """Charge the seller's card for one gift, right before placing its order.
+
+    This is the only place a charge starts. Pressing it again never charges twice.
+    """
+    order = db.get(GiftOrderModel, order_id)
+    if not order:
+        raise HTTPException(status_code=404, detail="Gift order not found.")
+    charge_gift(order, db)
+    return _admin_gift_order_response(
+        order,
+        db.get(UserModel, order.owner_user_id),
+        db.get(ProspectModel, order.prospect_id),
+        include_analytics=order.owner_user_id == _admin.id,
+    )
 
 
 @app.patch("/admin/gift-orders/{order_id}", response_model=AdminGiftOrderResponse)
@@ -2699,9 +2827,12 @@ def admin_update_gift_order(
                 status_code=400,
                 detail="Paid orders cannot return to a pre-payment status.",
             )
-        if payload.status == "canceled":
-            _clear_address_request_token(order)
-        order.status = payload.status
+        if is_paid:
+            if payload.status == "canceled":
+                _clear_address_request_token(order)
+            order.status = payload.status
+        else:
+            cancel_unpaid_gift(order, db)
     # Use fields_set so blank strings (stripped to None) still clear the column.
     if "tracking_number" in payload.model_fields_set:
         order.tracking_number = payload.tracking_number

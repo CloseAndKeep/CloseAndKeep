@@ -141,9 +141,6 @@ def test_duplicate_submit_creates_distinct_orders(auth_client, prospect_id, stri
     assert len(auth_client.get("/gift-orders").json()) == 2
 
 
-# --- §8.2 Notification on fulfillment ----------------------------------------
-
-
 def test_create_requires_authentication(client, stripe_stub):
     resp = client.post("/gift-orders", json=make_order_payload(1))
     assert resp.status_code == 401
@@ -151,38 +148,3 @@ def test_create_requires_authentication(client, stripe_stub):
 
 def test_get_missing_order_returns_404(auth_client):
     assert auth_client.get("/gift-orders/999999").status_code == 404
-
-
-def test_fulfillment_notifies_without_shipping_address(monkeypatch):
-    """Ops still gets a new-order email when the ship-to is missing."""
-    from app.fulfillment import ManualEmailFulfillment
-    from datetime import UTC, datetime
-    from types import SimpleNamespace
-
-    sent: list = []
-    monkeypatch.setattr(
-        "app.fulfillment.send_new_order_notification",
-        lambda **kw: sent.append(kw) or True,
-    )
-    provider = ManualEmailFulfillment()
-    order = SimpleNamespace(
-        id=1,
-        shipping_address=None,
-        requested_at=datetime.now(UTC),
-        gift_id="cookies-4",
-        recipient_name="X",
-        note="n",
-        status="queued",
-        payment_status="paid",
-    )
-    provider.submit_queued_order(
-        order,
-        prospect=SimpleNamespace(
-            name="P", email="e@x.com", deal_status="open"
-        ),
-        owner=SimpleNamespace(email="o@x.com"),
-        db=None,
-    )
-    assert len(sent) == 1
-    assert sent[0]["order_id"] == 1
-    assert sent[0]["shipping_address"] == ""

@@ -1,4 +1,4 @@
-"""Expired address-link queue + one-click resend (in-app)."""
+"""Expired address links."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from conftest import order_with_unknown_address, signup
 
 from app.db import SessionLocal
-from app.models import GiftOrderModel
+from app.models import GiftOrderModel, ProspectModel
 
 
 def _expire_link(order_id: int, auth_client) -> None:
@@ -86,51 +86,43 @@ def test_list_is_owner_only(auth_client, prospect_id, stripe_stub, make_client):
     assert other_queue.status_code == 200
     assert other_queue.json() == []
 
-    resend = other.post(f"/gift-orders/{order['id']}/resend-address")
-    assert resend.status_code == 404
 
-
-def test_resend_emails_a_new_link(auth_client, prospect_id, stripe_stub, monkeypatch):
-    import app.stripe_payments as sp
-
-    recipient_mail: dict = {}
-    monkeypatch.setattr(
-        sp, "send_recipient_address_request", lambda **kw: recipient_mail.update(kw) or True
-    )
-
-    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
-    old_code = order["redeem_code"]
-    _expire_link(order["id"], auth_client)
-
-    resp = auth_client.post(f"/gift-orders/{order['id']}/resend-address")
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    assert body["id"] == order["id"]
-    assert body["status"] == "no_address"
-    assert body["payment_status"] == "pending"
-    assert body["redeem_code"]
-    assert body["redeem_code"] != old_code
-
+def _order_from_before_review_pages(prospect_id: int, **values) -> int:
     with SessionLocal() as db:
-        row = db.get(GiftOrderModel, order["id"])
-        assert row.address_request_token
-        assert row.address_request_sent_at is not None
-        assert recipient_mail["recipient_email"] == "dana@example.com"
-        assert recipient_mail["address_form_url"].endswith(f"/ship/{row.address_request_token}")
-        assert recipient_mail["redeem_code"] == row.redeem_code
-
-    queue = auth_client.get("/gift-orders/expired-address-requests")
-    assert queue.json() == []
-
-
-def test_resend_rejects_live_link(auth_client, prospect_id, stripe_stub):
-    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
-
-    resp = auth_client.post(f"/gift-orders/{order['id']}/resend-address")
-    assert resp.status_code == 400
-    assert "expired" in resp.json()["detail"].lower()
+        gift = GiftOrderModel(
+            owner_user_id=db.get(ProspectModel, prospect_id).owner_user_id,
+            prospect_id=prospect_id,
+            gift_id="cookies-4",
+            recipient_name="Dana Buyer",
+            recipient_email="dana@example.com",
+            note="Thanks!",
+            address_requested=True,
+            **values,
+        )
+        db.add(gift)
+        db.commit()
+        return gift.id
 
 
-def test_resend_unknown_order_404(auth_client):
-    resp = auth_client.post("/gift-orders/999999/resend-address")
-    assert resp.status_code == 404
+def test_the_seller_hears_when_an_old_order_gets_its_address(
+    auth_client, prospect_id, stripe_stub, outbox
+):
+    gift_id = _order_from_before_review_pages(
+        prospect_id,
+        status="no_address",
+        payment_status="pending",
+        address_request_token="old-token",
+        address_request_expires_at=datetime.now(UTC) + timedelta(days=1),
+        redeem_code="CK-00001",
+    )
+    resp = auth_client.post(
+        "/public/address-requests/old-token",
+        json={"shipping_address": "456 Oak Ave, Springfield, IL 62704"},
+    )
+    assert resp.status_code == 200, resp.text
+    gift = auth_client.get(f"/gift-orders/{gift_id}").json()
+    assert gift["status"] == "draft"
+    [email] = outbox
+    assert email["to"] == ["seller@example.com"]
+    assert email["subject"].startswith("Place your order")
+    assert gift["review_url"] in email["text"]

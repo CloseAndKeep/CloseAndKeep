@@ -23,6 +23,7 @@ type AdminGiftOrder = {
 
 const FILTERS = [
   "ready",
+  "needs_card",
   "queued",
   "ordered",
   "shipped",
@@ -42,6 +43,7 @@ function statusClasses(status: string): string {
     case "ordered":
       return "bg-indigo-100 text-indigo-800";
     case "canceled":
+    case "needs_card":
       return "bg-rose-100 text-rose-800";
     case "no_address":
       return "bg-orange-100 text-orange-900";

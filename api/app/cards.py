@@ -328,13 +328,17 @@ def card_removed_at_stripe(method: object, db: Session) -> None:
     db.commit()
 
 
+def card_changed_brand(card: PaymentCardModel, method: object) -> bool:
+    """A card under a new brand needs a new agreement before we can charge it."""
+    return _field(_field(method, "card") or {}, "brand") != card.brand
+
+
 def card_updated_at_stripe(method: object, db: Session) -> None:
-    """Follow a reissued card. A new brand needs a new agreement, so forget that card."""
+    """Follow a reissued card, or forget it if its brand changed."""
     card = _card_for_method(method, db)
     if card is None or card.removed_at:
         return
-    details = _field(method, "card") or {}
-    if _field(details, "brand") != card.brand:
+    if card_changed_brand(card, method):
         remove_card(card, db)
         return
     _copy_card_details(card, method)

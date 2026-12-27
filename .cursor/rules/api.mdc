@@ -14,6 +14,8 @@ alwaysApply: false
 - Sessions are DB-backed (`sessions` table), HttpOnly cookie. Admin role from `ADMIN_EMAILS` allowlist only (no domain catch-all).
 - Cards: `app/cards.py`. Entered in our own form (Setup Intents), charged only at fulfillment. A card that isn't saved, and isn't needed by an unfinished gift, is deleted.
 - Orders: `app/placements.py`. Every channel creates `draft` gifts grouped in one `order_placements` row; its token is the review link (`/review/{token}`, owner only). Place order locks the price and card and charges nothing: `draft` → `ready`, or `no_address` → (`/public/address-requests/{token}`) → `ready`. An expired address link cancels the gift.
+- Charges: `app/charges.py`. **The only charge starts when an admin presses Charge card** (`POST /admin/gift-orders/{id}/charge`), right before the bakery order; one gift is one charge. Never charge when an order is placed, an address arrives or a card is added. `ready` → `queued` (paid, OK to order) or `needs_card` (declined; 7 days to fix). `payment_status = charging` means Stripe’s answer is unknown: look it up, never start another.
+- The team email ("Ready to fulfill") is sent because a gift is ready, not because it was paid.
 - Pointers: `api/README.md`, `api/.env.example`, `DECISIONS.md`.
 
 ## Preferences
@@ -40,7 +42,6 @@ alwaysApply: false
 ### Failures
 - Monthly billing shipped gifts before the month-end charge, so a declined card could not be collected; take payment before an order reaches fulfillment.
 - Card holds (manual capture) can be captured once and lapse after about 7 days, so they cannot carry an order that waits on the recipient; removed in favor of a saved card.
-- Ops new-order mail must still send when shipping_address is blank (mark “no address yet”); skipping left CSV/address-request orders invisible to fulfillment.
 - Workbook errors that only mention Google Sheets leave Excel users stuck; for .xlsx say Save As → CSV UTF-8, and say renaming the file to .csv does not convert a workbook.
 - A note in the header such as Number of Cookies(4 or 12) does not match the Cookies alias; keep the file header exactly Cookies and explain 4 or 12 in a title row and on the import page.
 - Google Sheets CSV is not always comma-on-line-1 (semicolon/tab locale, title row, UTF-16); detect the header row and delimiter before rejecting the file.

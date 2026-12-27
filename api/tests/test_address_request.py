@@ -98,7 +98,7 @@ def test_address_request_email_includes_buyer_avatar(
         sp, "send_recipient_address_request", lambda **kw: recipient_mail.update(kw) or True
     )
 
-    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
+    order_with_unknown_address(auth_client, stripe_stub, prospect_id)
 
     assert recipient_mail["sender_avatar_data"] == tiny_png
     assert recipient_mail["sender_avatar_content_type"] == "image/png"

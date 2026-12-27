@@ -14,6 +14,7 @@ import { ApiError, apiFetch } from "@/lib/api";
 import { labelForGiftId } from "@/lib/gift-catalog";
 import { formatMoney } from "@/lib/gifts";
 import { orderStatusLabel } from "@/lib/order-status";
+import { ApproveCharge } from "./approve-charge";
 
 type ReviewGift = {
   id: number;
@@ -24,10 +25,11 @@ type ReviewGift = {
   note: string;
   status: string;
   price_cents: number;
+  needs_approval: boolean;
 };
 
 type Review = {
-  state: "draft" | "placed" | "canceled";
+  state: "draft" | "needs_card" | "placed" | "canceled";
   gifts: ReviewGift[];
   total_cents: number;
   currency: string;
@@ -41,9 +43,20 @@ type CardChoice = { agreement: string | null; setup_intent_id?: string; save_car
 
 const TITLES: Record<Review["state"], string> = {
   draft: "Review your order",
+  needs_card: "Your order needs a card",
   placed: "Order placed",
   canceled: "This order was canceled",
 };
+
+/** True when no card failed: the bank only wants the seller's approval. */
+function onlyNeedsApproval(review: Review): boolean {
+  const stopped = review.gifts.filter((gift) => gift.status === "needs_card");
+  return stopped.length > 0 && stopped.every((gift) => gift.needs_approval);
+}
+
+function pageTitle(review: Review): string {
+  return onlyNeedsApproval(review) ? "Your bank needs your approval" : TITLES[review.state];
+}
 
 export function ReviewOrder({ token }: { token: string }) {
   const pageReady = useFullPageLoad();
@@ -66,22 +79,24 @@ export function ReviewOrder({ token }: { token: string }) {
     if (pageReady) void load();
   }, [pageReady, load]);
 
-  async function placeOrder(card: CardChoice) {
+  /** Place the order or, if it's already placed, change its card. Neither charges anything. */
+  async function submitCard(card: CardChoice) {
     if (!review) return;
+    const isDraft = review.state === "draft";
     try {
       setReview(
-        await apiFetch<Review>(`/reviews/${token}/place`, {
+        await apiFetch<Review>(`/reviews/${token}/${isDraft ? "place" : "card"}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ total_cents: review.total_cents, ...card }),
-          errorMessage: "Unable to place the order. Please try again.",
+          body: JSON.stringify(isDraft ? { total_cents: review.total_cents, ...card } : card),
+          errorMessage: "That didn't work. Please try again.",
         }),
       );
       window.scrollTo(0, 0);
-    } catch (placeError) {
+    } catch (submitError) {
       // The order changed since it was shown (its price, for example), so show it as it is now.
-      if (placeError instanceof ApiError && placeError.status === 409) await load();
-      throw placeError;
+      if (submitError instanceof ApiError && submitError.status === 409) await load();
+      throw submitError;
     }
   }
 
@@ -90,20 +105,16 @@ export function ReviewOrder({ token }: { token: string }) {
 
   return (
     <div className="max-w-2xl">
-      <PageHeader title={TITLES[review.state]} />
-      {review.state === "placed" ? (
-        <p className="mb-6 rounded-2xl border border-emerald-200/80 bg-emerald-50/60 p-5 text-sm text-stone-700">
-          <span className="font-medium text-espresso">You haven&apos;t been charged yet.</span>{" "}
-          {review.card_label
-            ? `We'll charge ${review.card_label} for each gift when we send it.`
-            : "Each gift is charged when we send it."}
-        </p>
+      <PageHeader title={pageTitle(review)} />
+      {review.state === "placed" ? <PlacedNotice review={review} /> : null}
+      {review.state === "needs_card" ? (
+        <NeedsCardNotice token={token} review={review} onApproved={setReview} />
       ) : null}
 
       <GiftList review={review} />
 
-      {review.state === "draft" ? (
-        <Payment token={token} review={review} placeOrder={placeOrder} />
+      {review.state === "draft" || review.state === "needs_card" ? (
+        <Payment token={token} review={review} submitCard={submitCard} />
       ) : (
         // A full page load, so this page's security policy doesn't follow the seller.
         // eslint-disable-next-line @next/next/no-html-link-for-pages
@@ -114,6 +125,69 @@ export function ReviewOrder({ token }: { token: string }) {
           View orders
         </a>
       )}
+    </div>
+  );
+}
+
+const UNPAID = ["no_address", "ready", "needs_card"];
+
+function PlacedNotice({ review }: { review: Review }) {
+  const unpaid = review.gifts.filter((gift) => UNPAID.includes(gift.status));
+  if (unpaid.length === 0) return null;
+  const card = review.card_label;
+  if (!card) {
+    return (
+      <p className="mb-6 rounded-2xl border border-amber-200/90 bg-amber-50/60 p-5 text-sm text-stone-700">
+        You removed the card for this order, so we can&apos;t charge it. We&apos;ll email you to add
+        another when a gift is ready to send.
+      </p>
+    );
+  }
+  return (
+    <p className="mb-6 rounded-2xl border border-emerald-200/80 bg-emerald-50/60 p-5 text-sm text-stone-700">
+      {unpaid.length === review.gifts.length ? (
+        <>
+          <span className="font-medium text-espresso">You haven&apos;t been charged yet.</span>{" "}
+          We&apos;ll charge {card} for each gift when we send it.
+        </>
+      ) : (
+        <>We&apos;ll charge {card} for each remaining gift when we send it.</>
+      )}
+    </p>
+  );
+}
+
+function NeedsCardNotice({
+  token,
+  review,
+  onApproved,
+}: {
+  token: string;
+  review: Review;
+  onApproved: (review: Review) => void;
+}) {
+  const waiting = review.gifts.filter((gift) => gift.needs_approval);
+  return (
+    <div className="mb-6 rounded-2xl border border-amber-200/90 bg-amber-50/60 p-5 text-sm text-stone-700">
+      {waiting.length > 0 ? (
+        <p>
+          Your bank wants you to approve a charge before we can send{" "}
+          {waiting.length === 1 ? "a gift" : "some gifts"}. Approve it, or use another card below.
+        </p>
+      ) : (
+        <p>
+          We couldn&apos;t charge your card, so we haven&apos;t sent the gifts marked “
+          {orderStatusLabel("needs_card")}”. Use another card and we&apos;ll carry on.
+        </p>
+      )}
+      {waiting.map((gift) => (
+        <ApproveCharge<Review>
+          key={gift.id}
+          approvalPath={`/reviews/${token}/gifts/${gift.id}/approval`}
+          label={`Approve ${formatMoney(gift.price_cents, review.currency)} for ${gift.recipient_name}`}
+          onApproved={onApproved}
+        />
+      ))}
     </div>
   );
 }
@@ -132,7 +206,9 @@ function GiftList({ review }: { review: Review }) {
               <p className="mt-1 text-stone-500">“{gift.note}”</p>
               {review.state !== "draft" ? (
                 <p className="mt-1 text-xs font-medium text-stone-500">
-                  {orderStatusLabel(gift.status)}
+                  {gift.needs_approval
+                    ? "Waiting for your approval"
+                    : orderStatusLabel(gift.status)}
                 </p>
               ) : null}
             </div>
@@ -156,16 +232,16 @@ function destination(gift: ReviewGift): string {
   return "You'll get a code to share so they can enter their address";
 }
 
-type PlaceOrder = (card: CardChoice) => Promise<void>;
+type SubmitCard = (card: CardChoice) => Promise<void>;
 
 function Payment({
   token,
   review,
-  placeOrder,
+  submitCard,
 }: {
   token: string;
   review: Review;
-  placeOrder: PlaceOrder;
+  submitCard: SubmitCard;
 }) {
   const [useOtherCard, setUseOtherCard] = useState(false);
   const useSavedCard = Boolean(review.card_label) && !useOtherCard;
@@ -185,9 +261,10 @@ function Payment({
               Use a different card
             </button>
           </p>
-          <PlaceOrderForm
+          <SubmitForm
+            action={review.state === "draft" ? PLACE_ORDER : USE_CARD}
             agreement={review.saved_card_agreement}
-            onPlace={() => placeOrder({ agreement: review.saved_card_agreement })}
+            onSubmitCard={() => submitCard({ agreement: review.saved_card_agreement })}
           />
         </>
       ) : (
@@ -196,7 +273,7 @@ function Payment({
             <NewCard
               review={review}
               saveCardAgreement={saveCardAgreement}
-              placeOrder={placeOrder}
+              submitCard={submitCard}
             />
           )}
         </CardForm>
@@ -208,20 +285,21 @@ function Payment({
 function NewCard({
   review,
   saveCardAgreement,
-  placeOrder,
+  submitCard,
 }: {
   review: Review;
   saveCardAgreement: string;
-  placeOrder: PlaceOrder;
+  submitCard: SubmitCard;
 }) {
   const { accepted, confirmCard } = useConfirmCard();
   const [saveCard, setSaveCard] = useState(false);
 
   return (
-    <PlaceOrderForm
+    <SubmitForm
+      action={review.state === "draft" ? PLACE_ORDER : USE_CARD}
       agreement={review.new_card_agreement}
-      onPlace={async () =>
-        placeOrder({
+      onSubmitCard={async () =>
+        submitCard({
           agreement: review.new_card_agreement,
           setup_intent_id: await confirmCard(),
           save_card: saveCard,
@@ -240,31 +318,37 @@ function NewCard({
           <span>{saveCardAgreement}</span>
         </label>
       ) : null}
-    </PlaceOrderForm>
+    </SubmitForm>
   );
 }
 
-function PlaceOrderForm({
+type Action = { label: string; working: string };
+const PLACE_ORDER: Action = { label: "Place order", working: "Placing order…" };
+const USE_CARD: Action = { label: "Use this card", working: "Saving…" };
+
+function SubmitForm({
+  action,
   agreement,
-  onPlace,
+  onSubmitCard,
   children,
 }: {
+  action: Action;
   agreement: string | null;
-  onPlace: () => Promise<void>;
+  onSubmitCard: () => Promise<void>;
   children?: React.ReactNode;
 }) {
-  const [placing, setPlacing] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setPlacing(true);
+    setSubmitting(true);
     setError(null);
     try {
-      await onPlace();
-    } catch (placeError) {
-      setError(placeError instanceof Error ? placeError.message : "Unable to place the order.");
-      setPlacing(false);
+      await onSubmitCard();
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : "Please try again.");
+      setSubmitting(false);
     }
   }
 
@@ -273,8 +357,8 @@ function PlaceOrderForm({
       {children}
       <p className="mt-5 text-sm text-stone-600">{agreement}</p>
       {error ? <CardError message={error} /> : null}
-      <Button type="submit" className="mt-5" disabled={placing}>
-        {placing ? "Placing order…" : "Place order"}
+      <Button type="submit" className="mt-5" disabled={submitting}>
+        {submitting ? action.working : action.label}
       </Button>
     </form>
   );

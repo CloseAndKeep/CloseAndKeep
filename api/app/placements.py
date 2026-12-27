@@ -22,6 +22,7 @@ from .cards import card_label, record_agreement, save_card
 from .config import settings
 from .db import SessionLocal
 from .models import GiftOrderModel, OrderPlacementModel, PaymentCardModel, UserModel
+from .money import format_money
 from .stripe_payments import gift_price, send_address_request_for_order
 
 logger = logging.getLogger(__name__)
@@ -34,11 +35,6 @@ _UNSENT_EMAIL_AGE = timedelta(minutes=15)
 
 def _now() -> datetime:
     return datetime.now(UTC)
-
-
-def format_money(cents: int, currency: str) -> str:
-    amount = f"{cents / 100:,.2f}"
-    return f"${amount}" if currency.lower() == "usd" else f"{amount} {currency.upper()}"
 
 
 # --- Drafts ----------------------------------------------------------------
@@ -70,7 +66,7 @@ def order_review_url(placement: OrderPlacementModel) -> str:
 
 def review_url(gift: GiftOrderModel) -> str | None:
     """Where the seller goes next for this gift, if it needs them."""
-    if gift.status == "draft" and gift.placement:
+    if gift.placement and gift.status in {"draft", "needs_card"}:
         return order_review_url(gift.placement)
     return None
 
@@ -147,6 +143,21 @@ def place_order_agreement(gifts: Sequence[GiftOrderModel], card_name: str) -> st
         f"replace or refund gifts that arrive damaged. Email {SUPPORT_EMAIL}."
     )
     return " ".join(parts)
+
+
+def change_card_agreement(gifts: Sequence[GiftOrderModel], card_name: str) -> str:
+    """What the seller agrees to by using another card for gifts they already ordered."""
+    total = format_money(sum(gift.price_cents for gift in gifts), gifts[0].currency)
+    if len(gifts) == 1:
+        charge = f"{card_name} {total} for this gift when we send it"
+    else:
+        charge = (
+            f"{card_name} the price shown for each unpaid gift when we send it, up to {total}"
+        )
+    return (
+        f"You won't be charged now. You allow CloseAndKeep to charge {charge}, even if you're "
+        "not here."
+    )
 
 
 def check_agreement(shown: str, current: str) -> None:

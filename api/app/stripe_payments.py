@@ -256,7 +256,7 @@ def alert_late_checkout_payment(session: object) -> None:
             "Checkout": str(session_id),
             "Gift orders": str(order_ids),
             "Amount (cents)": str(_field(session, "amount_total")),
-            "What to do": "Refund it in Stripe, or mark the gift as handled.",
+            "What to do": "Refund it in Stripe. The seller can place the order again.",
         },
         context=f"late-checkout-payment session={session_id}",
     )

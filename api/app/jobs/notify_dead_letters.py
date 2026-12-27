@@ -1,4 +1,4 @@
-"""Retry failed ops new-order Resend notifications.
+"""Retry "Ready to fulfill" emails to the team that failed.
 
 Run via cron:
   python -m app.jobs.notify_dead_letters
@@ -16,14 +16,14 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from ..db import SessionLocal
-from ..models import GiftOrderModel, NotifyDeadLetterModel, ProspectModel, UserModel
+from ..models import GiftOrderModel, NotifyDeadLetterModel
 from ..notify_dead_letter import (
+    ERROR_MAX,
     MAX_NOTIFY_ATTEMPTS,
-    OPS_NEW_ORDER_CONTEXT,
-    ops_new_order_kwargs,
-    order_has_fulfillable_money,
+    READY_CONTEXT,
+    send_ready_email,
+    still_needs_ready_email,
 )
-from ..order_email import send_new_order_notification
 
 logger = logging.getLogger(__name__)
 
@@ -34,13 +34,13 @@ def retry_notify_dead_letters(
     min_interval: timedelta = timedelta(minutes=5),
     max_attempts: int = MAX_NOTIFY_ATTEMPTS,
 ) -> dict[str, int]:
-    """Re-send pending ops new-order emails and mark sent or increment attempts."""
+    """Re-send pending emails and mark each sent, or count the attempt."""
     now = datetime.now(UTC)
     cap = max(1, int(max_attempts))
     candidates = db.scalars(
         select(NotifyDeadLetterModel).where(
             NotifyDeadLetterModel.status == "pending",
-            NotifyDeadLetterModel.context == OPS_NEW_ORDER_CONTEXT,
+            NotifyDeadLetterModel.context == READY_CONTEXT,
             NotifyDeadLetterModel.attempt_count < cap,
         )
     ).all()
@@ -82,24 +82,16 @@ def retry_notify_dead_letters(
         ok = False
         try:
             order = db.get(GiftOrderModel, row.order_id)
-            if order is None:
-                error = "Order is missing"
-            elif not order_has_fulfillable_money(order):
-                error = f"Order payment_status is {order.payment_status!r}"
-            else:
-                prospect = db.get(ProspectModel, order.prospect_id)
-                owner = db.get(UserModel, order.owner_user_id)
-                if prospect is None or owner is None:
-                    error = "Prospect or owner is missing"
-                else:
-                    ok = send_new_order_notification(
-                        **ops_new_order_kwargs(order, prospect, owner)
-                    )
-                    if ok is not True:
-                        error = "Ops new-order email was not accepted"
+            if order is None or not still_needs_ready_email(order):
+                row.status = "skipped"
+                db.add(row)
+                db.commit()
+                skipped += 1
+                continue
+            ok = send_ready_email(order, db)
         except Exception as exc:
             logger.exception(
-                "Ops notify dead-letter retry failed for order_id=%s", row.order_id
+                "Ready-to-fulfill retry failed for order_id=%s", row.order_id
             )
             ok = False
             error = f"{type(exc).__name__}: {exc}"
@@ -109,7 +101,7 @@ def retry_notify_dead_letters(
             row.last_error = None
             sent += 1
         else:
-            row.last_error = (error or "Ops new-order email was not accepted")[:1000]
+            row.last_error = (error or "Ready-to-fulfill email was not accepted")[:ERROR_MAX]
             if row.attempt_count >= cap:
                 row.status = "failed"
                 failed += 1
@@ -119,7 +111,7 @@ def retry_notify_dead_letters(
     pending = db.scalar(
         select(func.count(NotifyDeadLetterModel.id)).where(
             NotifyDeadLetterModel.status == "pending",
-            NotifyDeadLetterModel.context == OPS_NEW_ORDER_CONTEXT,
+            NotifyDeadLetterModel.context == READY_CONTEXT,
         )
     )
     return {

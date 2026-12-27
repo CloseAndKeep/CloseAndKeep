@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from .models import GiftOrderModel, ProspectModel
 
-GIFTED_ORDER_STATUSES = frozenset({"queued", "shipped", "delivered", "no_address", "ready"})
+GIFTED_ORDER_STATUSES = frozenset({"queued", "shipped", "delivered", "no_address", "ready", "needs_card"})
 
 
 def gifted_order_filter():
@@ -93,15 +93,15 @@ def _just_shipped_clauses(now: datetime):
 def list_needs_attention(
     db: Session, owner_user_id: int, *, limit: int = NEEDS_ATTENTION_LIMIT
 ) -> dict[str, list[dict]]:
-    """Owner-scoped not-placed / no-address / just-shipped lists (capped)."""
+    """Owner-scoped waiting-on-you / no-address / just-shipped lists (capped)."""
     now = datetime.now(UTC)
     owner = GiftOrderModel.owner_user_id == owner_user_id
 
-    drafts = db.scalars(
+    needs_you = db.scalars(
         select(GiftOrderModel)
         .where(
             owner,
-            GiftOrderModel.status == "draft",
+            GiftOrderModel.status.in_(["draft", "needs_card"]),
         )
         .order_by(GiftOrderModel.requested_at.desc())
         .limit(limit)
@@ -129,7 +129,7 @@ def list_needs_attention(
     ).all()
 
     return {
-        "drafts": [_attention_item(order) for order in drafts],
+        "needs_you": [_attention_item(order) for order in needs_you],
         "no_address": [_attention_item(order) for order in no_address],
         "just_shipped": [_attention_item(order) for order in just_shipped],
     }
