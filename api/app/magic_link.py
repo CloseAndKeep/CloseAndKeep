@@ -55,7 +55,11 @@ class WrongCodeError(Exception):
 
 
 class TooManyCodesError(Exception):
-    """Too many codes were tried. The link still works."""
+    """Too many codes were tried. A link in the same email still works."""
+
+    def __init__(self, *, has_link: bool) -> None:
+        super().__init__()
+        self.has_link = has_link
 
 
 def _hash(token: str) -> str:
@@ -82,8 +86,13 @@ def create_link(
     next_path: str | None,
     origin: str | None,
     is_signup: bool = False,
+    microsoft_sub: str | None = None,
 ) -> LoginEmail:
-    """Save a new link and code. Only hashes of them are stored."""
+    """Save a new link and code. Only hashes of them are stored.
+
+    With ``microsoft_sub`` the code also connects that Microsoft account. Then do not
+    email the link: it works in any browser, so clicking it could connect a stranger's.
+    """
     now = datetime.now(UTC)
     token = token_urlsafe(32)
     request_id = token_urlsafe(32)
@@ -94,6 +103,7 @@ def create_link(
             token_hash=_hash(token),
             request_hash=_hash(request_id),
             code_hash=_hash_code(code, token_bytes(16)),
+            microsoft_sub=microsoft_sub,
             email=email,
             name=name,
             company=company,
@@ -123,6 +133,7 @@ def use_link(
     link = db.scalar(
         select(MagicLinkModel).where(
             MagicLinkModel.token_hash == _hash(token),
+            MagicLinkModel.microsoft_sub.is_(None),
             MagicLinkModel.expires_at > datetime.now(UTC),
         )
     )
@@ -149,6 +160,8 @@ def use_code(
     if link is None:
         raise InvalidLinkError
     link_id = link.id
+    microsoft_sub = link.microsoft_sub
+    has_link = microsoft_sub is None
     try:
         limiter.check(
             f"login-code:email:{link.email}",
@@ -156,7 +169,7 @@ def use_code(
             window_seconds=24 * 60 * 60,
         )
     except HTTPException as exc:
-        raise TooManyCodesError from exc
+        raise TooManyCodesError(has_link=has_link) from exc
     # Count the try before checking it, so guesses sent together all count.
     counted = db.execute(
         update(MagicLinkModel)
@@ -165,19 +178,24 @@ def use_code(
     ).rowcount
     db.commit()
     if counted != 1:
-        raise TooManyCodesError
+        raise TooManyCodesError(has_link=has_link)
     link = db.get(MagicLinkModel, link_id)
     if link is None:
         raise InvalidLinkError
     if not _code_matches(code, link.code_hash):
         raise WrongCodeError
     try:
-        return _use(db, link, name=name, company=company)
+        user, next_path = _use(db, link, name=name, company=company)
     except DetailsRequiredError:
         # The code was right and will be sent again with the details.
         link.code_attempts = 0
         db.commit()
         raise
+    if microsoft_sub:
+        # The person has now proven both accounts. This replaces an older Microsoft
+        # account, such as after their company moves to a new Microsoft organization.
+        user.microsoft_sub = microsoft_sub
+    return user, next_path
 
 
 def _use(

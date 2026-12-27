@@ -15,6 +15,10 @@ class UserModel(Base):
     google_sub: Mapped[str | None] = mapped_column(
         String(255), nullable=True, unique=True, index=True
     )
+    # Microsoft's permanent user id for this app (the ID token ``sub`` claim).
+    microsoft_sub: Mapped[str | None] = mapped_column(
+        String(255), nullable=True, unique=True, index=True
+    )
     name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     company: Mapped[str | None] = mapped_column(String(255), nullable=True)
     role: Mapped[str] = mapped_column(String(32), nullable=False, default="user")
@@ -79,6 +83,8 @@ class MagicLinkModel(Base):
     code_attempts: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
+    # Set when this code also connects a Microsoft account. Its email has no link.
+    microsoft_sub: Mapped[str | None] = mapped_column(String(255), nullable=True)
     email: Mapped[str] = mapped_column(String(320), index=True, nullable=False)
     # Entered on the signup page; empty when the link was requested from login.
     name: Mapped[str | None] = mapped_column(String(255), nullable=True)

@@ -2,10 +2,10 @@
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Camera, UserRound } from "lucide-react";
-import { GoogleAccountCard } from "@/components/auth/google-account-card";
+import { ProviderAccountCard } from "@/components/auth/provider-account-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { apiFetch, fetchErrorMessage } from "@/lib/api";
-import { googleSignInEnabled } from "@/lib/google-sign-in";
+import { signInProviders } from "@/lib/provider-sign-in";
 
 type MeResponse = {
   user_id: number;
@@ -15,6 +15,7 @@ type MeResponse = {
   role: string;
   has_avatar: boolean;
   google_connected: boolean;
+  microsoft_connected: boolean;
   billing_mode?: "per_order" | "monthly";
   auto_order_enabled?: boolean;
   auto_order_gift_id?: string | null;
@@ -577,12 +578,18 @@ export default function ProfilePage() {
         </div>
       ) : null}
 
-      {!loading && me && (googleSignInEnabled || me.google_connected) ? (
+      {!loading && me ? (
         <Suspense fallback={null}>
-          <GoogleAccountCard
-            connected={me.google_connected}
-            onDisconnected={() => setMe({ ...me, google_connected: false })}
-          />
+          {(["google", "microsoft"] as const).map((provider) =>
+            signInProviders[provider].enabled || me[`${provider}_connected`] ? (
+              <ProviderAccountCard
+                key={provider}
+                provider={provider}
+                connected={me[`${provider}_connected`]}
+                onDisconnected={() => setMe({ ...me, [`${provider}_connected`]: false })}
+              />
+            ) : null,
+          )}
         </Suspense>
       ) : null}
     </>

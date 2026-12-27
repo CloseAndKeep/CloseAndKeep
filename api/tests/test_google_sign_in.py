@@ -23,7 +23,7 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.x509.oid import NameOID
 from sqlalchemy import select, update
 
-from app import google_auth
+from app import google_auth, oidc
 from app.config import settings
 from app.db import SessionLocal
 from app.models import SessionRecordModel, UserModel
@@ -198,7 +198,7 @@ def test_code_exchange_proves_it_started_the_request(client, google):
 
 def test_code_challenge_matches_the_rfc_7636_example():
     verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
-    assert google_auth.code_challenge(verifier) == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+    assert oidc.code_challenge(verifier) == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
 
 
 def test_secure_state_cookie_is_locked_to_this_host(client, google, monkeypatch):
@@ -210,7 +210,7 @@ def test_secure_state_cookie_is_locked_to_this_host(client, google, monkeypatch)
     assert "Domain" not in cookie
     # A cookie without the prefix, which a subdomain could set, is ignored.
     value = cookie.split("=", 1)[1].split(";")[0]
-    state = google_auth.decode_pending(value).state
+    state = oidc.decode_pending(value).state
     resp = client.get(
         "/auth/google/callback",
         params={"code": "x", "state": state},
@@ -260,7 +260,7 @@ def test_production_returns_to_the_host_sign_in_started_on(monkeypatch, origin, 
     monkeypatch.setattr(settings, "web_base_url", "https://closeandkeep.com")
     resolved = web_origin(origin)
     assert resolved == expected
-    assert google_auth.redirect_uri(resolved) == f"{expected}/__cak_api/auth/google/callback"
+    assert oidc.redirect_uri(resolved, "google") == f"{expected}/__cak_api/auth/google/callback"
 
 
 @pytest.mark.parametrize(
@@ -274,11 +274,11 @@ def test_unsafe_next_path_falls_back_to_dashboard(raw):
 
 def test_longest_next_path_still_fits_in_a_cookie():
     longest = "/" + "a" * (MAX_NEXT_PATH_LENGTH - 1)
-    pending = google_auth.new_pending_sign_in(
+    pending = oidc.new_pending_sign_in(
         origin="https://www.closeandkeep.com", next_path=longest, link_user_id=10**9
     )
     assert pending.next_path == longest
-    assert len(google_auth.encode_pending(pending)) < 3900
+    assert len(oidc.encode_pending(pending)) < 3900
 
 
 # --- Finishing ---------------------------------------------------------------
@@ -350,7 +350,7 @@ def test_state_works_only_once(client, google):
 
 
 def test_malformed_state_cookie_is_rejected(client, google):
-    client.cookies.set(google_auth.STATE_COOKIE_NAME, "not-valid")
+    client.cookies.set(oidc.state_cookie_name("google"), "not-valid")
     resp = client.get(
         "/auth/google/callback", params={"code": "c", "state": "s"}, follow_redirects=False
     )
@@ -495,7 +495,7 @@ def test_reused_email_does_not_take_over_a_connected_account(client, google, mak
 def notices(monkeypatch):
     sent: list[tuple[str, str]] = []
     monkeypatch.setattr(
-        "app.main.send_google_sign_in_notice",
+        "app.main.send_sign_in_notice",
         lambda **kw: sent.append((kw["to_email"], "added" if kw["added"] else "removed")) or True,
     )
     return sent
@@ -608,8 +608,8 @@ def test_notice_email_says_what_changed(monkeypatch):
     sent: dict = {}
     monkeypatch.setattr(auth_email, "_send", lambda **kw: sent.update(kw) or True)
     for added, words in ((True, "added to"), (False, "removed from")):
-        auth_email.send_google_sign_in_notice(
-            to_email="rep@acme.com", added=added, contact_url=f"{WEB}/contact"
+        auth_email.send_sign_in_notice(
+            to_email="rep@acme.com", provider="Google", added=added, contact_url=f"{WEB}/contact"
         )
         assert words in sent["subject"]
         assert f"{WEB}/contact" in sent["text_body"]
