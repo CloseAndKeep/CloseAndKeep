@@ -144,8 +144,6 @@ services:
         sync: false
       - key: STRIPE_PRICE_COOKIES_4
         sync: false
-      - key: STRIPE_PRICE_COOKIES_12
-        sync: false
 
   # Hourly: retry ops new-order Resend if the first send died after pay/authorize.
   - type: cron

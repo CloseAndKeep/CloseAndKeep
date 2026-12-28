@@ -97,7 +97,7 @@ components:
           type: integer
         gift_id:
           type: string
-          enum: [cookies-4, cookies-12]
+          enum: [cookies-4]
         recipient_name:
           type: string
         shipping_company:
