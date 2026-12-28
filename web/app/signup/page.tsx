@@ -7,7 +7,7 @@ import { apiFetch, fetchErrorMessage } from "@/lib/api";
 import { GoogleSignInSection } from "@/components/auth/google-sign-in-button";
 import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
-import { googleSignInEnabled, startGoogleSignIn } from "@/lib/google-sign-in";
+import { startGoogleSignIn } from "@/lib/google-sign-in";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -81,12 +81,10 @@ export default function SignupPage() {
           Start tracking prospects and gift follow-ups in one place.
         </p>
 
-        {googleSignInEnabled ? (
-          <GoogleSignInSection
-            onClick={() => startGoogleSignIn("/dashboard")}
-            disabled={loading}
-          />
-        ) : null}
+        <GoogleSignInSection
+          onClick={() => startGoogleSignIn("/dashboard")}
+          disabled={loading}
+        />
 
         <form className="mt-6 space-y-4" onSubmit={onSubmit}>
           <div>

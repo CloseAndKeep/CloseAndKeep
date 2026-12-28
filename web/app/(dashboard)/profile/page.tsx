@@ -5,7 +5,6 @@ import { Camera, UserRound } from "lucide-react";
 import { GoogleAccountCard } from "@/components/auth/google-account-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { apiFetch, fetchErrorMessage } from "@/lib/api";
-import { googleSignInEnabled } from "@/lib/google-sign-in";
 
 type MeResponse = {
   user_id: number;
@@ -630,7 +629,7 @@ export default function ProfilePage() {
         </div>
       ) : null}
 
-      {!loading && me && !me.is_guest && (googleSignInEnabled || me.google_connected) ? (
+      {!loading && me && !me.is_guest ? (
         <Suspense fallback={null}>
           <GoogleAccountCard connected={me.google_connected} />
         </Suspense>

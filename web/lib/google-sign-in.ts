@@ -1,8 +1,5 @@
 import { getApiBaseUrl } from "@/lib/api";
 
-/** Turned on per deployment, once the API has its Google OAuth client keys. */
-export const googleSignInEnabled = process.env.NEXT_PUBLIC_GOOGLE_SIGN_IN === "true";
-
 /** Go to Google. The API brings the user back to `nextPath` on this same host. */
 export function startGoogleSignIn(nextPath: string) {
   const params = new URLSearchParams({ origin: window.location.origin, next: nextPath });
