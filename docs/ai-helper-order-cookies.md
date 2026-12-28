@@ -26,7 +26,7 @@ Do not call the helper a “skill” in seller copy. Skills imply tool/API acces
 
 1. Company admin opens `/developers/ai` → **Copy instructions** (or download `.txt`) → paste once into a shared Claude Project / ChatGPT custom GPT.
 2. AE: “Send 4 cookies to Dana…” → AI replies with only a `/send?…` link (alias of `/orders/new`).
-3. AE clicks → login if needed (`?next=` preserves the URL) → Review already filled → Pay.
+3. AE clicks → login if needed (`?next=` preserves the URL) → order form already filled → Pay.
 
 No API key, no Connect, no Cloud Agent allowlist.
 
@@ -47,7 +47,7 @@ Equivalent: `https://www.closeandkeep.com/orders/new` (`/send` redirects here, q
 | `company`, `street2` | Optional | With known address |
 | `prospect_id` | Existing | Keep for dashboard deep links |
 
-When name + email + note are present and shipping mode is resolvable, open on **Review** (step 3). Match prospect by email (case-insensitive); if none, create the prospect on submit (not on page load).
+`/orders/new` is a single form; every param above prefills it. Match prospect by email (case-insensitive); if none, create the prospect on submit (not on page load).
 
 ## Website copy changes
 
@@ -61,7 +61,7 @@ When name + email + note are present and shipping mode is resolvable, open on **
 1. [x] This plan + naming
 2. [x] `ai-helper-order-cookies/INSTRUCTIONS.md` (+ public `.txt` via pack script)
 3. [x] Rewrite `/developers/ai` (+ related CTAs / guide / llms)
-4. [x] `/orders/new` query prefill → Review when complete
+4. [x] `/orders/new` query prefill (single form)
 5. [x] `/send` alias + one-click **Copy instructions** on `/developers/ai`
 6. [ ] Optional later: copy analytics; company-branded share page
 
