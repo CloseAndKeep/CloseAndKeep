@@ -38,7 +38,7 @@ See `.env.example` for the full list. Important knobs:
 | `SESSION_RENEW_AFTER_HOURS` | How often using the site renews the login (default 24) |
 | `TRUST_PROXY` | Trust first `X-Forwarded-For` hop (set on Render) |
 | `REDIS_URL` | Optional shared rate-limit store (multi-worker / multi-instance) |
-| `RATE_LIMIT_AUTH_*` | Login / signup IP + email buckets |
+| `RATE_LIMIT_AUTH_*` | Login / signup requests per IP |
 | `RATE_LIMIT_MAGIC_LINK_EMAIL*` | Login-link emails to one address per 15 minutes (default 5 from one IP, 20 in total) |
 | `RATE_LIMIT_LOGIN_CODE_EMAIL` | Login codes tried for one address per day (default 20) |
 | `RATE_LIMIT_ORDER_CREATE*` / `RATE_LIMIT_ORDER_CREATE_IP*` | Gift-order create limits |

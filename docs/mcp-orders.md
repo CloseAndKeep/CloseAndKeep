@@ -89,7 +89,7 @@ CloseAndKeep implements a small **authorization server** for MCP clients (not Sa
 
 Consent screen lists these in plain language (“Place cookie gift orders”, “See your prospects and gift status”). Do not grant admin.
 
-**Account eligibility (locked):** Consent and token minting require the same bar as API keys / Advanced skill: **verified email**. Unverified sessions get a clear “verify your email / create a full account” path before Allow succeeds. Mirror those checks again when serving MCP tools (defense in depth).
+**Account eligibility (locked):** Consent and token minting require the same bar as API keys / Advanced skill: **verified email**. Anyone else is asked to log in again, which confirms the email, before Allow succeeds. Mirror those checks again when serving MCP tools (defense in depth).
 
 **Bearer `cak_` fallback:** MCP also accepts `Authorization: Bearer cak_…` for power users and any host that cannot finish OAuth. Not the seller CTA. Same eligibility as today’s key auth.
 

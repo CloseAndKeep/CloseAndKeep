@@ -71,7 +71,7 @@ class Settings(BaseModel):
     rate_limit_order_create_ip_window_seconds: int = int(
         os.getenv("RATE_LIMIT_ORDER_CREATE_IP_WINDOW_SECONDS", "60")
     )
-    # Auth endpoints (login / signup) — IP + email buckets.
+    # Auth endpoints (login / signup), per IP.
     rate_limit_auth_ip: int = int(os.getenv("RATE_LIMIT_AUTH_IP", "30"))
     rate_limit_auth_ip_window_seconds: int = int(
         os.getenv("RATE_LIMIT_AUTH_IP_WINDOW_SECONDS", "60")

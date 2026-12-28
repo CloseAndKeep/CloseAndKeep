@@ -4,14 +4,7 @@ import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { apiFetch, fetchErrorMessage } from "@/lib/api";
-import {
-  clearPendingLogin,
-  forgetLoginEmail,
-  SIGNUP_PATH,
-  type LoginResult,
-  type PendingLogin,
-} from "@/lib/magic-link";
-import { safeInternalPath } from "@/lib/utils";
+import { finishLogin, type LoginResult, type PendingLogin } from "@/lib/magic-link";
 
 /** Takes the 6-digit code from the login email. */
 export function LoginCodeForm({
@@ -41,11 +34,7 @@ export function LoginCodeForm({
         body: JSON.stringify({ request_id: pending.requestId, code }),
         errorMessage: "Could not log in.",
       });
-      clearPendingLogin();
-      forgetLoginEmail();
-      router.replace(
-        result.status === "ok" ? safeInternalPath(result.next_path) : SIGNUP_PATH,
-      );
+      router.replace(finishLogin(result));
     } catch (submitError) {
       onError(fetchErrorMessage(submitError, "Could not log in."));
       setLoading(false);

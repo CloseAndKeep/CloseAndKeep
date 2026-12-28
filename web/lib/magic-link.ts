@@ -1,61 +1,52 @@
-/**
- * Remembers which email asked for a login link, so opening the link in the same browser
- * does not ask again. Opened anywhere else, the person must enter the email. See
- * https://firebase.google.com/docs/auth/web/email-link-auth#security_concerns
- */
-const STORAGE_KEY = "closeandkeep_login_email";
+import { safeInternalPath } from "@/lib/utils";
 
-export function rememberLoginEmail(email: string) {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, email);
-  } catch {
-    // Storage can be blocked. The link page asks for the email instead.
-  }
-}
+/** The login email this browser is waiting for. `requestId` ties the code to this browser. */
+export type PendingLogin = { requestId: string; email: string; nextPath: string };
 
-export function rememberedLoginEmail(): string {
-  try {
-    return window.localStorage.getItem(STORAGE_KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-export function forgetLoginEmail() {
-  try {
-    window.localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Nothing was stored.
-  }
-}
-
-/** A login email waiting for its code. `requestId` ties the code to this browser. */
-export type PendingLogin = { requestId: string; email: string };
-
-const PENDING_KEY = "closeandkeep_pending_login";
+const STORAGE_KEY = "closeandkeep_pending_login";
+/** How long the emailed code and link work. */
 const PENDING_MS = 10 * 60 * 1000;
 
-/** Kept for this tab, because phones can reload the page while the person reads their email. */
-export function savePendingLogin(pending: PendingLogin) {
+function readPendingLogin(): (PendingLogin & { sentAt: number }) | null {
   try {
-    window.sessionStorage.setItem(PENDING_KEY, JSON.stringify({ ...pending, sentAt: Date.now() }));
-  } catch {
-    // Storage can be blocked. The code still works until the page is reloaded.
-  }
-}
-
-export function loadPendingLogin(): PendingLogin | null {
-  try {
-    const saved = JSON.parse(window.sessionStorage.getItem(PENDING_KEY) ?? "null");
-    return saved && Date.now() - saved.sentAt < PENDING_MS ? saved : null;
+    return JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "null");
   } catch {
     return null;
   }
 }
 
+/**
+ * Kept in the browser because phones can reload the page while the person reads their email,
+ * and the emailed link opens in a new tab.
+ */
+export function savePendingLogin(pending: PendingLogin) {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...pending, sentAt: Date.now() }));
+  } catch {
+    // Storage can be blocked. The code still works until the page is reloaded.
+  }
+}
+
+/** The login to finish on this page, unless it has expired or was for opening another page. */
+export function loadPendingLogin(nextPath: string): PendingLogin | null {
+  const saved = readPendingLogin();
+  return saved && saved.nextPath === nextPath && Date.now() - saved.sentAt < PENDING_MS
+    ? saved
+    : null;
+}
+
+/**
+ * Which email asked for a login, so opening the link in the same browser does not ask again.
+ * Opened anywhere else, the person must enter the email. See
+ * https://firebase.google.com/docs/auth/web/email-link-auth#security_concerns
+ */
+export function pendingLoginEmail(): string {
+  return readPendingLogin()?.email ?? "";
+}
+
 export function clearPendingLogin() {
   try {
-    window.sessionStorage.removeItem(PENDING_KEY);
+    window.localStorage.removeItem(STORAGE_KEY);
   } catch {
     // Nothing was stored.
   }
@@ -64,5 +55,8 @@ export function clearPendingLogin() {
 /** What the API answers to a login code or link. New people still owe a name and company. */
 export type LoginResult = { status: "ok"; next_path: string } | { status: "details_required" };
 
-/** Asks someone new for their name and company, then creates the account. */
-export const SIGNUP_PATH = "/signup";
+/** Forgets the finished login and returns the page to open. */
+export function finishLogin(result: LoginResult): string {
+  clearPendingLogin();
+  return result.status === "ok" ? safeInternalPath(result.next_path) : "/signup";
+}

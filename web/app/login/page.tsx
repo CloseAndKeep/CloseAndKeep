@@ -55,9 +55,9 @@ function LoginForm() {
         </div>
         <h1 className="font-display text-3xl text-espresso">Log in or sign up</h1>
 
-        <MagicLinkForm getNextPath={() => nextPath} error={error} onError={setError} />
+        <MagicLinkForm nextPath={nextPath} error={error} onError={setError} />
 
-        <ProviderSignInSection getNextPath={() => nextPath} />
+        <ProviderSignInSection nextPath={nextPath} />
 
         {localLoginEnabled ? (
           <Button
