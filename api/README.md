@@ -58,7 +58,7 @@ See `.env.example` for the full list. Important knobs:
 
 **Prospects / dashboard**
 
-- `GET|POST /prospects`, `GET|PATCH /prospects/{id}` — list accepts `q` (name/email) and `deal_status` (`open|won|lost`)
+- `GET|POST /prospects`, `GET|PATCH /prospects/{id}` — list accepts `q` (contains match on name or email), `deal_status` (`open|won|lost`) and `limit` (1–100, newest first). `POST` with a name and email the seller already has (name ignoring case and extra spaces) returns that prospect with `reused: true` (200); anything else creates one (201, `reused: false`). The CSV import uses the same rule.
 - `GET /dashboard/summary` — includes gifted vs ungifted close-rate counts
 - `GET /dashboard/needs-attention` — unpaid, no-address, just-shipped (owner-scoped, capped)
 - `GET|POST|PATCH|DELETE /note-templates` — per-user saved cookie-note templates (max 20)
