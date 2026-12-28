@@ -172,7 +172,6 @@ Access to create gift orders does **not** depend on a subscription status. Each 
 Provider (as shipped): **Resend** — internal new-order notification only.
 
 Future email types (deferred):
-- Account verification
 - Gift shipped / delivered to the seller
 - Follow-up reminder to the salesperson
 - Payment failure notification

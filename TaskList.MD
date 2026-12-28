@@ -21,7 +21,7 @@ Deeper context: `README.md`, `Architecture.MD`, `SoftwareRequirements.MD`, `Test
 
 **Built and working:**
 - Backend (FastAPI) with app-managed sessions: signup, login, logout, `/auth/me`, admin-role sync via `ADMIN_EMAILS`.
-- Login by emailed link or Google (no passwords), with anti-enumeration.
+- Login by emailed code or link, Google, or Microsoft (no passwords), with anti-enumeration.
 - Postgres (Neon) schema + Alembic migrations through `0011_address_request_expiry`.
 - Prospects: list / create / get / **update (deal outcome)**, all user-scoped.
 - Dashboard summary metrics (open / won / lost / total) wired to live data.

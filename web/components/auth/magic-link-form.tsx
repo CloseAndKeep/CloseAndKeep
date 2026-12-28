@@ -7,19 +7,18 @@ import { apiFetch, fetchErrorMessage } from "@/lib/api";
 import {
   clearPendingLogin,
   loadPendingLogin,
-  rememberLoginEmail,
   savePendingLogin,
   type PendingLogin,
 } from "@/lib/magic-link";
 
 /** Asks for an email, sends a one-time code and link to it, then takes the code. */
 export function MagicLinkForm({
-  getNextPath,
+  nextPath,
   error,
   onError,
 }: {
   /** Page to open after logging in. */
-  getNextPath: () => string;
+  nextPath: string;
   /** Owned by the page, so its other sign-in options can show errors here too. */
   error: string | null;
   onError: (message: string | null) => void;
@@ -29,12 +28,10 @@ export function MagicLinkForm({
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    const saved = loadPendingLogin();
-    if (saved) {
-      setPending(saved);
-      setEmail(saved.email);
-    }
-  }, []);
+    const saved = loadPendingLogin(nextPath);
+    setPending(saved);
+    if (saved) setEmail(saved.email);
+  }, [nextPath]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -46,13 +43,12 @@ export function MagicLinkForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           email,
-          next: getNextPath(),
+          next: nextPath,
           origin: window.location.origin,
         }),
         errorMessage: "Could not send the email.",
       });
-      rememberLoginEmail(email.trim());
-      const sent = { requestId: result.request_id, email: email.trim() };
+      const sent = { requestId: result.request_id, email: email.trim(), nextPath };
       savePendingLogin(sent);
       setPending(sent);
     } catch (submitError) {

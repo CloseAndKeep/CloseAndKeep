@@ -6,14 +6,7 @@ import { useRouter } from "next/navigation";
 import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
 import { ApiError, apiFetch, fetchErrorMessage } from "@/lib/api";
-import {
-  clearPendingLogin,
-  forgetLoginEmail,
-  rememberedLoginEmail,
-  SIGNUP_PATH,
-  type LoginResult,
-} from "@/lib/magic-link";
-import { safeInternalPath } from "@/lib/utils";
+import { finishLogin, pendingLoginEmail, type LoginResult } from "@/lib/magic-link";
 
 /**
  * Where the emailed link opens. The link is used only when the button is clicked, because
@@ -35,7 +28,7 @@ export default function LoginLinkPage() {
     setToken(linkToken);
     // Hide the token from the address bar and history.
     window.history.replaceState(null, "", window.location.pathname);
-    const remembered = rememberedLoginEmail();
+    const remembered = pendingLoginEmail();
     setEmail(remembered);
     setAskEmail(!remembered);
   }, []);
@@ -51,11 +44,7 @@ export default function LoginLinkPage() {
         body: JSON.stringify({ token, email }),
         errorMessage: "Could not log in.",
       });
-      forgetLoginEmail();
-      clearPendingLogin();
-      router.replace(
-        result.status === "ok" ? safeInternalPath(result.next_path) : SIGNUP_PATH,
-      );
+      router.replace(finishLogin(result));
     } catch (submitError) {
       if (submitError instanceof ApiError && submitError.status === 400) {
         setExpired(true);
