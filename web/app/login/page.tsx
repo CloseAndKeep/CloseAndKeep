@@ -1,7 +1,6 @@
 "use client";
 
 import { Suspense, useState } from "react";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { MagicLinkForm } from "@/components/auth/magic-link-form";
 import { ProviderSignInSection } from "@/components/auth/provider-sign-in-buttons";
@@ -54,7 +53,7 @@ function LoginForm() {
         <div className="mb-6 flex justify-center">
           <BrandLogo priority />
         </div>
-        <h1 className="font-display text-3xl text-espresso">Login</h1>
+        <h1 className="font-display text-3xl text-espresso">Log in or sign up</h1>
 
         <MagicLinkForm getNextPath={() => nextPath} error={error} onError={setError} />
 
@@ -71,16 +70,6 @@ function LoginForm() {
             {localLoading ? "Signing in..." : "Local login"}
           </Button>
         ) : null}
-
-        <p className="mt-4 text-sm text-stone-600">
-          Need an account?{" "}
-          <Link
-            className="font-medium text-wood-dark hover:underline"
-            href={`/signup?next=${encodeURIComponent(nextPath)}`}
-          >
-            Create one
-          </Link>
-        </p>
       </div>
     </main>
   );

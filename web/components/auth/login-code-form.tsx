@@ -7,7 +7,7 @@ import { apiFetch, fetchErrorMessage } from "@/lib/api";
 import {
   clearPendingLogin,
   forgetLoginEmail,
-  SIGNUP_DETAILS_PATH,
+  SIGNUP_PATH,
   type LoginResult,
   type PendingLogin,
 } from "@/lib/magic-link";
@@ -44,7 +44,7 @@ export function LoginCodeForm({
       clearPendingLogin();
       forgetLoginEmail();
       router.replace(
-        result.status === "ok" ? safeInternalPath(result.next_path) : SIGNUP_DETAILS_PATH,
+        result.status === "ok" ? safeInternalPath(result.next_path) : SIGNUP_PATH,
       );
     } catch (submitError) {
       onError(fetchErrorMessage(submitError, "Could not log in."));
@@ -84,7 +84,7 @@ export function LoginCodeForm({
       ) : null}
 
       <Button type="submit" className="w-full" disabled={loading}>
-        {loading ? "One moment..." : pending.isSignup ? "Verify email" : "Log in"}
+        {loading ? "One moment..." : "Log in"}
       </Button>
       <button
         type="button"

@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import jwt
 import pytest
-from conftest import SIGNUP_DETAILS_PAGE, create_unverified_user, finish_signup, signup
+from conftest import SIGNUP_PAGE, create_unverified_user, finish_signup, signup
 from cryptography.hazmat.primitives.asymmetric import rsa
 from sqlalchemy import select, update
 
@@ -128,7 +128,7 @@ def _sign_in(client, microsoft, **params) -> str:
 
 def _sign_up(client, microsoft, **params) -> str:
     """First sign-in with a new Microsoft account. Returns the page to open next."""
-    assert _sign_in(client, microsoft, **params) == SIGNUP_DETAILS_PAGE
+    assert _sign_in(client, microsoft, **params) == SIGNUP_PAGE
     return finish_signup(client)
 
 
@@ -233,7 +233,7 @@ def test_key_for_one_organization_cannot_sign_for_another(client, microsoft):
     microsoft.keys = [_jwk("k1", issuer=_issuer(OTHER_TENANT))]
     assert "error=microsoft_failed" in _sign_in(client, microsoft)
     microsoft.user(tid=OTHER_TENANT)
-    assert _sign_in(client, microsoft) == SIGNUP_DETAILS_PAGE
+    assert _sign_in(client, microsoft) == SIGNUP_PAGE
 
 
 def test_keys_are_cached_and_a_new_key_is_fetched(client, microsoft):
@@ -241,7 +241,7 @@ def test_keys_are_cached_and_a_new_key_is_fetched(client, microsoft):
     _sign_in(client, microsoft)
     assert microsoft.key_requests == 1
     microsoft.keys, microsoft.kid = [_jwk("k2")], "k2"
-    assert _sign_in(client, microsoft) == SIGNUP_DETAILS_PAGE
+    assert _sign_in(client, microsoft) == SIGNUP_PAGE
     assert microsoft.key_requests == 2
 
 

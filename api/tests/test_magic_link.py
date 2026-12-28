@@ -15,7 +15,6 @@ from app.db import SessionLocal
 from app.models import MagicLinkModel, UserModel
 
 WEB = "http://localhost:3000"
-DETAILS = {"name": "Riley Rep", "company": "Acme"}
 
 
 @pytest.fixture
@@ -48,28 +47,21 @@ def _user_count() -> int:
 # --- Signing up --------------------------------------------------------------
 
 
-def test_signup_creates_the_account_only_when_the_link_is_used(client, outbox):
-    token = _request(client, outbox, email=" Rep@Acme.com ", **DETAILS)
-    assert _user_count() == 0
-    assert _confirm(client, token).json() == {"status": "ok", "next_path": "/dashboard"}
-    me = client.get("/auth/me").json()
-    assert me["email"] == "rep@acme.com"
-    assert (me["name"], me["company"]) == ("Riley Rep", "Acme")
-    assert me["email_verified"] is True
-
-
-def test_new_email_on_login_is_asked_for_details_first(client, outbox):
-    token = _request(client, outbox, next="/orders")
+def test_someone_new_is_asked_for_details_first(client, outbox):
+    token = _request(client, outbox, email=" Rep@Acme.com ", next="/orders")
     assert _confirm(client, token).json() == {"status": "details_required"}
     assert client.get("/auth/me").status_code == 401
     assert _user_count() == 0
     assert finish_signup(client) == "/orders"
-    assert client.get("/auth/me").json()["company"] == "Acme"
+    me = client.get("/auth/me").json()
+    assert (me["email"], me["name"], me["company"]) == ("rep@acme.com", "Riley Rep", "Acme")
+    assert me["email_verified"] is True
 
 
 def test_admin_allowlist_applies(client, outbox):
-    token = _request(client, outbox, email="admin@example.com", **DETAILS)
+    token = _request(client, outbox, email="admin@example.com")
     _confirm(client, token, email="admin@example.com")
+    finish_signup(client)
     assert client.get("/auth/me").json()["role"] == "admin"
 
 
@@ -80,8 +72,7 @@ def test_existing_user_logs_in_and_keeps_their_account(client, outbox, make_clie
     signup(client, "rep@acme.com", name="Original")
     user_id = client.get("/auth/me").json()["user_id"]
     browser = make_client()
-    # Details typed on the signup page do not overwrite an existing account.
-    token = _request(browser, outbox, name="Someone Else", company="Other")
+    token = _request(browser, outbox)
     assert _confirm(browser, token).json()["status"] == "ok"
     me = browser.get("/auth/me").json()
     assert me["user_id"] == user_id
@@ -90,8 +81,9 @@ def test_existing_user_logs_in_and_keeps_their_account(client, outbox, make_clie
 
 def test_returns_to_the_page_login_started_from(client, outbox):
     path = "/oauth/mcp/authorize?client_id=mcp_1&state=a%2Bb"
-    token = _request(client, outbox, next=path, **DETAILS)
-    assert _confirm(client, token).json()["next_path"] == path
+    token = _request(client, outbox, next=path)
+    _confirm(client, token)
+    assert finish_signup(client) == path
 
 
 def test_unsafe_origin_and_next_are_ignored(client, outbox):
@@ -101,20 +93,21 @@ def test_unsafe_origin_and_next_are_ignored(client, outbox):
             "email": "rep@acme.com",
             "origin": "https://evil.example",
             "next": "//evil.example",
-            **DETAILS,
         },
     )
     assert resp.status_code == 200
     url = outbox[-1]["link_url"]
     assert url.startswith(f"{WEB}/login/link#token=")
-    token = url.split("token=")[1].split("&")[0]
-    assert _confirm(client, token).json()["next_path"] == "/dashboard"
+    token = url.split("token=")[1]
+    _confirm(client, token)
+    assert finish_signup(client) == "/dashboard"
 
 
 def test_login_replaces_another_users_session(client, outbox):
     signup(client, "previous@example.com")
     previous_id = client.get("/auth/me").json()["user_id"]
-    _confirm(client, _request(client, outbox, **DETAILS))
+    _confirm(client, _request(client, outbox))
+    finish_signup(client)
     assert client.get("/auth/me").json()["user_id"] != previous_id
 
 
@@ -122,7 +115,7 @@ def test_login_replaces_another_users_session(client, outbox):
 
 
 def test_link_works_once(client, outbox, make_client):
-    token = _request(client, outbox, **DETAILS)
+    token = _request(client, outbox)
     assert _confirm(client, token).status_code == 200
     again = make_client()
     assert _confirm(again, token).status_code == 400
@@ -130,16 +123,16 @@ def test_link_works_once(client, outbox, make_client):
 
 
 def test_using_one_link_cancels_the_others(client, outbox, make_client):
-    first = _request(client, outbox, **DETAILS)
-    second = _request(client, outbox, **DETAILS)
-    other = _request(client, outbox, email="else@acme.com", **DETAILS)
+    first = _request(client, outbox)
+    second = _request(client, outbox)
+    other = _request(client, outbox, email="else@acme.com")
     assert _confirm(client, second).status_code == 200
     assert _confirm(make_client(), first).status_code == 400
     assert _confirm(make_client(), other, email="else@acme.com").status_code == 200
 
 
 def test_expired_link_is_rejected_and_cleaned_up(client, outbox):
-    token = _request(client, outbox, **DETAILS)
+    token = _request(client, outbox)
     with SessionLocal() as db:
         db.execute(
             update(MagicLinkModel).values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
@@ -152,7 +145,7 @@ def test_expired_link_is_rejected_and_cleaned_up(client, outbox):
 
 
 def test_link_needs_the_email_it_was_sent_to(client, outbox):
-    token = _request(client, outbox, **DETAILS)
+    token = _request(client, outbox)
     assert _confirm(client, token, email="victim@acme.com").status_code == 403
     assert client.get("/auth/me").status_code == 401
     # A typo does not use up the link.
@@ -207,16 +200,6 @@ def _wrong(code: str) -> str:
     return f"{(int(code) + 1) % 10**6:06d}"
 
 
-def test_code_signs_up_and_opens_the_page_login_started_from(client, outbox):
-    path = "/oauth/mcp/authorize?client_id=mcp_1"
-    request_id, code = _request_code(client, outbox, next=path, **DETAILS)
-    assert len(code) == 6 and code.isdigit()
-    assert _user_count() == 0
-    assert _enter(client, request_id, code).json() == {"status": "ok", "next_path": path}
-    me = client.get("/auth/me").json()
-    assert (me["email"], me["name"], me["company"]) == ("rep@acme.com", "Riley Rep", "Acme")
-
-
 def test_code_logs_in_an_existing_user(client, outbox, make_client):
     signup(client, "rep@acme.com", name="Original")
     browser = make_client()
@@ -227,27 +210,29 @@ def test_code_logs_in_an_existing_user(client, outbox, make_client):
 
 
 def test_code_for_a_new_email_asks_for_details_first(client, outbox):
-    request_id, code = _request_code(client, outbox)
+    path = "/oauth/mcp/authorize?client_id=mcp_1"
+    request_id, code = _request_code(client, outbox, next=path)
+    assert len(code) == 6 and code.isdigit()
     for _ in range(4):
         assert _enter(client, request_id, _wrong(code)).status_code == 400
     assert _enter(client, request_id, code).json() == {"status": "details_required"}
     assert _user_count() == 0
     # The code is used up, but the sign-up can still be finished.
     assert _enter(client, request_id, code).status_code == 400
-    assert finish_signup(client) == "/dashboard"
+    assert finish_signup(client) == path
 
 
 def test_code_works_only_in_the_browser_that_asked(client, outbox, make_client):
-    _, first = _request_code(client, outbox, **DETAILS)
-    other_id, _ = _request_code(make_client(), outbox, email="attacker@acme.com", **DETAILS)
+    _, first = _request_code(client, outbox)
+    other_id, _ = _request_code(make_client(), outbox, email="attacker@acme.com")
     assert _enter(client, "made-up", first).status_code == 400
     assert _enter(client, other_id, first).status_code == 400
     assert client.get("/auth/me").status_code == 401
 
 
 def test_code_and_link_can_only_be_used_once(client, outbox, make_client):
-    request_id, code = _request_code(client, outbox, **DETAILS)
-    token = outbox[-1]["link_url"].split("token=")[1].split("&")[0]
+    request_id, code = _request_code(client, outbox)
+    token = outbox[-1]["link_url"].split("token=")[1]
     assert _enter(client, request_id, code).status_code == 200
     assert _enter(make_client(), request_id, code).status_code == 400
     assert _confirm(make_client(), token).status_code == 400
@@ -259,7 +244,7 @@ def test_code_and_link_can_only_be_used_once(client, outbox, make_client):
 
 
 def test_expired_code_is_rejected(client, outbox):
-    request_id, code = _request_code(client, outbox, **DETAILS)
+    request_id, code = _request_code(client, outbox)
     with SessionLocal() as db:
         db.execute(
             update(MagicLinkModel).values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
@@ -270,24 +255,24 @@ def test_expired_code_is_rejected(client, outbox):
 
 
 def test_code_stops_working_after_five_wrong_tries_but_the_link_does_not(client, outbox):
-    request_id, code = _request_code(client, outbox, **DETAILS)
+    request_id, code = _request_code(client, outbox)
     for _ in range(5):
         assert _enter(client, request_id, _wrong(code)).status_code == 400
     assert _enter(client, request_id, code).status_code == 429
     assert client.get("/auth/me").status_code == 401
-    token = outbox[-1]["link_url"].split("token=")[1].split("&")[0]
+    token = outbox[-1]["link_url"].split("token=")[1]
     assert _confirm(client, token).status_code == 200
 
 
 def test_new_emails_do_not_give_unlimited_tries(client, outbox, monkeypatch):
     monkeypatch.setattr(settings, "rate_limit_login_code_email", 3)
     for _ in range(3):
-        request_id, code = _request_code(client, outbox, **DETAILS)
+        request_id, code = _request_code(client, outbox)
         assert _enter(client, request_id, _wrong(code)).status_code == 400
-    request_id, code = _request_code(client, outbox, **DETAILS)
+    request_id, code = _request_code(client, outbox)
     assert _enter(client, request_id, code).status_code == 429
     # Other people are not affected.
-    request_id, code = _request_code(client, outbox, email="else@acme.com", **DETAILS)
+    request_id, code = _request_code(client, outbox, email="else@acme.com")
     assert _enter(client, request_id, code).status_code == 200
 
 
@@ -305,7 +290,7 @@ def test_code_is_stored_like_a_password(client, outbox, _fast_code_hashing):
 
 def test_row_added_by_the_previous_version_has_no_code(client, outbox):
     """While this deploys, the old version adds rows without a code."""
-    request_id, code = _request_code(client, outbox, **DETAILS)
+    request_id, code = _request_code(client, outbox)
     with SessionLocal() as db:
         db.execute(update(MagicLinkModel).values(code_hash=None))
         db.commit()
@@ -348,34 +333,18 @@ def test_one_sender_cannot_use_up_another_persons_links(client, outbox, monkeypa
     _request(client, outbox, email="else@acme.com")
 
 
-def test_signup_and_login_links_are_worded_differently(client, outbox):
-    _request(client, outbox, **DETAILS)
-    assert outbox[-1]["is_signup"] is True
-    assert outbox[-1]["link_url"].endswith("&signup=1")
-    _request(client, outbox)
-    assert outbox[-1]["is_signup"] is False
-    assert "signup" not in outbox[-1]["link_url"]
-
-
-@pytest.mark.parametrize(
-    ("is_signup", "subject", "button"),
-    [
-        (True, "Verify your Close & Keep email", "Verify email</a>"),
-        (False, "Your Close & Keep login code", "Log in</a>"),
-    ],
-)
-def test_email_contains_the_link_and_expiry(monkeypatch, is_signup, subject, button):
+def test_email_contains_the_link_and_expiry(monkeypatch):
     from app import auth_email
 
     sent: dict = {}
     monkeypatch.setattr(auth_email, "_send", lambda **kw: sent.update(kw) or True)
     url = f"{WEB}/login/link#token=abc"
     assert auth_email.send_magic_link(
-        to_email="rep@acme.com", link_url=url, code="048213", ttl_minutes=10, is_signup=is_signup
+        to_email="rep@acme.com", link_url=url, code="048213", ttl_minutes=10
     )
     assert sent["to"] == "rep@acme.com"
-    assert sent["subject"] == subject
-    assert button in sent["html_body"]
+    assert sent["subject"] == "Your Close & Keep login code"
+    assert "Log in</a>" in sent["html_body"]
     for body in (sent["text_body"], sent["html_body"]):
         assert url in body
         assert "048213" in body

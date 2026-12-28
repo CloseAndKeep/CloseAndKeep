@@ -10,7 +10,7 @@ import {
   clearPendingLogin,
   forgetLoginEmail,
   rememberedLoginEmail,
-  SIGNUP_DETAILS_PATH,
+  SIGNUP_PATH,
   type LoginResult,
 } from "@/lib/magic-link";
 import { safeInternalPath } from "@/lib/utils";
@@ -24,7 +24,6 @@ export default function LoginLinkPage() {
   const [token, setToken] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [askEmail, setAskEmail] = useState(false);
-  const [isSignup, setIsSignup] = useState(false);
   const [expired, setExpired] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -34,7 +33,6 @@ export default function LoginLinkPage() {
     const linkToken = params.get("token");
     if (!linkToken) return;
     setToken(linkToken);
-    setIsSignup(params.has("signup"));
     // Hide the token from the address bar and history.
     window.history.replaceState(null, "", window.location.pathname);
     const remembered = rememberedLoginEmail();
@@ -56,7 +54,7 @@ export default function LoginLinkPage() {
       forgetLoginEmail();
       clearPendingLogin();
       router.replace(
-        result.status === "ok" ? safeInternalPath(result.next_path) : SIGNUP_DETAILS_PATH,
+        result.status === "ok" ? safeInternalPath(result.next_path) : SIGNUP_PATH,
       );
     } catch (submitError) {
       if (submitError instanceof ApiError && submitError.status === 400) {
@@ -80,7 +78,7 @@ export default function LoginLinkPage() {
           <BrandLogo priority />
         </div>
         <h1 className="font-display text-3xl text-espresso">
-          {expired ? "Link expired" : isSignup ? "Verify your email" : "Log in"}
+          {expired ? "Link expired" : "Log in"}
         </h1>
         <p className="mt-2 text-sm text-stone-600">
           {expired
@@ -88,9 +86,7 @@ export default function LoginLinkPage() {
             : askEmail
               ? "Enter the email this link was sent to."
               : token
-                ? isSignup
-                  ? `Click below to verify ${email} and open your account.`
-                  : `Click below to finish logging in as ${email}.`
+                ? `Click below to finish logging in as ${email}.`
                 : "Open the link in your email to log in."}
         </p>
 
@@ -125,7 +121,7 @@ export default function LoginLinkPage() {
               </p>
             ) : null}
             <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? "One moment..." : isSignup ? "Verify email" : "Log in"}
+              {loading ? "One moment..." : "Log in"}
             </Button>
           </form>
         )}

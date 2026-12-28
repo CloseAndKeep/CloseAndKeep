@@ -71,7 +71,7 @@ def user_eligible_for_mcp(user: UserModel) -> bool:
 
 def eligibility_error(user: UserModel) -> str | None:
     if user.email_verified_at is None:
-        return "Verify your email before connecting an AI."
+        return "Log in again to confirm your email before connecting an AI."
     return None
 
 

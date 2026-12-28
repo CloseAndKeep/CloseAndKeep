@@ -23,7 +23,6 @@ def upgrade() -> None:
         sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),
         sa.Column("token_hash", sa.String(length=64), nullable=False),
         sa.Column("email", sa.String(length=320), nullable=False),
-        sa.Column("email_verified", sa.Boolean(), nullable=False),
         sa.Column("name", sa.String(length=255), nullable=True),
         sa.Column("google_sub", sa.String(length=255), nullable=True),
         sa.Column("microsoft_sub", sa.String(length=255), nullable=True),

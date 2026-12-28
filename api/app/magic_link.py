@@ -39,11 +39,9 @@ class LoginEmail:
 
 @dataclass(frozen=True)
 class ConfirmedEmail:
-    """The person owns this email. The name and company are set if they came from signup."""
+    """The person owns this email."""
 
     email: str
-    name: str | None
-    company: str | None
     next_path: str
 
 
@@ -82,11 +80,8 @@ def create_link(
     db: Session,
     *,
     email: str,
-    name: str | None,
-    company: str | None,
     next_path: str | None,
     origin: str | None,
-    is_signup: bool = False,
 ) -> LoginEmail:
     """Save a new link and code. Only hashes of them are stored."""
     now = datetime.now(UTC)
@@ -100,18 +95,14 @@ def create_link(
             request_hash=_hash(request_id),
             code_hash=_hash_code(code, token_bytes(16)),
             email=email,
-            name=name,
-            company=company,
             next_path=safe_next_path(next_path),
             expires_at=now + timedelta(minutes=LINK_TTL_MINUTES),
         )
     )
     db.commit()
     # After "#", so browsers never send the token to a server in a page address.
-    # "signup" only changes the wording on the page.
-    signup = "&signup=1" if is_signup else ""
     return LoginEmail(
-        url=f"{web_origin(origin)}{LINK_PATH}#token={token}{signup}",
+        url=f"{web_origin(origin)}{LINK_PATH}#token={token}",
         code=code,
         request_id=request_id,
     )
@@ -177,7 +168,7 @@ def use_code(db: Session, *, request_id: str, code: str) -> ConfirmedEmail:
 
 def _use(db: Session, link: MagicLinkModel) -> ConfirmedEmail:
     """Delete the login email, and any others to the same address."""
-    confirmed = ConfirmedEmail(link.email, link.name, link.company, link.next_path)
+    confirmed = ConfirmedEmail(link.email, link.next_path)
     # Only one request can delete the row, so it cannot be used twice.
     if db.execute(delete(MagicLinkModel).where(MagicLinkModel.id == link.id)).rowcount != 1:
         raise InvalidLinkError

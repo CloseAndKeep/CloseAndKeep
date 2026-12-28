@@ -44,12 +44,6 @@ class UserModel(Base):
     email_verified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    email_verification_token_hash: Mapped[str | None] = mapped_column(
-        String(64), nullable=True, unique=True, index=True
-    )
-    email_verification_expires_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -84,9 +78,6 @@ class MagicLinkModel(Base):
         Integer, nullable=False, default=0, server_default="0"
     )
     email: Mapped[str] = mapped_column(String(320), index=True, nullable=False)
-    # Entered on the signup page; empty when the link was requested from login.
-    name: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    company: Mapped[str | None] = mapped_column(String(255), nullable=True)
     next_path: Mapped[str] = mapped_column(Text, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), index=True, nullable=False
@@ -102,8 +93,6 @@ class PendingSignupModel(Base):
     # Hash of the token in the browser's cookie.
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
     email: Mapped[str] = mapped_column(String(320), index=True, nullable=False)
-    # False when Google does not control the address. We then verify it by email.
-    email_verified: Mapped[bool] = mapped_column(Boolean, nullable=False)
     # From Google or Microsoft, to fill in the form.
     name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     google_sub: Mapped[str | None] = mapped_column(String(255), nullable=True)

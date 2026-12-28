@@ -58,7 +58,7 @@ export default function PricingPage() {
           ))}
         </ul>
         <Link
-          href="/signup"
+          href="/login"
           className="mt-10 flex w-full justify-center rounded-full bg-wood py-3 text-sm font-medium text-white shadow hover:bg-wood-dark"
         >
           Send cookies

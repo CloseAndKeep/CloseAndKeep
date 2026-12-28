@@ -12,7 +12,7 @@ from .oidc import SignInError
 
 
 class AccountExistsError(Exception):
-    """The email already has an account that this person cannot take over."""
+    """The email already has an account whose owner verified it."""
 
 
 def verified_account(db: Session, email: str) -> UserModel | None:
@@ -25,15 +25,14 @@ def create_account(
     db: Session,
     *,
     email: str,
-    email_verified: bool,
     name: str,
     company: str,
     google_sub: str | None = None,
     microsoft_sub: str | None = None,
 ) -> UserModel:
-    """Create an account. Every account has a name and company. The caller commits.
+    """Create an account for someone who proved they own the email. The caller commits.
 
-    An account nobody verified goes to someone who proved they own its email. Whoever made
+    If nobody verified the account that has this email, they get that one. Whoever made
     it never proved that, so every way they could get in is replaced, as
     https://firebase.google.com/docs/auth/web/email-link-auth#security_concerns does.
     """
@@ -41,15 +40,13 @@ def create_account(
     if user is None:
         user = UserModel(email=email, role="user")
         db.add(user)
-    elif user.email_verified_at is not None or not email_verified:
+    elif user.email_verified_at is not None:
         raise AccountExistsError
     user.name = name
     user.company = company
     user.google_sub = google_sub
     user.microsoft_sub = microsoft_sub
-    user.email_verification_token_hash = None
-    user.email_verification_expires_at = None
-    user.email_verified_at = datetime.now(UTC) if email_verified else None
+    user.email_verified_at = datetime.now(UTC)
     return user
 
 

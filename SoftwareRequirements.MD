@@ -85,7 +85,7 @@ The result of the opportunity for a **prospect** (`open`, `won`, or `lost`), sto
 The system shall allow a new user to create an account.
 
 Acceptance criteria:
-- User enters name, company, and email, then uses the 6-digit code or link we email them, or signs up with Google or Microsoft
+- User confirms their email with the 6-digit code or link we email them, Google, or Microsoft, then enters their name and company
 - User receives confirmation or is redirected into onboarding
 - Duplicate email addresses are not allowed
 - Signing up with an existing email logs in to that account; the response is the same either way (no enumeration)

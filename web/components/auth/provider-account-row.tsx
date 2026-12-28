@@ -32,7 +32,6 @@ export function ProviderAccountRow({
   );
   const [needsLogin, setNeedsLogin] = useState(false);
   const [loading, setLoading] = useState(false);
-  const needsReconnect = !connected && searchParams.get(provider) === "reconnect";
 
   async function connect() {
     setError(null);
@@ -89,11 +88,6 @@ export function ProviderAccountRow({
           {connected ? "Disconnect" : "Connect"}
         </button>
       </div>
-      {needsReconnect ? (
-        <p className="mt-1 text-sm text-amber-800">
-          Your email is verified. Connect {label} once more to keep using it.
-        </p>
-      ) : null}
       {error ? (
         <p role="alert" className="mt-1 text-sm text-rose-700">
           {error}{" "}

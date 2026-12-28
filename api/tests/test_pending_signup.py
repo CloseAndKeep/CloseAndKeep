@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from conftest import create_unverified_user, finish_signup, signup
+from conftest import finish_signup, signup
 from sqlalchemy import func, select, update
 
 from app import pending_signup
@@ -17,13 +17,12 @@ EMAIL = "rep@acme.com"
 DETAILS = {"name": "Riley Rep", "company": "Acme"}
 
 
-def _start(client, *, email=EMAIL, email_verified=True, **fields) -> str:
+def _start(client, *, email=EMAIL, **fields) -> str:
     """Put an unfinished sign-up in this browser and return its token."""
     with SessionLocal() as db:
         token = pending_signup.create(
             db,
             email=email,
-            email_verified=email_verified,
             name=None,
             next_path="/orders",
             **fields,
@@ -44,7 +43,7 @@ def _count(model) -> int:
 
 def test_no_account_and_no_login_until_it_is_finished(client):
     _start(client)
-    assert client.get("/auth/signup/details").json() == {"name": None, "email_verified": True}
+    assert client.get("/auth/signup/details").json() == {"name": None}
     assert client.get("/auth/me").status_code == 401
     assert _count(UserModel) == 0
     assert finish_signup(client) == "/orders"
@@ -112,15 +111,6 @@ def test_google_or_microsoft_account_taken_in_the_meantime(client, make_client):
     assert _post(other).status_code == 200
     assert _post(client).status_code == 409
     assert _count(UserModel) == 1
-
-
-def test_unproven_email_cannot_take_over_an_unverified_account(client):
-    create_unverified_user(EMAIL, name="First")
-    _start(client, email_verified=False, google_sub="g-1")
-    assert _post(client).status_code == 409
-    with SessionLocal() as db:
-        user = db.scalar(select(UserModel))
-        assert (user.name, user.google_sub) == ("First", None)
 
 
 def test_token_is_not_stored_in_plain_text(client):
