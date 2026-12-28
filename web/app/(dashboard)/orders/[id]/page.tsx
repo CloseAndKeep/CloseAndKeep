@@ -29,6 +29,8 @@ type GiftOrder = {
   address_submitted_at?: string | null;
   address_declined_at?: string | null;
   price_cents: number | null;
+  card_label: string | null;
+  paid_at: string | null;
   review_url: string | null;
 };
 
@@ -120,15 +122,19 @@ export default function OrderDetailPage() {
 
       {order.review_url ? (
         <div className="mb-6 rounded-2xl border border-amber-200/90 bg-amber-50/60 p-6">
-          <h2 className="font-medium text-espresso">This order isn&apos;t placed yet</h2>
+          <h2 className="font-medium text-espresso">
+            {order.status === "draft" ? "This order isn't placed yet" : "This order needs a card"}
+          </h2>
           <p className="mt-2 text-sm text-stone-600">
-            Check the gift and the total, then place the order.
+            {order.status === "draft"
+              ? "Check the gift and the total, then place the order."
+              : "We couldn't charge your card, so we haven't sent the gift."}
           </p>
           <a
             href={order.review_url}
             className="mt-4 inline-flex rounded-full bg-wood px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-wood-dark"
           >
-            Review order
+            {order.status === "draft" ? "Review order" : "Fix it"}
           </a>
         </div>
       ) : null}
@@ -188,7 +194,11 @@ export default function OrderDetailPage() {
           </p>
           <p className="mt-4 text-sm text-stone-600">Cookies: {labelForGiftId(order.gift_id)}</p>
           {priceLabel ? (
-            <p className="mt-1 text-xs text-stone-500">Price: {priceLabel}</p>
+            <p className="mt-1 text-sm text-stone-600">
+              {order.paid_at && order.price_cents != null
+                ? `Charged ${priceLabel} to ${order.card_label ?? "your card"} on ${new Date(order.paid_at).toLocaleDateString()}. Your statement shows ORDER ${order.id}.`
+                : `Price: ${priceLabel}`}
+            </p>
           ) : null}
           <p className="mt-1 text-sm text-stone-600">Recipient: {order.recipient_name}</p>
           {order.tracking_number ? (

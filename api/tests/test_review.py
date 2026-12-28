@@ -18,7 +18,7 @@ from conftest import (
 
 
 @pytest.fixture(autouse=True)
-def no_charges(monkeypatch):
+def no_charges(monkeypatch, stripe_stub):
     """Nothing here may take money."""
 
     def refuse(**_params):

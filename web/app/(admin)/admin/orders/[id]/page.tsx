@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import { ChargeCard } from "@/components/admin/charge-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,6 +33,10 @@ type AdminGiftOrder = {
   note: string;
   status: string;
   payment_status: string;
+  price_cents: number | null;
+  paid_at: string | null;
+  card_label: string | null;
+  card_problem: string | null;
   tracking_number: string | null;
   admin_notes: string | null;
   requested_at: string;
@@ -187,6 +192,8 @@ export default function AdminOrderDetailPage() {
         </p>
       ) : null}
 
+      <ChargeCard gift={order} onCharged={applyOrder} />
+
       {order.address_requested ? (
         <section className="mb-6 rounded-2xl border border-stone-200/90 bg-white/90 p-6 shadow-sm">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">
@@ -256,18 +263,6 @@ export default function AdminOrderDetailPage() {
             </span>
           </p>
           <p className="mt-4 text-sm text-stone-600">Cookies: {labelForGiftId(order.gift_id)}</p>
-          <p className="mt-1 text-sm text-stone-600">
-            Payment:{" "}
-            <span
-              className={`rounded-full px-2 py-0.5 text-xs font-medium capitalize ${
-                order.payment_status === "paid"
-                  ? "bg-emerald-100 text-emerald-800"
-                  : "bg-amber-100 text-amber-900"
-              }`}
-            >
-              {order.payment_status}
-            </span>
-          </p>
         </section>
 
         <section className="rounded-2xl border border-stone-200/90 bg-white/90 p-6 shadow-sm">

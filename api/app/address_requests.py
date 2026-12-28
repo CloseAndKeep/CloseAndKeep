@@ -1,4 +1,4 @@
-"""Expired recipient address links: expiry, in-app queue and one-click resend.
+"""Expired recipient address links: expiry and the in-app list.
 
 No schema change: an expired link leaves the order ``canceled`` + ``canceled``,
 token cleared, shipping still empty, with the recipient email that the original
@@ -19,7 +19,7 @@ from .cards import delete_card_if_unneeded
 from .config import settings
 from .models import GiftOrderModel, UserModel
 from .order_email import send_seller_address_hold_expired
-from .stripe_payments import _gift_label, send_address_request_for_order
+from .stripe_payments import _gift_label
 
 logger = logging.getLogger(__name__)
 
@@ -106,30 +106,3 @@ def mint_redeem_code(db: Session) -> str:
         if exists is None:
             return code
     raise HTTPException(status_code=500, detail="Unable to allocate a redeem code.")
-
-
-def resend_address_request(order_id: int, user: UserModel, db: Session) -> GiftOrderModel:
-    """Email the recipient a new address link for an order whose link expired."""
-    order = db.get(GiftOrderModel, order_id)
-    if not order or order.owner_user_id != user.id:
-        raise HTTPException(status_code=404, detail="Gift order not found.")
-    if not is_expired_address_request(order):
-        raise HTTPException(
-            status_code=400,
-            detail="This order does not have an expired address link to resend.",
-        )
-
-    token, expires_at = mint_address_request_token()
-    order.address_request_token = token
-    order.redeem_code = mint_redeem_code(db)
-    order.address_request_expires_at = expires_at
-    order.address_request_sent_at = None
-    order.address_request_followup_sent_at = None
-    order.address_requested = True
-    order.status = "no_address"
-    order.payment_status = "pending"
-    db.add(order)
-    db.commit()
-    db.refresh(order)
-
-    return send_address_request_for_order(order, db)

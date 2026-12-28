@@ -252,13 +252,14 @@ class GiftOrderModel(Base):
     recipient_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     note: Mapped[str] = mapped_column(String(1000), nullable=False)
     # draft (not placed) | no_address | ready (to fulfill, not charged) |
-    # queued (paid, OK to order) | ordered | shipped | delivered | canceled
+    # needs_card (the charge failed) | queued (paid, OK to order) | ordered | shipped | delivered | canceled
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
-    # pending | paid | canceled
+    # pending | charging (waiting for Stripe's answer) | paid | canceled
     payment_status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
     tracking_number: Mapped[str | None] = mapped_column(String(255), nullable=True)
     admin_notes: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     stripe_checkout_session_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    # The latest charge, whether it went through or not. The rest is in Stripe's API.
     stripe_payment_intent_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     # Set when the seller places the order: when, the price they saw, and the card to charge.
     placed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
