@@ -9,7 +9,6 @@ import {
   Users,
   Package,
   CalendarClock,
-  CreditCard,
   ShieldCheck,
   KeyRound,
   Plug,
@@ -33,7 +32,6 @@ const secondaryNav = [
   { href: "/follow-ups", label: "Follow-ups", badge: "Soon", icon: CalendarClock },
   { href: "/integrations", label: "Integrations", icon: Plug },
   { href: "/ai-connections", label: "AI connections", icon: Sparkles },
-  { href: "/billing", label: "Payments", icon: CreditCard },
   { href: "/api-keys", label: "API keys", icon: KeyRound },
   { href: "/profile", label: "Profile", icon: UserCircle },
 ] as const;

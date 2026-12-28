@@ -102,7 +102,7 @@ Acceptance criteria:
 - Unauthenticated users are redirected to login
 
 ### Requirement: User Profile
-**Partial for MVP.** Logout and session `/auth/me` are shipped. There is no profile name field or Stripe customer portal. `/billing` shows the user’s gift-order payment history only.
+**Partial for MVP.** Logout and session `/auth/me` are shipped. There is no profile name field or Stripe customer portal.
 
 ---
 

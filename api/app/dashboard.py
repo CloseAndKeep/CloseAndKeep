@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from .models import GiftOrderModel, ProspectModel
 
-GIFTED_PAYMENT_STATUSES = frozenset({"authorized", "paid", "owed"})
+GIFTED_PAYMENT_STATUSES = frozenset({"authorized", "paid"})
 GIFTED_ORDER_STATUSES = frozenset({"queued", "shipped", "delivered", "no_address"})
 
 
@@ -72,7 +72,6 @@ def summarize_dashboard(db: Session, owner_user_id: int) -> dict[str, int]:
 NEEDS_ATTENTION_LIMIT = 8
 _SHIPPED_LOOKBACK_DAYS = 7
 _UNPAID_STATUSES = frozenset({"pending_payment", "no_address"})
-_ACTIVE_HOLD_PAYMENTS = frozenset({"authorized", "owed"})
 
 
 def _attention_item(order: GiftOrderModel) -> dict:
@@ -116,7 +115,7 @@ def list_needs_attention(
         .where(
             owner,
             GiftOrderModel.status == "no_address",
-            GiftOrderModel.payment_status.in_(_ACTIVE_HOLD_PAYMENTS),
+            GiftOrderModel.payment_status == "authorized",
             or_(
                 GiftOrderModel.address_request_expires_at.is_(None),
                 GiftOrderModel.address_request_expires_at > now,
