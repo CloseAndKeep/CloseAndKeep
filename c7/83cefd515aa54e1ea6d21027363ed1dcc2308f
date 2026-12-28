@@ -1,0 +1,39 @@
+USER_GUIDE.md
+  s_393795defe41ad::t_d3dc2ce56b2862 27-28
+docs/ai-helper-order-cookies.md
+  s_393795defe41ad::t_4b9112b83e898a 29,50,64
+web/.env.example
+  s_393795defe41ad::t_59e36307622beb 18-21
+web/app/(dashboard)/orders/new/page.tsx
+  s_393795defe41ad::t_dc4637a1d6f238 2,11,22
+web/components/orders/gift-order-form.tsx
+  s_393795defe41ad::t_950d20d6be6bcb 3,18,27-41,47-49,59-64,66-75,77-80,83,85-93,97-109,115-118,127-128,130,132,135-137,141,161-165,167,171-174,177-210,212-227,229-243,245-248,250-254,256-269,271-277,279,281-282,284-302,305-316,318,321-343
+web/components/orders/note-templates.tsx
+  s_393795defe41ad::t_55bf0cfa3258ca 18
+web/components/orders/shipping-address-search.tsx
+  s_393795defe41ad::t_9b45ed0c93020f 1-264
+web/lib/google-places.ts
+  s_393795defe41ad::t_75dc0240d93843 1-38
+web/package-lock.json
+  s_393795defe41ad::t_1900fd6632b306 11,20,141-149,547-552
+web/package.json
+  s_393795defe41ad::t_bd60cca778b6fa 12,21
+web/public/google/GoogleMaps_Logo_Gray.svg
+  s_393795defe41ad::t_cdf06c01057250 1-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c783cefd515aa54e1ea6d21027363ed1dcc2308f",
+  "prompts": {},
+  "sessions": {
+    "s_393795defe41ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e36b360-80ae-4a62-9aac-5e1fbcda339e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
