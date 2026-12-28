@@ -1,0 +1,41 @@
+USER_GUIDE.md
+  s_393795defe41ad::t_a599778f948254 27,222
+api/README.md
+  s_393795defe41ad::t_71b91abfff7ae3 66
+api/app/main.py
+  s_393795defe41ad::t_c882766a993873 272-276,2038,2057-2060,2072-2122,2125,2128-2131,2135,2137-2142,2147,2520,2524
+api/tests/test_csv_import.py
+  s_393795defe41ad::t_49b21792e843c2 188-200,209
+api/tests/test_prospects.py
+  s_393795defe41ad::t_932f48b5170561 13,18,198-283
+docs/ai-helper-order-cookies.md
+  s_393795defe41ad::t_c1178e3ac6fe9d 50
+docs/headless-ai-orders.md
+  s_393795defe41ad::t_11ba03100d7b28 59,81,166,168
+web/app/(dashboard)/prospects/page.tsx
+  s_393795defe41ad::t_3fefbf16974539 38,93,96,102,208-212
+web/components/orders/gift-order-form.tsx
+  s_393795defe41ad::t_171faabc8cbf25 3,19-24,32-36,50-53,55-58,64,66-67,81-88,93,96,172-179,248,251
+web/components/orders/recipient-search.tsx
+  s_393795defe41ad::t_f7cbba40a3bb56 1-197
+web/components/orders/shipping-address-search.tsx
+  s_393795defe41ad::t_34878e7c8f6a89 4,13,50-54
+web/lib/use-list-combobox.ts
+  s_393795defe41ad::t_c30f36f7ad546c 1-84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c3051092d796d640263e0b4ddb9cfc346b6a5f90",
+  "prompts": {},
+  "sessions": {
+    "s_393795defe41ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e36b360-80ae-4a62-9aac-5e1fbcda339e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
