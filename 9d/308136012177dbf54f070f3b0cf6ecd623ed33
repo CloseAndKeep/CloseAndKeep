@@ -1,0 +1,47 @@
+docs/headless-ai-orders.md
+  s_393795defe41ad::t_1f2908df007f9c 132,229
+docs/mcp-orders.md
+  s_393795defe41ad::t_f021ceae726b33 92
+skills/closeandkeep-orders/SKILL.md
+  s_393795defe41ad::t_26bda5279d614a 14,114
+web/app/(marketing)/developers/ai/page.tsx
+  s_393795defe41ad::t_9ea6915b0219ad 69-70
+web/app/login/link/page.tsx
+  s_393795defe41ad::t_53f7a347c6dbb7 9,31,47
+web/app/login/page.tsx
+  s_393795defe41ad::t_b104eefef78d37 58,60
+web/components/auth/magic-link-form.tsx
+  s_393795defe41ad::t_7d57990d79e053 16,21,31-34,46,51
+web/lib/magic-link.ts
+  s_393795defe41ad::t_848067cde46c2f 1,3-4,6-8,10,12,14,18-21,24,30-44,49,58-62
+.cursor/rules/user-guide.mdc
+  s_393795defe41ad::t_78d6773257a568 13
+TaskList.MD
+  s_393795defe41ad::t_b600698a8145c6 24
+api/.env.example
+  s_393795defe41ad::t_66b26c19579e23 45
+api/README.md
+  s_393795defe41ad::t_bed5868aa491c3 41
+api/app/config.py
+  s_393795defe41ad::t_237b5344e1a3ce 74
+web/components/auth/login-code-form.tsx
+  s_393795defe41ad::t_16f8ded1032bf3 7,37
+web/components/auth/provider-sign-in-buttons.tsx
+  s_393795defe41ad::t_e1539443ee4519 87,94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9d308136012177dbf54f070f3b0cf6ecd623ed33",
+  "prompts": {},
+  "sessions": {
+    "s_393795defe41ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e36b360-80ae-4a62-9aac-5e1fbcda339e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
