@@ -56,7 +56,7 @@ flowchart TD
 
 - Creates are **not idempotent** — each successful `POST /gift-orders` is a new order (see gift-order tests).
 - Keys have **no scopes** — a `cak_` key can create orders and read that seller’s prospects/orders.
-- `POST /prospects` always creates; CSV import reuses by email, but the conversational path must dedupe itself via `GET /prospects`.
+- `POST /prospects` reuses the seller's prospect with the same email (200) and creates one otherwise (201), like CSV import.
 
 ## Risks and mitigations
 

@@ -194,3 +194,48 @@ def test_update_rejects_invalid_deal_status(auth_client):
         json={"deal_status": "maybe"},
     )
     assert resp.status_code == 422
+
+
+def test_create_with_existing_email_returns_that_prospect(auth_client):
+    first = create_prospect(auth_client, name="Pat Client", email="pat@example.com")
+
+    resp = auth_client.post(
+        "/prospects",
+        json={"name": "Patricia C", "email": "PAT@Example.com", "deal_status": "won"},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json() == first
+    assert len(auth_client.get("/prospects").json()) == 1
+
+
+def test_create_reuse_is_scoped_to_owner(make_client):
+    owner = signup(make_client(), "owner@example.com")
+    other = signup(make_client(), "other@example.com")
+    mine = create_prospect(owner, email="shared@example.com")
+
+    theirs = create_prospect(other, email="shared@example.com")
+
+    assert theirs["id"] != mine["id"]
+
+
+def test_list_search_is_a_contains_match(auth_client):
+    create_prospect(auth_client, name="Alex Rivera", email="alex@acme.com")
+    create_prospect(auth_client, name="Pat Client", email="pat@example.com")
+
+    assert [r["name"] for r in auth_client.get("/prospects", params={"q": "ive"}).json()] == ["Alex Rivera"]
+    assert [r["name"] for r in auth_client.get("/prospects", params={"q": "cme.c"}).json()] == ["Alex Rivera"]
+
+
+def test_list_limit_caps_rows_newest_first(auth_client):
+    for i in range(3):
+        create_prospect(auth_client, name=f"Alex {i}", email=f"alex{i}@acme.com")
+
+    rows = auth_client.get("/prospects", params={"q": "alex", "limit": 2}).json()
+
+    assert [r["name"] for r in rows] == ["Alex 2", "Alex 1"]
+
+
+def test_list_rejects_out_of_range_limit(auth_client):
+    assert auth_client.get("/prospects", params={"limit": 0}).status_code == 422
+    assert auth_client.get("/prospects", params={"limit": 101}).status_code == 422

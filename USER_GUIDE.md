@@ -22,7 +22,7 @@ The Dashboard shows open, won, and lost counts plus your overall win rate. It al
 **Typical first gift (manual):**
 
 1. **Prospects** → add someone you’re working. Search by name or email, and filter the list by Open, Won, or Lost.
-2. **Orders** → **Send cookies** (or start from the prospect — name and email are filled in). It's one form: enter the recipient's email first. If they're already a prospect, we fill in their name; if not, we add them to **Prospects** when you pay.
+2. **Orders** → **Send cookies** (or start from the prospect — name and email are filled in). It's one form: start typing the recipient's name or email and pick them from the list. Someone new? Choose **Add … as a new recipient**, enter their name and email, and we add them to **Prospects** when you submit the order.
 3. On the same form, choose pack size (**4** or **12** cookies), add a note up to **150 characters** (Crumbl’s gift-note limit), enter shipping (company is optional — use it for office / building delivery) or skip address so we email them for it. If they never reply, that link lasts about **7 days** (same window as the card hold); we email you if it expires and the order is canceled.
 4. Pay at Stripe Checkout. Have a code? Enter it on the Stripe checkout page. After you pay — or if you leave checkout — you stay signed in and land on **Orders** (`/orders`). If Pay monthly is on, you skip Stripe and go straight to Orders.
 
@@ -219,7 +219,7 @@ There is no OAuth “Connect” for a home-grown CRM. Use the API:
 1. Sign up at closeandkeep.com (not guest), verify email, then **API keys** → create a `cak_…` key (shown once).
 2. HTTP examples live under footer **API** (`/developers`). For agents that call the API, download the **Advanced: API skill** zip from **Use with AI** or **API keys**. Full CRM button walkthrough: `docs/custom-crm-setup.md`.
 3. In your CRM, add a **Send cookies** button plus **Cookie note**, optional **company**, and street / city / state / ZIP fields. Do not require a deal-stage change. When the rep clicks the button, call:
-   - `POST /prospects` with name + email
+   - `POST /prospects` with name + email (if you already have a prospect with that email, you get that one back instead of a duplicate)
    - `POST /gift-orders` with `gift_id`, `recipient_name`, **`note`**, and either **`shipping_street` + `shipping_city` + `shipping_state` + `shipping_postal_code`** (optional **`shipping_company`**) or `request_recipient_address: true` (and `recipient_email` so we can ask for shipping)
 4. If the response has `checkout_url`, open it to pay. If `checkout_url` is null, monthly billing is on (Profile → **Pay monthly** after you create an API key).
 

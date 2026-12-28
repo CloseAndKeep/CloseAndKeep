@@ -16,36 +16,22 @@ import {
   type ShippingAddressValue,
 } from "@/components/orders/shipping-address-fields";
 import { ShippingAddressSearch } from "@/components/orders/shipping-address-search";
+import { RecipientSearch, type Prospect, type Recipient } from "@/components/orders/recipient-search";
 import { parseOrderPrefill, type AddressMode } from "@/lib/order-prefill";
-
-type Prospect = {
-  id: number;
-  name: string;
-  email: string;
-};
-
-function normalizeEmail(value: string): string {
-  return value.trim().toLowerCase();
-}
-
-/** Exact email match among the seller's prospects (`?q=` also matches names and partial emails). */
-async function findProspectByEmail(email: string): Promise<Prospect | null> {
-  const key = normalizeEmail(email);
-  if (!key) return null;
-  const results = await apiFetch<Prospect[]>(`/prospects?q=${encodeURIComponent(key)}`, {
-    errorMessage: "Unable to look up prospect.",
-  });
-  return results.find((p) => normalizeEmail(p.email) === key) ?? null;
-}
 
 export function GiftOrderForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const linkPrefill = useMemo(() => parseOrderPrefill(searchParams), [searchParams]);
   const prefillProspectId = searchParams.get("prospect_id");
-  const [recipientEmail, setRecipientEmail] = useState(linkPrefill.email);
-  const [recipientName, setRecipientName] = useState(linkPrefill.name);
-  const [matchedProspect, setMatchedProspect] = useState<Prospect | null>(null);
+  // A link with a name or email starts as a new person; submitting reuses a prospect with that email.
+  const [recipient, setRecipient] = useState<Recipient>(
+    linkPrefill.name || linkPrefill.email
+      ? { kind: "new", name: linkPrefill.name, email: linkPrefill.email }
+      : null,
+  );
+  // Remounts the search once a `?prospect_id=` prospect loads, so it shows that name.
+  const [recipientKey, setRecipientKey] = useState(0);
   const [giftId, setGiftId] = useState(linkPrefill.giftId);
   const [addressMode, setAddressMode] = useState<AddressMode>(
     linkPrefill.name || linkPrefill.email ? linkPrefill.addressMode : "known",
@@ -57,13 +43,6 @@ export function GiftOrderForm() {
   const [error, setError] = useState<string | null>(null);
   const { byId: priceById } = useGiftPrices();
 
-  // Keep link / typed values; only fill blanks from the prospect record.
-  function applyProspect(prospect: Prospect) {
-    setMatchedProspect(prospect);
-    setRecipientEmail((prev) => prev.trim() || prospect.email);
-    setRecipientName((prev) => prev.trim() || prospect.name);
-  }
-
   useEffect(() => {
     let active = true;
     async function load() {
@@ -71,47 +50,39 @@ export function GiftOrderForm() {
         apiFetch<{ role?: string; is_guest?: boolean }>("/auth/me", {
           errorMessage: "Unable to load session.",
         }).catch(() => null),
-        (prefillProspectId
+        prefillProspectId
           ? apiFetch<Prospect>(`/prospects/${encodeURIComponent(prefillProspectId)}`, {
               errorMessage: "Unable to load prospect.",
-            })
-          : findProspectByEmail(linkPrefill.email)
-        ).catch(() => null),
+            }).catch(() => null)
+          : null,
       ]);
       if (!active) return;
       setIsGuest(me ? me.role === "guest" || me.is_guest === true : false);
-      if (prospect) applyProspect(prospect);
+      if (prospect) {
+        setRecipient({ kind: "prospect", prospect });
+        setRecipientKey((key) => key + 1);
+      }
     }
     void load();
     return () => {
       active = false;
     };
-  }, [prefillProspectId, linkPrefill]);
+  }, [prefillProspectId]);
 
-  async function lookUpRecipient() {
-    try {
-      const prospect = await findProspectByEmail(recipientEmail);
-      if (prospect) {
-        applyProspect(prospect);
-      } else {
-        setMatchedProspect(null);
-      }
-    } catch {
-      // Lookup only fills the name; submit looks up again before creating a prospect.
-      setMatchedProspect(null);
-    }
-  }
-
-  // A lookup for an older email must not stick once the email changes.
-  const knownProspect =
-    matchedProspect && normalizeEmail(matchedProspect.email) === normalizeEmail(recipientEmail)
-      ? matchedProspect
-      : null;
+  const recipientName =
+    recipient?.kind === "prospect" ? recipient.prospect.name : (recipient?.name ?? "");
+  const recipientEmail =
+    recipient?.kind === "prospect" ? recipient.prospect.email : (recipient?.email ?? "");
   const selectedPriceLabel = formatGiftPrice(priceById.get(giftId));
   const requestAddress = !isGuest && addressMode === "request";
 
   async function submitOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!recipient) {
+      setError("Pick a recipient from the list, or add a new one.");
+      document.getElementById("order-recipient-search")?.focus();
+      return;
+    }
     // Before an address is picked, only the search box shows, so native `required` can't catch it.
     if (!requestAddress && !isCompleteShippingAddress(address)) {
       setError("Enter the shipping address.");
@@ -120,20 +91,20 @@ export function GiftOrderForm() {
     setSubmitting(true);
     setError(null);
     try {
+      // The API returns the existing prospect when the seller already has this email.
       const prospect =
-        knownProspect ??
-        (await findProspectByEmail(recipientEmail)) ??
-        (await apiFetch<Prospect>("/prospects", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            name: recipientName.trim(),
-            email: recipientEmail.trim(),
-            deal_status: "open",
-          }),
-          errorMessage: "Unable to create prospect.",
-        }));
-      setMatchedProspect(prospect);
+        recipient.kind === "prospect"
+          ? recipient.prospect
+          : await apiFetch<Prospect>("/prospects", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                name: recipientName.trim(),
+                email: recipientEmail.trim(),
+                deal_status: "open",
+              }),
+              errorMessage: "Unable to add the recipient.",
+            });
 
       const body = {
         prospect_id: prospect.id,
@@ -217,38 +188,12 @@ export function GiftOrderForm() {
           </div>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label className="block text-sm font-medium text-espresso" htmlFor="order-recipient-email">
-              Recipient email
-            </label>
-            <input
-              id="order-recipient-email"
-              type="email"
-              className="mt-2 field-input"
-              value={recipientEmail}
-              onChange={(e) => setRecipientEmail(e.target.value)}
-              onBlur={() => void lookUpRecipient()}
-              placeholder="alex@company.com"
-              autoComplete="email"
-              required
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-espresso" htmlFor="order-recipient-name">
-              Recipient name
-            </label>
-            <input
-              id="order-recipient-name"
-              className="mt-2 field-input"
-              value={recipientName}
-              onChange={(e) => setRecipientName(e.target.value)}
-              placeholder="Alex Rivera"
-              autoComplete="name"
-              required
-            />
-          </div>
-        </div>
+        <RecipientSearch
+          key={recipientKey}
+          idPrefix="order-recipient"
+          value={recipient}
+          onChange={setRecipient}
+        />
 
         {!isGuest ? (
           <fieldset>

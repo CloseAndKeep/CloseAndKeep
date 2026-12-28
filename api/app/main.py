@@ -1796,6 +1796,7 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)) -> dic
 def list_prospects(
     q: str | None = None,
     deal_status: str | None = None,
+    limit: int | None = Query(default=None, ge=1, le=100),
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[ProspectResponse]:
@@ -1814,9 +1815,10 @@ def list_prospects(
         if status not in {"open", "won", "lost"}:
             raise HTTPException(status_code=422, detail="deal_status must be open, won, or lost.")
         filters.append(ProspectModel.deal_status == status)
-    records = db.scalars(
-        select(ProspectModel).where(*filters).order_by(ProspectModel.created_at.desc())
-    ).all()
+    query = select(ProspectModel).where(*filters).order_by(ProspectModel.created_at.desc())
+    if limit is not None:
+        query = query.limit(limit)
+    records = db.scalars(query).all()
     return [
         ProspectResponse(
             id=record.id,
@@ -1828,21 +1830,62 @@ def list_prospects(
     ]
 
 
-@app.post("/prospects", response_model=ProspectResponse, status_code=201)
+def _find_or_create_prospect(
+    *,
+    owner: UserModel,
+    name: str,
+    email: str,
+    db: Session,
+    deal_status: str = "open",
+) -> tuple[ProspectModel, bool]:
+    """Reuse the owner's prospect with this email, otherwise add one. Returns (prospect, created).
+
+    Flushes but does not commit, so callers keep control of the transaction.
+    """
+    existing = db.scalar(
+        select(ProspectModel).where(
+            ProspectModel.owner_user_id == owner.id,
+            ProspectModel.email == email,
+        )
+    )
+    if existing:
+        return existing, False
+    prospect = ProspectModel(
+        owner_user_id=owner.id,
+        name=name,
+        email=email,
+        deal_status=deal_status,
+    )
+    db.add(prospect)
+    db.flush()
+    return prospect, True
+
+
+@app.post(
+    "/prospects",
+    response_model=ProspectResponse,
+    status_code=201,
+    responses={200: {"model": ProspectResponse, "description": "A prospect with this email already existed"}},
+)
 def create_prospect(
     payload: ProspectCreateRequest,
+    response: Response,
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ProspectResponse:
-    prospect = ProspectModel(
-        owner_user_id=current_user.id,
+    """Add a prospect. An email the seller already has returns that prospect unchanged (200)."""
+    prospect, created = _find_or_create_prospect(
+        owner=current_user,
         name=payload.name.strip(),
         email=_normalize_email(str(payload.email)),
         deal_status=payload.deal_status,
+        db=db,
     )
-    db.add(prospect)
-    db.commit()
-    db.refresh(prospect)
+    if created:
+        db.commit()
+        db.refresh(prospect)
+    else:
+        response.status_code = 200
     return ProspectResponse(
         id=prospect.id,
         name=prospect.name,
@@ -2143,33 +2186,6 @@ def create_gift_order(
     return GiftOrderCreateResponse(**response.model_dump(), checkout_url=checkout_url)
 
 
-def _find_or_create_prospect_for_import(
-    *,
-    owner: UserModel,
-    name: str,
-    email: str,
-    db: Session,
-) -> ProspectModel:
-    """Reuse an existing prospect with the same email, otherwise create one."""
-    existing = db.scalar(
-        select(ProspectModel).where(
-            ProspectModel.owner_user_id == owner.id,
-            ProspectModel.email == email,
-        )
-    )
-    if existing:
-        return existing
-    prospect = ProspectModel(
-        owner_user_id=owner.id,
-        name=name,
-        email=email,
-        deal_status="open",
-    )
-    db.add(prospect)
-    db.flush()
-    return prospect
-
-
 @app.get("/gift-orders/import/template")
 def download_gift_order_csv_template(
     current_user: UserModel = Depends(get_current_user),
@@ -2258,7 +2274,7 @@ async def import_gift_orders_csv(
 
     try:
         for row in parsed_rows:
-            prospect = _find_or_create_prospect_for_import(
+            prospect, _ = _find_or_create_prospect(
                 owner=current_user,
                 name=row.recipient_name,
                 email=row.recipient_email

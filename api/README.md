@@ -58,7 +58,7 @@ See `.env.example` for the full list. Important knobs:
 
 **Prospects / dashboard**
 
-- `GET|POST /prospects`, `GET|PATCH /prospects/{id}` — list accepts `q` (name/email) and `deal_status` (`open|won|lost`)
+- `GET|POST /prospects`, `GET|PATCH /prospects/{id}` — list accepts `q` (contains match on name or email), `deal_status` (`open|won|lost`) and `limit` (1–100, newest first). `POST` with an email the seller already has returns that prospect (200) instead of creating a duplicate (201).
 - `GET /dashboard/summary` — includes gifted vs ungifted close-rate counts
 - `GET /dashboard/needs-attention` — unpaid, no-address, just-shipped (owner-scoped, capped)
 - `GET|POST|PATCH|DELETE /note-templates` — per-user saved cookie-note templates (max 20)
