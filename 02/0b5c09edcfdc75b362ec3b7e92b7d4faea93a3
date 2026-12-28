@@ -1,0 +1,48 @@
+api/.env.example
+  s_a8dfc8313bdfbc::t_363ba028f69889 62,64
+ai-helper-order-cookies/INSTRUCTIONS.md
+  s_a8dfc8313bdfbc::t_b8e0e0b3ffe9f9 28
+docs/bakery-fulfill-later.md
+  s_a8dfc8313bdfbc::t_7c92dc2b7ef571 48
+skills/closeandkeep-orders/references/openapi-orders.yaml
+  s_a8dfc8313bdfbc::t_2cd00687d4ecfc 100
+api/README.md
+  s_a8dfc8313bdfbc::t_0f3712298d9d7b 120,122
+.cursor/rules/api.mdc
+  s_a8dfc8313bdfbc::t_f3e6664fe0a492 43
+skills/closeandkeep-orders/references/api-cheat-sheet.md
+  s_a8dfc8313bdfbc::t_414e14d2cf0dbd 15
+docs/custom-crm-setup.md
+  s_a8dfc8313bdfbc::t_ab6772eb3c61fb 121,193,213,218,221-222,277,328
+skills/closeandkeep-orders/SKILL.md
+  s_a8dfc8313bdfbc::t_5562651157b1a9 28,42,125
+render.yaml
+  s_a8dfc8313bdfbc::t_352b8c17c11d07 147-148
+docs/headless-ai-orders.md
+  s_a8dfc8313bdfbc::t_253c60afd2dc91 92,145,159,240,264-265
+web/public/ai-helper-order-cookies/INSTRUCTIONS.txt
+  s_a8dfc8313bdfbc::t_769cfffa40f7d7 29
+skills/closeandkeep-orders/evals.md
+  s_a8dfc8313bdfbc::t_987bb20fc83c3f 5
+docs/ai-helper-order-cookies.md
+  s_a8dfc8313bdfbc::t_11e9b06918f133 42-43
+USER_GUIDE.md
+  6d8fc2926f8d16e9 89
+  s_a8dfc8313bdfbc::t_bfd555ce2992c4 26,73,119,131,204
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "020b5c09edcfdc75b362ec3b7e92b7d4faea93a3",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
