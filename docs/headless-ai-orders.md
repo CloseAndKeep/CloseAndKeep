@@ -56,7 +56,7 @@ flowchart TD
 
 - Creates are **not idempotent** — each successful `POST /gift-orders` is a new order (see gift-order tests).
 - Keys have **no scopes** — a `cak_` key can create orders and read that seller’s prospects/orders.
-- `POST /prospects` always creates; CSV import reuses by email, but the conversational path must dedupe itself via `GET /prospects`.
+- `POST /prospects` reuses the seller's prospect with the same name and email (200) and creates one otherwise (201), like CSV import.
 
 ## Risks and mitigations
 
@@ -78,7 +78,7 @@ flowchart TD
 No new order model. Agents use the existing authenticated surface:
 
 1. `Authorization: Bearer cak_…` (from secret; never from chat)
-2. Reuse prospect by email when possible (`GET /prospects`), else `POST /prospects`
+2. `POST /prospects` with the name and email (it reuses the prospect with the same name and email, or creates one)
 3. **Confirm with the seller**, then `POST /gift-orders`
 4. Show `checkout_url` to the human, or say monthly billing queued when null
 5. Status via `GET /gift-orders/{id}` or list + match email/name
@@ -163,11 +163,9 @@ Collect (ask only for what is missing):
 Then **confirm** the summary. Only after yes, call the API with
 `Authorization: Bearer $CLOSEANDKEEP_API_KEY` and `Content-Type: application/json`.
 
-### 1) Prospect (reuse by email when possible)
+### 1) Prospect
 
-`GET /prospects` — if an owned prospect already has this email, reuse its `id`.
-
-Otherwise `POST /prospects`:
+`POST /prospects`. It returns the seller's prospect with the same name and email (`reused: true`), or creates one:
 
 ```json
 { "name": "<name>", "email": "<email>", "deal_status": "open" }
