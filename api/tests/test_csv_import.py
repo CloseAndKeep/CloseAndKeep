@@ -185,7 +185,19 @@ def test_import_rejects_invalid_email(auth_client):
     assert any("Invalid email" in e["message"] for e in resp.json()["detail"]["errors"])
 
 
-def test_import_reuses_prospect_by_email(auth_client, stripe_stub):
+def test_import_reuses_prospect_with_same_name_and_email(auth_client, stripe_stub):
+    prospect = create_prospect(auth_client, name="Jane Smith", email="jane@example.com")
+    csv_text = (
+        "Name,Email,Cookies,Address\n"
+        "jane smith,JANE@example.com,4,123 Main St\n"
+    )
+    resp = _upload(auth_client, csv_text)
+    assert resp.status_code == 201, resp.text
+    order = resp.json()["created"][0]
+    assert order["prospect_id"] == prospect["id"]
+
+
+def test_import_adds_prospect_when_name_differs(auth_client, stripe_stub):
     prospect = create_prospect(auth_client, name="Existing", email="jane@example.com")
     csv_text = (
         "Name,Email,Cookies,Address\n"
@@ -194,7 +206,7 @@ def test_import_reuses_prospect_by_email(auth_client, stripe_stub):
     resp = _upload(auth_client, csv_text)
     assert resp.status_code == 201, resp.text
     order = resp.json()["created"][0]
-    assert order["prospect_id"] == prospect["id"]
+    assert order["prospect_id"] != prospect["id"]
 
 
 def test_guest_cannot_import(client, stripe_stub):
