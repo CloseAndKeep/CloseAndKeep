@@ -5,6 +5,26 @@ import { cn } from "@/lib/utils";
 const focusRing =
   "transition-opacity disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wood/40 focus-visible:ring-offset-2 focus-visible:ring-offset-cream";
 
+function MicrosoftLogo() {
+  return (
+    <svg aria-hidden="true" className="shrink-0" width="21" height="21" viewBox="0 0 21 21">
+      <rect x="1" y="1" width="9" height="9" fill="#F25022" />
+      <rect x="11" y="1" width="9" height="9" fill="#7FBA00" />
+      <rect x="1" y="11" width="9" height="9" fill="#00A4EF" />
+      <rect x="11" y="11" width="9" height="9" fill="#FFB900" />
+    </svg>
+  );
+}
+
+/** The provider's logo, for use next to its name. The Google "G" is cut from its button artwork. */
+export function ProviderLogo({ provider }: { provider: SignInProvider }) {
+  return provider === "google" ? (
+    <Image src="/brand/google-g.png" alt="" width={20} height={20} unoptimized />
+  ) : (
+    <MicrosoftLogo />
+  );
+}
+
 type ButtonProps = { onClick: () => void; disabled?: boolean };
 
 /**
@@ -32,7 +52,7 @@ function GoogleSignInButton({ onClick, disabled }: ButtonProps) {
 }
 
 /**
- * Microsoft's light button. Keep the logo and wording as they are:
+ * Sized and colored to match Google's button above. Never change the Microsoft logo or wording:
  * https://learn.microsoft.com/en-us/entra/identity-platform/howto-add-branding-in-apps
  */
 function MicrosoftSignInButton({ onClick, disabled }: ButtonProps) {
@@ -42,23 +62,17 @@ function MicrosoftSignInButton({ onClick, disabled }: ButtonProps) {
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "inline-flex h-[41px] items-center gap-3 border border-[#8C8C8C] bg-white px-3 text-[15px] font-semibold text-[#5E5E5E]",
+        "inline-flex h-10 w-[180px] items-center gap-2 whitespace-nowrap rounded-full border border-[#747775] bg-white pl-[11px] text-[13px] font-medium tracking-[-0.02em] text-[#1F1F1F]",
         focusRing,
       )}
-      style={{ fontFamily: '"Segoe UI", system-ui, sans-serif' }}
     >
-      <svg aria-hidden="true" width="21" height="21" viewBox="0 0 21 21">
-        <rect x="1" y="1" width="9" height="9" fill="#F25022" />
-        <rect x="11" y="1" width="9" height="9" fill="#7FBA00" />
-        <rect x="1" y="11" width="9" height="9" fill="#00A4EF" />
-        <rect x="11" y="11" width="9" height="9" fill="#FFB900" />
-      </svg>
+      <MicrosoftLogo />
       Sign in with Microsoft
     </button>
   );
 }
 
-export function ProviderSignInButton({
+function ProviderSignInButton({
   provider,
   ...props
 }: ButtonProps & { provider: SignInProvider }) {
@@ -69,28 +83,21 @@ export function ProviderSignInButton({
   );
 }
 
-/** Google and Microsoft buttons above the email form, with an "or" divider. */
+/** Google and Microsoft buttons below the email form: side by side, or stacked on a phone. */
 export function ProviderSignInSection({ getNextPath }: { getNextPath: () => string }) {
   const enabled = (Object.keys(signInProviders) as SignInProvider[]).filter(
     (provider) => signInProviders[provider].enabled,
   );
   if (enabled.length === 0) return null;
   return (
-    <div className="mt-6">
-      <div className="flex flex-col items-center gap-3">
-        {enabled.map((provider) => (
-          <ProviderSignInButton
-            key={provider}
-            provider={provider}
-            onClick={() => startSignIn(provider, getNextPath())}
-          />
-        ))}
-      </div>
-      <div className="mt-5 flex items-center gap-3">
-        <div className="h-px flex-1 bg-stone-200" />
-        <span className="text-xs uppercase tracking-wide text-stone-400">or</span>
-        <div className="h-px flex-1 bg-stone-200" />
-      </div>
+    <div className="mt-4 flex flex-wrap justify-center gap-3">
+      {enabled.map((provider) => (
+        <ProviderSignInButton
+          key={provider}
+          provider={provider}
+          onClick={() => startSignIn(provider, getNextPath())}
+        />
+      ))}
     </div>
   );
 }

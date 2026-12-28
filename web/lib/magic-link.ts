@@ -30,13 +30,7 @@ export function forgetLoginEmail() {
 }
 
 /** A login email waiting for its code. `requestId` ties the code to this browser. */
-export type PendingLogin = {
-  requestId: string;
-  email: string;
-  isSignup: boolean;
-  /** Set when the code finishes a first Microsoft sign-in. Its email has no link. */
-  microsoft?: { name: string };
-};
+export type PendingLogin = { requestId: string; email: string; isSignup: boolean };
 
 const PENDING_KEY = "closeandkeep_pending_login";
 const PENDING_MS = 10 * 60 * 1000;
@@ -50,27 +44,7 @@ export function savePendingLogin(pending: PendingLogin) {
   }
 }
 
-/** After a first Microsoft sign-in, the API puts the waiting login after "#" in the address. */
-function takeMicrosoftLogin(): PendingLogin | null {
-  const params = new URLSearchParams(window.location.hash.slice(1));
-  const requestId = params.get("microsoft");
-  const email = params.get("email");
-  if (!requestId || !email) return null;
-  const pending = {
-    requestId,
-    email,
-    isSignup: false,
-    microsoft: { name: params.get("name") ?? "" },
-  };
-  savePendingLogin(pending);
-  // Hide it from the address bar and history.
-  window.history.replaceState(null, "", window.location.pathname + window.location.search);
-  return pending;
-}
-
 export function loadPendingLogin(): PendingLogin | null {
-  const fromMicrosoft = takeMicrosoftLogin();
-  if (fromMicrosoft) return fromMicrosoft;
   try {
     const saved = JSON.parse(window.sessionStorage.getItem(PENDING_KEY) ?? "null");
     return saved && Date.now() - saved.sentAt < PENDING_MS ? saved : null;

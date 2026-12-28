@@ -28,7 +28,6 @@ from .accounts import claim_unverified_account, link_identity
 from .auth_email import (
     send_email_verification,
     send_magic_link,
-    send_microsoft_code,
     send_sign_in_notice,
 )
 from .config import is_known_gift, settings
@@ -1344,9 +1343,6 @@ def confirm_login_code(
             name=(payload.name or "").strip() or None,
             company=(payload.company or "").strip() or None,
         )
-        microsoft_added = (
-            user.id is not None and inspect(user).attrs.microsoft_sub.history.has_changes()
-        )
         db.commit()
     except magic_link.DetailsRequiredError:
         return {"status": "details_required"}
@@ -1356,12 +1352,7 @@ def confirm_login_code(
         ) from exc
     except magic_link.TooManyCodesError as exc:
         raise HTTPException(
-            status_code=429,
-            detail=(
-                "Too many tries. Click the link in the email instead."
-                if exc.has_link
-                else "Too many tries. Log in with your email instead."
-            ),
+            status_code=429, detail="Too many tries. Click the link in the email instead."
         ) from exc
     except (magic_link.InvalidLinkError, IntegrityError) as exc:
         db.rollback()
@@ -1369,8 +1360,6 @@ def confirm_login_code(
             status_code=400, detail="This code has expired or was already used. Send a new one."
         ) from exc
     db.refresh(user)
-    if microsoft_added:
-        _notify_sign_in_changed(user, "microsoft", added=True)
     _start_user_session(user, request, response, db)
     return {"status": "ok", "next_path": next_path}
 
@@ -1537,10 +1526,8 @@ def provider_sign_in_callback(
         identity = SIGN_IN_PROVIDERS[provider].fetch_identity(code=code, pending=pending)
         if pending.link_user_id is not None:
             response = _finish_provider_link(provider, identity.sub, pending, request, db)
-        elif isinstance(identity, microsoft_auth.MicrosoftIdentity):
-            response = _finish_microsoft_sign_in(identity, pending, request, db)
         else:
-            response = _finish_google_sign_in(identity, pending, request, db)
+            response = _finish_provider_sign_in(provider, identity, pending, request, db)
     except (SignInError, HTTPException, IntegrityError) as exc:
         db.rollback()
         error_code = _sign_in_error_code(provider, exc)
@@ -1573,19 +1560,20 @@ def _notify_sign_in_changed(user: UserModel, provider: str, *, added: bool) -> N
         logger.error("%s sign-in notice was not sent for user_id=%s", provider, user.id)
 
 
-def _finish_google_sign_in(
-    identity: google_auth.GoogleIdentity,
+def _finish_provider_sign_in(
+    provider: str,
+    identity: google_auth.GoogleIdentity | microsoft_auth.MicrosoftIdentity,
     pending: oidc.PendingSignIn,
     request: Request,
     db: Session,
 ) -> RedirectResponse:
-    user = google_auth.user_for_identity(db, identity)
+    user = SIGN_IN_PROVIDERS[provider].user_for_identity(db, identity)
     is_new = user.id is None
-    google_added = not is_new and inspect(user).attrs.google_sub.history.has_changes()
+    added = not is_new and inspect(user).attrs[f"{provider}_sub"].history.has_changes()
     db.commit()
     db.refresh(user)
-    if google_added:
-        _notify_sign_in_changed(user, "google", added=True)
+    if added:
+        _notify_sign_in_changed(user, provider, added=True)
     if not _user_email_verified(user):
         params = {"email": user.email}
         if is_new and not _issue_email_verification(user, db):
@@ -1594,45 +1582,6 @@ def _finish_google_sign_in(
     response = _sign_in_redirect(pending.origin, pending.next_path)
     _start_user_session(user, request, response, db)
     return response
-
-
-def _finish_microsoft_sign_in(
-    identity: microsoft_auth.MicrosoftIdentity,
-    pending: oidc.PendingSignIn,
-    request: Request,
-    db: Session,
-) -> RedirectResponse:
-    user = db.scalar(select(UserModel).where(UserModel.microsoft_sub == identity.sub))
-    if user is not None:
-        response = _sign_in_redirect(pending.origin, pending.next_path)
-        _start_user_session(user, request, response, db)
-        return response
-
-    # First time. Microsoft's email proves nothing, so send it a code. This must look
-    # the same whether or not an account exists: anyone can put any address here.
-    email = identity.unverified_email
-    if email is None:
-        raise SignInError("microsoft_no_email")
-    _enforce_login_email_limits(request, email)
-    login = magic_link.create_link(
-        db,
-        email=email,
-        name=None,
-        company=None,
-        next_path=pending.next_path,
-        origin=pending.origin,
-        microsoft_sub=identity.sub,
-    )
-    if not send_microsoft_code(
-        to_email=email, code=login.code, ttl_minutes=magic_link.LINK_TTL_MINUTES
-    ):
-        raise SignInError("microsoft_email_failed")
-    # After "#", so this never reaches a server or its logs.
-    waiting = urlencode(
-        {"microsoft": login.request_id, "email": email, "name": identity.name or ""}
-    )
-    query = urlencode({"next": pending.next_path})
-    return _sign_in_redirect(pending.origin, f"/login?{query}#{waiting}")
 
 
 def _finish_provider_link(

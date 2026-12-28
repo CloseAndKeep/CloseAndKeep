@@ -26,9 +26,9 @@ export default function SignupPage() {
           Start tracking prospects and gift follow-ups in one place.
         </p>
 
-        <ProviderSignInSection getNextPath={getNextPath} />
-
         <MagicLinkForm isSignup getNextPath={getNextPath} error={error} onError={setError} />
+
+        <ProviderSignInSection getNextPath={getNextPath} />
 
         <p className="mt-4 text-sm text-stone-600">
           Already have an account?{" "}

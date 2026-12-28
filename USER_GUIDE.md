@@ -19,7 +19,7 @@ The Dashboard shows open, won, and lost counts plus your overall win rate. It al
 
 **Needs you today** lists unpaid checkouts to finish, gifts still waiting on a shipping address, and orders that just shipped so you can follow up.
 
-**Logging in later:** go to **Log in**, enter your email, and click **Continue with email**. We email you a 6-digit code to type in, and a link you can click instead. Or use Google or Microsoft. The first time you use Microsoft, we email you a code to confirm your address. Never share the code; we will not ask you for it. You stay logged in until you have not used CloseAndKeep for 30 days. On a shared computer, click **Logout** when you are done. There are no passwords. If you made a password before, your account is the same; just use your email.
+**Logging in later:** go to **Log in**, enter your email, and click **Continue with email**. We email you a 6-digit code to type in, and a link you can click instead. Or use Google or Microsoft. If Microsoft cannot confirm your email, log in with Google or your email, then connect Microsoft from **Profile**. Never share the code; we will not ask you for it. You stay logged in until you have not used CloseAndKeep for 30 days. On a shared computer, click **Logout** when you are done. There are no passwords. If you made a password before, your account is the same; just use your email.
 
 **Typical first gift (manual):**
 
@@ -267,7 +267,7 @@ Your photo can appear in recipient emails (for example address-request messages)
 
 ### Google and Microsoft sign-in
 
-In the **Google sign-in** or **Microsoft sign-in** section of Profile, click the button to connect that account. Its email can be different from your CloseAndKeep email. After that you can log in either way. Click **Disconnect** to remove it. If you logged in more than 5 minutes ago, we ask you to log in again first. We email you about either change.
+Under **Connected accounts** on Profile, click **Connect** next to Google or Microsoft. Its email can be different from your CloseAndKeep email. After that you can log in either way. Click **Disconnect** to remove it. If you logged in more than 5 minutes ago, we ask you to log in again first. We email you about either change.
 
 ### Monthly billing & auto-order (CRM or API key)
 

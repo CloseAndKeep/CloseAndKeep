@@ -25,7 +25,7 @@ export function LoginCodeForm({
 }) {
   const router = useRouter();
   const [code, setCode] = useState("");
-  const [name, setName] = useState(pending.microsoft?.name ?? "");
+  const [name, setName] = useState("");
   const [company, setCompany] = useState("");
   const [needsDetails, setNeedsDetails] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -78,10 +78,8 @@ export function LoginCodeForm({
       ) : (
         <>
           <p className="break-words text-sm text-stone-600">
-            We sent a code to <span className="font-medium text-stone-800">{pending.email}</span>.{" "}
-            {pending.microsoft
-              ? "Enter it here to finish signing in with Microsoft. We only ask the first time."
-              : "Enter it here, or click the link in the email."}
+            We sent a code to <span className="font-medium text-stone-800">{pending.email}</span>.
+            Enter it here, or click the link in the email.
           </p>
           <div>
             <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="code">
@@ -124,7 +122,7 @@ export function LoginCodeForm({
         className="w-full text-sm font-medium text-wood-dark hover:underline"
         onClick={onRestart}
       >
-        {pending.microsoft ? "Log in another way" : "Send it again or change the email"}
+        Send it again or change the email
       </button>
     </form>
   );

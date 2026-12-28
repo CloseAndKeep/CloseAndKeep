@@ -1,4 +1,4 @@
-"""Sign in with Microsoft: ID token checks, the one-time code, and account matching.
+"""Sign in with Microsoft: ID token checks and account matching.
 
 Microsoft's HTTP endpoints are faked, but ID tokens are really signed and checked.
 State, cookies, and rate limits are shared with Google (test_google_sign_in.py).
@@ -17,12 +17,12 @@ import jwt
 import pytest
 from conftest import create_unverified_user, signup
 from cryptography.hazmat.primitives.asymmetric import rsa
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 
 from app import microsoft_auth
 from app.config import settings
 from app.db import SessionLocal
-from app.models import MagicLinkModel, SessionRecordModel, UserModel
+from app.models import SessionRecordModel, UserModel
 
 CLIENT_ID = "11111111-2222-3333-4444-555555555555"
 WEB = "http://localhost:3000"
@@ -56,6 +56,7 @@ class FakeMicrosoft:
 
     def user(self, sub="ms-1", email="rep@acme.com", tid=WORK_TENANT, **claims) -> None:
         self.claims = {"sub": sub, "email": email, "tid": tid, "iss": _issuer(tid), "name": "Riley Rep"}
+        self.claims["xms_edov"] = True
         self.claims.update(claims)
 
     def get(self, url, **_kwargs):
@@ -88,17 +89,6 @@ def microsoft(monkeypatch):
         get=fake.get, post=fake.post, HTTPError=httpx.HTTPError
     ))
     return fake
-
-
-@pytest.fixture
-def codes(monkeypatch):
-    """Capture the emails with codes as (address, code)."""
-    sent: list[tuple[str, str]] = []
-    monkeypatch.setattr(
-        "app.main.send_microsoft_code",
-        lambda **kw: sent.append((kw["to_email"], kw["code"])) or True,
-    )
-    return sent
 
 
 @pytest.fixture
@@ -136,18 +126,6 @@ def _sign_in(client, microsoft, **params) -> str:
     return _callback(client, microsoft, _start(client, **params))
 
 
-def _waiting(location: str) -> dict[str, str]:
-    """What the login page gets after "#"."""
-    return {key: values[0] for key, values in parse_qs(urlsplit(location).fragment).items()}
-
-
-def _enter_code(client, location: str, code: str, **details):
-    return client.post(
-        "/auth/magic-link/code",
-        json={"request_id": _waiting(location)["microsoft"], "code": code, **details},
-    )
-
-
 def _user(email: str) -> UserModel | None:
     with SessionLocal() as db:
         return db.scalar(select(UserModel).where(UserModel.email == email))
@@ -170,7 +148,7 @@ def test_start_sends_the_documented_request(client, microsoft):
     assert len(query["nonce"]) >= 30
 
 
-def test_code_exchange_sends_the_documented_request(client, microsoft, codes):
+def test_code_exchange_sends_the_documented_request(client, microsoft):
     _sign_in(client, microsoft)
     sent = microsoft.token_requests[0]
     assert 43 <= len(sent.pop("code_verifier")) <= 128
@@ -223,43 +201,41 @@ def test_cancel_on_microsoft(client, microsoft):
     ids=["audience", "issuer", "evil-issuer", "tenant", "not-a-guid", "no-tenant", "no-sub",
          "expired", "nonce", "no-nonce"],
 )
-def test_bad_id_token_is_rejected(client, microsoft, codes, bad_claims):
+def test_bad_id_token_is_rejected(client, microsoft, bad_claims):
     microsoft.claims.update(bad_claims)
     assert "error=microsoft_failed" in _sign_in(client, microsoft)
-    assert codes == []
+    assert client.get("/auth/me").status_code == 401
+    assert _user("rep@acme.com") is None
 
 
-def test_id_token_signed_by_another_key_is_rejected(client, microsoft, codes):
+def test_id_token_signed_by_another_key_is_rejected(client, microsoft):
     microsoft.key = OTHER_KEY
     assert "error=microsoft_failed" in _sign_in(client, microsoft)
     microsoft.kid = "unknown"
     assert "error=microsoft_failed" in _sign_in(client, microsoft)
-    assert codes == []
 
 
-def test_only_rs256_is_accepted(client, microsoft, codes):
+def test_only_rs256_is_accepted(client, microsoft):
     """A token "signed" with public information must never pass."""
     microsoft.key, microsoft.algorithm = "x" * 64, "HS256"
     assert "error=microsoft_failed" in _sign_in(client, microsoft)
     microsoft.key, microsoft.algorithm = None, "none"
     assert "error=microsoft_failed" in _sign_in(client, microsoft)
-    assert codes == []
 
 
-def test_key_for_one_organization_cannot_sign_for_another(client, microsoft, codes):
+def test_key_for_one_organization_cannot_sign_for_another(client, microsoft):
     microsoft.keys = [_jwk("k1", issuer=_issuer(OTHER_TENANT))]
     assert "error=microsoft_failed" in _sign_in(client, microsoft)
     microsoft.user(tid=OTHER_TENANT)
-    assert "#microsoft=" in _sign_in(client, microsoft)
-    assert len(codes) == 1
+    assert _sign_in(client, microsoft) == f"{WEB}/dashboard"
 
 
-def test_keys_are_cached_and_a_new_key_is_fetched(client, microsoft, codes):
+def test_keys_are_cached_and_a_new_key_is_fetched(client, microsoft):
     _sign_in(client, microsoft)
     _sign_in(client, microsoft)
     assert microsoft.key_requests == 1
     microsoft.keys, microsoft.kid = [_jwk("k2")], "k2"
-    assert "#microsoft=" in _sign_in(client, microsoft)
+    assert _sign_in(client, microsoft) == f"{WEB}/dashboard"
     assert microsoft.key_requests == 2
 
 
@@ -268,154 +244,92 @@ def test_failed_code_exchange_is_reported(client, microsoft):
     assert "error=microsoft_failed" in _sign_in(client, microsoft)
 
 
-# --- First sign-in: the code ---------------------------------------------------
+# --- Matching an account -------------------------------------------------------
 
 
-def test_new_user_enters_the_code_and_company(client, microsoft, codes, notices, make_client):
-    location = _sign_in(client, microsoft, next="/orders")
-    assert location.startswith(f"{WEB}/login?next=%2Forders#")
-    waiting = _waiting(location)
-    assert (waiting["email"], waiting["name"]) == ("rep@acme.com", "Riley Rep")
-    assert client.get("/auth/me").status_code == 401
-    assert _user("rep@acme.com") is None
-
-    [(address, code)] = codes
-    assert address == "rep@acme.com"
-    assert _enter_code(client, location, code).json() == {"status": "details_required"}
-    resp = _enter_code(client, location, code, name="Riley", company="Acme")
-    assert resp.json() == {"status": "ok", "next_path": "/orders"}
+def test_new_user_is_signed_in(client, microsoft, notices, make_client):
+    assert _sign_in(client, microsoft, next="/orders") == f"{WEB}/orders"
     me = client.get("/auth/me").json()
-    assert (me["email"], me["name"], me["company"]) == ("rep@acme.com", "Riley", "Acme")
+    assert (me["email"], me["name"], me["email_verified"]) == ("rep@acme.com", "Riley Rep", True)
     assert me["microsoft_connected"] is True
     assert notices == []
 
-    # Next time there is no code, even after the Microsoft email changes or goes away.
-    microsoft.user(email=None)
+    # Later the email no longer matters, even when it changes, goes away, or is not verified.
+    microsoft.user(email=None, xms_edov=None)
     browser = make_client()
     assert _sign_in(browser, microsoft, next="/orders") == f"{WEB}/orders"
     assert browser.get("/auth/me").json()["user_id"] == me["user_id"]
-    assert len(codes) == 1
 
 
-def test_existing_account_is_connected_after_the_code(
-    client, microsoft, codes, notices, make_client
-):
+def test_personal_account_email_is_trusted(client, microsoft):
+    """Microsoft does not send xms_edov for personal accounts."""
+    microsoft.user(email="rep@outlook.com", tid=microsoft_auth.PERSONAL_ACCOUNTS_TID, xms_edov=None)
+    assert _sign_in(client, microsoft) == f"{WEB}/dashboard"
+    assert client.get("/auth/me").json()["email"] == "rep@outlook.com"
+
+
+def test_another_organization_cannot_pose_as_personal_accounts(client, microsoft):
+    microsoft.user(tid=microsoft_auth.PERSONAL_ACCOUNTS_TID, iss=_issuer(OTHER_TENANT), xms_edov=None)
+    assert "error=microsoft_failed" in _sign_in(client, microsoft)
+    # Signed with a key that belongs to another organization.
+    microsoft.keys, microsoft.kid = [_jwk("k2", issuer=_issuer(OTHER_TENANT))], "k2"
+    microsoft.user(tid=microsoft_auth.PERSONAL_ACCOUNTS_TID, xms_edov=None)
+    assert "error=microsoft_failed" in _sign_in(client, microsoft)
+    assert client.get("/auth/me").status_code == 401
+
+
+def test_existing_account_is_connected(client, microsoft, notices, make_client):
     signup(client, "rep@acme.com")
-    user_id = client.get("/auth/me").json()["user_id"]
     browser = make_client()
-    location = _sign_in(browser, microsoft)
-    assert browser.get("/auth/me").status_code == 401
-    assert _user("rep@acme.com").microsoft_sub is None
-    assert _enter_code(browser, location, codes[-1][1]).json()["status"] == "ok"
-    assert browser.get("/auth/me").json()["user_id"] == user_id
+    assert _sign_in(browser, microsoft) == f"{WEB}/dashboard"
+    assert browser.get("/auth/me").json()["user_id"] == client.get("/auth/me").json()["user_id"]
     assert notices == [("rep@acme.com", "Microsoft", True)]
 
 
-def test_faked_email_does_not_open_someone_elses_account(client, microsoft, codes, make_client):
+@pytest.mark.parametrize("verified", [None, False, "false", "", 0, "yes"])
+def test_faked_email_does_not_open_someone_elses_account(
+    client, microsoft, notices, make_client, verified
+):
     """The nOAuth attack: any Microsoft admin can give their user your address."""
     signup(client, "victim@acme.com")
-    microsoft.user(sub="ms-attacker", email="victim@acme.com", tid=OTHER_TENANT, xms_edov=True)
+    microsoft.user(sub="ms-attacker", email="victim@acme.com", tid=OTHER_TENANT, xms_edov=verified)
     attacker = make_client()
-    location = _sign_in(attacker, microsoft)
-    for _ in range(5):
-        wrong = f"{(int(codes[-1][1]) + 1) % 10**6:06d}"
-        assert _enter_code(attacker, location, wrong).status_code == 400
-    resp = _enter_code(attacker, location, codes[-1][1])
-    assert resp.status_code == 429
-    assert "link" not in resp.json()["detail"]
+    assert "error=microsoft_unverified_email" in _sign_in(attacker, microsoft)
     assert attacker.get("/auth/me").status_code == 401
     assert _user("victim@acme.com").microsoft_sub is None
+    assert notices == []
 
 
-def test_result_does_not_reveal_whether_an_account_exists(client, microsoft, codes, make_client):
+def test_unverified_email_looks_the_same_without_an_account(client, microsoft, make_client):
     signup(client, "known@acme.com")
-    shapes = []
+    answers = []
     for email in ("known@acme.com", "unknown@acme.com"):
-        microsoft.user(sub=f"ms-{email}", email=email)
-        location = _sign_in(make_client(), microsoft)
-        waiting = _waiting(location)
-        shapes.append((urlsplit(location).path, urlsplit(location).query, sorted(waiting)))
-    assert shapes[0] == shapes[1]
-    assert len(codes) == 2
+        microsoft.user(sub=f"ms-{email}", email=email, xms_edov=None)
+        answers.append(_sign_in(make_client(), microsoft))
+    assert answers[0] == answers[1]
+    assert _user("unknown@acme.com") is None
 
 
-def test_waiting_microsoft_login_cannot_be_used_as_a_link(client, microsoft, codes, monkeypatch):
-    tokens = iter(["link-token", "request-id"])
-    location = None
-    monkeypatch.setattr("app.magic_link.token_urlsafe", lambda _n: next(tokens))
-    location = _sign_in(client, microsoft)
-    assert _waiting(location)["microsoft"] == "request-id"
-    resp = client.post(
-        "/auth/magic-link/confirm", json={"token": "link-token", "email": "rep@acme.com"}
-    )
-    assert resp.status_code == 400
-
-
-def test_code_email_has_no_link(monkeypatch):
-    from app import auth_email
-
-    sent: dict = {}
-    monkeypatch.setattr(auth_email, "_send", lambda **kw: sent.update(kw) or True)
-    assert auth_email.send_microsoft_code(to_email="rep@acme.com", code="012345", ttl_minutes=10)
-    for body in (sent["text_body"], sent["html_body"]):
-        assert "012345" in body
-        assert "Microsoft" in body
-        assert "10 minutes" in body
-        assert "http" not in body
-        assert "href" not in body
-
-
-def test_plain_login_code_does_not_connect_microsoft(client, microsoft, codes, make_client):
-    signup(client, "rep@acme.com")
-    _sign_in(make_client(), microsoft)
-    signup(make_client(), "rep@acme.com")
-    assert _user("rep@acme.com").microsoft_sub is None
-    # Logging in also ended the waiting Microsoft login.
-    with SessionLocal() as db:
-        assert db.scalar(select(func.count()).select_from(MagicLinkModel)) == 0
-
-
-def test_unverified_account_goes_to_the_person_with_the_code(client, microsoft, codes):
+def test_unverified_account_goes_to_the_person_microsoft_verified(client, microsoft):
     user_id = create_unverified_user("rep@acme.com", name="Attacker")
-    location = _sign_in(client, microsoft)
-    _enter_code(client, location, codes[-1][1], name="Riley", company="Acme")
+    _sign_in(client, microsoft)
     me = client.get("/auth/me").json()
-    assert (me["user_id"], me["name"], me["microsoft_connected"]) == (user_id, "Riley", True)
+    assert (me["user_id"], me["name"], me["microsoft_connected"]) == (user_id, "Riley Rep", True)
 
 
-def test_new_microsoft_account_with_the_same_email_replaces_the_old_one(
-    client, microsoft, codes, notices, make_client
-):
-    signup(client, "rep@acme.com")
-    _enter_code(client, _sign_in(client, microsoft), codes[-1][1])
+def test_second_microsoft_account_with_the_same_email_is_refused(client, microsoft, make_client):
+    _sign_in(client, microsoft)
     microsoft.user(sub="ms-2", tid=OTHER_TENANT)
     browser = make_client()
-    location = _sign_in(browser, microsoft)
+    assert "error=microsoft_other_account" in _sign_in(browser, microsoft)
+    assert browser.get("/auth/me").status_code == 401
     assert _user("rep@acme.com").microsoft_sub == "ms-1"
-    _enter_code(browser, location, codes[-1][1])
-    assert _user("rep@acme.com").microsoft_sub == "ms-2"
-    assert len(notices) == 2
 
 
 @pytest.mark.parametrize("email", [None, "", "not an email", "a@b.com\r\nBcc: x@evil.example"])
-def test_account_without_a_usable_email(client, microsoft, codes, email):
+def test_account_without_a_usable_email(client, microsoft, email):
     microsoft.user(email=email)
     assert "error=microsoft_no_email" in _sign_in(client, microsoft)
-    assert codes == []
-
-
-def test_code_emails_to_one_address_are_limited(client, microsoft, codes, monkeypatch):
-    monkeypatch.setattr(settings, "rate_limit_magic_link_email", 1)
-    _sign_in(client, microsoft)
-    # The same limit as normal login emails, so it cannot be used to get around it.
-    assert client.post("/auth/magic-link", json={"email": "rep@acme.com"}).status_code == 429
-    assert "error=microsoft_rate_limited" in _sign_in(client, microsoft)
-    assert len(codes) == 1
-
-
-def test_email_that_cannot_be_sent_is_reported(client, microsoft, monkeypatch):
-    monkeypatch.setattr("app.main.send_microsoft_code", lambda **_kw: False)
-    assert "error=microsoft_email_failed" in _sign_in(client, microsoft)
 
 
 # --- Profile -------------------------------------------------------------------
@@ -427,14 +341,13 @@ def _link(client, microsoft) -> str:
     return _callback(client, microsoft, resp.json()["url"])
 
 
-def test_connect_and_disconnect_from_profile(auth_client, microsoft, codes, notices, make_client):
+def test_connect_and_disconnect_from_profile(auth_client, microsoft, notices, make_client):
     microsoft.user(email="personal@outlook.com")
     assert _link(auth_client, microsoft) == f"{WEB}/profile?microsoft=connected"
     assert auth_client.get("/auth/me").json()["microsoft_connected"] is True
     browser = make_client()
     _sign_in(browser, microsoft)
     assert browser.get("/auth/me").json()["email"] == "seller@example.com"
-    assert codes == []
     assert auth_client.post("/auth/microsoft/link", json={}).status_code == 409
 
     assert auth_client.post("/auth/microsoft/disconnect").status_code == 200
@@ -444,10 +357,10 @@ def test_connect_and_disconnect_from_profile(auth_client, microsoft, codes, noti
 
 
 def test_cannot_connect_a_microsoft_account_used_by_someone_else(
-    auth_client, microsoft, codes, make_client
+    auth_client, microsoft, make_client
 ):
     other = make_client()
-    _enter_code(other, _sign_in(other, microsoft), codes[-1][1], name="R", company="A")
+    _sign_in(other, microsoft)
     assert _link(auth_client, microsoft) == f"{WEB}/profile?error=microsoft_in_use"
 
 

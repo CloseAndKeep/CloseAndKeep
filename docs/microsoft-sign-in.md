@@ -21,7 +21,8 @@ Use an account CloseAndKeep controls. Registering the app is free, but Microsoft
 
    Production needs both because the site answers on both hosts and they do not share cookies. For `localhost`, Microsoft [ignores the port](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url#localhost-exceptions), so other local ports work too. The `*.localhost` addresses from `scripts/dev.sh` do not: use `PORTLESS=0 scripts/dev.sh`.
 4. **Certificates & secrets** → **New client secret**. Copy the **Value** now, not the Secret ID. Never commit it or paste it into chat.
-5. **Branding & properties**: set the home page `https://closeandkeep.com`, terms `https://closeandkeep.com/terms`, and privacy statement `https://closeandkeep.com/privacy`.
+5. **Token configuration** → **Add optional claim** → **ID** → `xms_edov` → **Add**. Without it, work and school accounts cannot sign in until they are connected from Profile.
+6. **Branding & properties**: set the home page `https://closeandkeep.com`, terms `https://closeandkeep.com/terms`, privacy statement `https://closeandkeep.com/privacy`, and a transparent 50×50 logo under 15 KB.
 
 **The client secret expires**, after [24 months at most](https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-credentials). Put the date in a calendar. Before it, create a second secret, change it on Render, then delete the old one. If it expires, Microsoft sign-in stops (`invalid_client` in the API logs) and people can still log in with their email.
 
@@ -37,16 +38,16 @@ Set the Render keys first. Until the Vercel flag is on, no Microsoft button is s
 ## Account rules
 
 - Accounts are matched by Microsoft's `sub`, which never changes for a person in this app. A new app registration gives everyone a new `sub`, so do not replace it.
-- **The email from Microsoft is never trusted.** The admin of any Microsoft organization can set it to someone else's address. So the first sign-in sends a 6-digit code to that address, and the account is connected only after the code is entered.
+- **The email is used only when Microsoft verified it.** The admin of any Microsoft organization can set it to someone else's address. It counts as verified when [`xms_edov`](https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims-reference) is true, or for personal accounts, which no outside admin controls and which do not get that claim.
+- We never email a code for Microsoft sign-in.
 
-| First Microsoft sign-in, after the code | Result |
-|------------------------------------------|--------|
-| No account | Name and company are asked, then the account is created |
-| Account with that email | Connected and signed in, and the user is emailed about it |
-| Account connected to another Microsoft user | The new one replaces it |
+| First Microsoft sign-in | Email verified | Email not verified |
+|-------------------------|----------------|--------------------|
+| No account | Created and signed in | Refused: use Google or email, then connect Microsoft from Profile |
+| Account with that email | Connected and signed in, and the user is emailed about it | Refused, with the same message |
+| Account connected to another Microsoft user | Refused | Refused, with the same message |
 
-- That email has no link. A link works in any browser, so clicking one could connect a stranger's Microsoft account.
-- From Profile, a signed-in user can connect any Microsoft account without a code. Connecting and disconnecting follow the same rules as Google (`docs/google-sign-in.md`).
+- From Profile, a signed-in user can connect any Microsoft account. Connecting and disconnecting follow the same rules as Google (`docs/google-sign-in.md`).
 - Microsoft tokens are used once to read the ID token and are never stored.
 
 ## Companies that block it
@@ -55,12 +56,12 @@ By default, people can approve basic sign-in themselves. Some IT teams turn that
 
 ## Security sources
 
-Check these before changing a protection. State, nonce, PKCE, cookies, and the code itself are listed in `docs/google-sign-in.md`.
+Check these before changing a protection. State, nonce, PKCE, and cookies are listed in `docs/google-sign-in.md`.
 
 | Protection | Source |
 |------------|--------|
-| Email claim never used to find or open an account | [Microsoft](https://learn.microsoft.com/en-us/entra/identity-platform/claims-validation), [Microsoft Security Response Center](https://msrc-ppe.microsoft.com/blog/2023/06/potential-risk-of-privilege-escalation-in-azure-ad-applications/) |
-| Both accounts are proven before they are connected | [Auth0](https://auth0.com/docs/manage-users/user-accounts/user-account-linking) |
+| Email claim not used to find or open an account unless Microsoft verified it | [Microsoft](https://learn.microsoft.com/en-us/entra/identity-platform/claims-validation), [Microsoft Security Response Center](https://msrc-ppe.microsoft.com/blog/2023/06/potential-risk-of-privilege-escalation-in-azure-ad-applications/) |
+| Which emails count as verified | [Microsoft](https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims-reference) |
 | Issuer must match the token's organization and the signing key's issuer | [Microsoft](https://learn.microsoft.com/en-us/entra/identity-platform/access-tokens#validate-the-issuer) |
 | Signing keys fetched again every 24 hours, or when a key is unknown | [Microsoft](https://learn.microsoft.com/en-us/entra/identity-platform/access-tokens) |
 | Only RS256 signatures accepted | [RFC 8725 section 3.1](https://www.rfc-editor.org/rfc/rfc8725.html#section-3.1) |

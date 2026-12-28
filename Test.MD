@@ -121,7 +121,7 @@ See `api/tests/test_microsoft_sign_in.py`.
 
 - [x] (I) Request to Microsoft has the documented parameters
 - [x] (I) Tokens with a wrong signature, audience, organization, issuer, nonce, or date are rejected
-- [x] (I) First sign-in needs a code sent to the email; later ones do not
+- [x] (I) First sign-in works only when Microsoft verified the email; later ones do not need it
 - [x] (I) A faked email does not open someone else's account
 - [x] (I) Response does not reveal whether an account exists
 - [x] (I) Connect and disconnect from Profile

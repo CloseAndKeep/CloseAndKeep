@@ -57,7 +57,7 @@ See `.env.example` for the full list. Important knobs:
 - `POST /auth/verify-email`, `POST /auth/resend-verification`, `POST /auth/logout`, `GET /auth/me`
 - `POST /auth/magic-link` — emails a one-time login link and 6-digit code; `POST /auth/magic-link/confirm` uses the link and `POST /auth/magic-link/code` uses the code (both create the account if needed)
 - `{provider}` is `google` or `microsoft`
-- `GET /auth/{provider}/start` — redirects to the provider; `GET /auth/{provider}/callback` — signs in and redirects to web. A first Microsoft sign-in goes to the login page to enter an emailed code (`POST /auth/magic-link/code`)
+- `GET /auth/{provider}/start` — redirects to the provider; `GET /auth/{provider}/callback` — signs in and redirects to web
 - `POST /auth/{provider}/link` — signed-in user connects the provider (returns its URL); `POST /auth/{provider}/disconnect` removes it. Both need a login in the last 5 minutes
 
 **Catalog / health**

@@ -30,7 +30,8 @@ const errorMessages: Record<string, (label: string) => string> = {
     `Your account is already connected to a different ${label} account.`,
   no_email: (label) =>
     `Your ${label} account has no email address we can use. Use your email instead.`,
-  email_failed: () => "We could not send the email right now. Try again.",
+  unverified_email: (label) =>
+    `${label} could not confirm your email. Log in with Google or your email instead. You can then connect ${label} from your Profile.`,
 };
 
 /** Message for the `?error=` code, such as `google_failed`, that the API sends the user back with. */

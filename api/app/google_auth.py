@@ -17,7 +17,7 @@ from google.oauth2 import id_token as google_id_token
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .accounts import claim_unverified_account
+from .accounts import user_for_verified_email
 from .config import settings
 from .models import UserModel
 from .oidc import (
@@ -152,25 +152,14 @@ def user_for_identity(db: Session, identity: GoogleIdentity) -> UserModel:
             user.email_verified_at = datetime.now(UTC)
         return user
 
-    user = db.scalar(select(UserModel).where(UserModel.email == identity.email))
-    if user is None:
-        user = UserModel(
-            email=identity.email,
-            google_sub=identity.sub,
-            name=identity.name,
-            role="user",
-            email_verified_at=(
-                datetime.now(UTC) if identity.email_is_authoritative else None
-            ),
+    if identity.email_is_authoritative:
+        return user_for_verified_email(
+            db, provider=NAME, sub=identity.sub, email=identity.email, name=identity.name
         )
-        db.add(user)
-        return user
-
-    if not identity.email_is_authoritative:
+    if db.scalar(select(UserModel.id).where(UserModel.email == identity.email)) is not None:
         raise SignInError("google_use_email")
-    if user.email_verified_at is None:
-        claim_unverified_account(user, name=identity.name, company=None)
-    elif user.google_sub is not None:
-        raise SignInError("google_other_account")
-    user.google_sub = identity.sub
+    user = UserModel(
+        email=identity.email, google_sub=identity.sub, name=identity.name, role="user"
+    )
+    db.add(user)
     return user

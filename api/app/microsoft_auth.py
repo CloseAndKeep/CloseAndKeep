@@ -2,9 +2,8 @@
 
 Follows https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow.
 
-Microsoft says never to trust the email in its tokens, because the admin of any
-Microsoft organization can set it to someone else's address. It is only used as the
-address we send a code to. See docs/microsoft-sign-in.md.
+The admin of any Microsoft organization can set a user's email to someone else's address,
+so it is used only when Microsoft verified it. See docs/microsoft-sign-in.md.
 """
 
 from __future__ import annotations
@@ -17,8 +16,12 @@ from uuid import UUID
 import httpx
 import jwt
 from email_validator import EmailNotValidError, validate_email
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
+from .accounts import user_for_verified_email
 from .config import settings
+from .models import UserModel
 from .oidc import (
     CLOCK_SKEW_SECONDS,
     HTTP_TIMEOUT_SECONDS,
@@ -35,6 +38,9 @@ AUTHORITY = "https://login.microsoftonline.com"
 AUTHORIZE_URL = f"{AUTHORITY}/common/oauth2/v2.0/authorize"
 TOKEN_URL = f"{AUTHORITY}/common/oauth2/v2.0/token"
 METADATA_URL = f"{AUTHORITY}/common/v2.0/.well-known/openid-configuration"
+# The "organization" of every personal account, which Microsoft runs itself:
+# https://learn.microsoft.com/en-us/entra/identity-platform/id-token-claims-reference
+PERSONAL_ACCOUNTS_TID = "9188040d-6c67-4c5b-b112-36a304b66dad"
 # How often Microsoft says to check for new keys:
 # https://learn.microsoft.com/en-us/entra/identity-platform/access-tokens
 KEYS_TTL = timedelta(hours=24)
@@ -43,8 +49,9 @@ KEYS_TTL = timedelta(hours=24)
 @dataclass(frozen=True)
 class MicrosoftIdentity:
     sub: str
-    # Not proof of anything. None when the account has no usable address.
-    unverified_email: str | None
+    # None when the account has no usable address.
+    email: str | None
+    email_is_verified: bool
     name: str | None
 
 
@@ -142,6 +149,16 @@ def _usable_email(value: object) -> str | None:
         return None
 
 
+def _email_is_verified(claims: dict) -> bool:
+    """Whether Microsoft verified the email. Call after the issuer is checked.
+
+    Work and school accounts have ``xms_edov``, which the app registration must ask for.
+    Personal accounts do not, but no outside admin can set their email:
+    https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims-reference
+    """
+    return claims.get("xms_edov") is True or claims["tid"] == PERSONAL_ACCOUNTS_TID
+
+
 def verify_identity(raw_id_token: str, *, nonce: str) -> MicrosoftIdentity:
     try:
         key = _signing_key(jwt.get_unverified_header(raw_id_token).get("kid"))
@@ -160,6 +177,29 @@ def verify_identity(raw_id_token: str, *, nonce: str) -> MicrosoftIdentity:
         raise SignInError("microsoft_failed", "ID token nonce mismatch")
     return MicrosoftIdentity(
         sub=claims["sub"],
-        unverified_email=_usable_email(claims.get("email")),
+        email=_usable_email(claims.get("email")),
+        email_is_verified=_email_is_verified(claims),
         name=str(claims.get("name") or "").strip()[:255] or None,
+    )
+
+
+# --- Matching a Microsoft user to an account ----------------------------------
+
+
+def user_for_identity(db: Session, identity: MicrosoftIdentity) -> UserModel:
+    """Find or create the account for a Microsoft user. The caller commits.
+
+    Accounts are keyed by Microsoft's ``sub``. The email is used only the first time,
+    and only when Microsoft verified it.
+    """
+    user = db.scalar(select(UserModel).where(UserModel.microsoft_sub == identity.sub))
+    if user is not None:
+        return user
+    if identity.email is None:
+        raise SignInError("microsoft_no_email")
+    if not identity.email_is_verified:
+        # The same answer whether or not an account exists, so it reveals nothing.
+        raise SignInError("microsoft_unverified_email")
+    return user_for_verified_email(
+        db, provider=NAME, sub=identity.sub, email=identity.email, name=identity.name
     )

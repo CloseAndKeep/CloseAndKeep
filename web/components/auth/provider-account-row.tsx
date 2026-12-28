@@ -3,8 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ProviderSignInButton } from "@/components/auth/provider-sign-in-buttons";
-import { Button } from "@/components/ui/button";
+import { ProviderLogo } from "@/components/auth/provider-sign-in-buttons";
 import { ApiError, apiFetch, fetchErrorMessage } from "@/lib/api";
 import { signInErrorMessage, signInProviders, type SignInProvider } from "@/lib/provider-sign-in";
 
@@ -16,8 +15,8 @@ function isLoginRequired(error: unknown): boolean {
   );
 }
 
-/** Profile section for connecting Google or Microsoft to an existing account. */
-export function ProviderAccountCard({
+/** Profile row for connecting Google or Microsoft to an existing account. */
+export function ProviderAccountRow({
   provider,
   connected,
   onDisconnected,
@@ -33,7 +32,6 @@ export function ProviderAccountCard({
   );
   const [needsLogin, setNeedsLogin] = useState(false);
   const [loading, setLoading] = useState(false);
-  const justConnected = connected && searchParams.get(provider) === "connected";
   const needsReconnect = !connected && searchParams.get(provider) === "reconnect";
 
   async function connect() {
@@ -74,25 +72,30 @@ export function ProviderAccountCard({
   }
 
   return (
-    <div className="mt-6 rounded-2xl border border-stone-200/90 bg-white/90 p-8 shadow-sm">
-      <h2 className="font-display text-xl text-espresso">{label} sign-in</h2>
-      <p className="mt-1 text-sm text-stone-600">
-        {connected
-          ? `Connected. You can log in with your ${label} account.`
-          : `Connect your ${label} account to log in with one click.`}
-      </p>
+    <li className="py-2.5">
+      <div className="flex items-center gap-3">
+        <span className="flex w-[21px] shrink-0 justify-center">
+          <ProviderLogo provider={provider} />
+        </span>
+        <span className="text-base text-espresso">{label}</span>
+        {connected ? <span className="text-sm text-stone-500">Connected</span> : null}
+        <button
+          type="button"
+          className="ml-auto rounded text-sm font-medium text-wood-dark hover:underline disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wood/40 focus-visible:ring-offset-2"
+          aria-label={`${connected ? "Disconnect" : "Connect"} ${label}`}
+          disabled={loading}
+          onClick={() => void (connected ? disconnect() : connect())}
+        >
+          {connected ? "Disconnect" : "Connect"}
+        </button>
+      </div>
       {needsReconnect ? (
-        <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+        <p className="mt-1 text-sm text-amber-800">
           Your email is verified. Connect {label} once more to keep using it.
         </p>
       ) : null}
-      {justConnected ? (
-        <p className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
-          {label} connected.
-        </p>
-      ) : null}
       {error ? (
-        <p className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+        <p role="alert" className="mt-1 text-sm text-rose-700">
           {error}{" "}
           {needsLogin ? (
             <Link className="font-medium underline" href="/login?next=%2Fprofile">
@@ -101,19 +104,6 @@ export function ProviderAccountCard({
           ) : null}
         </p>
       ) : null}
-      <div className="mt-5">
-        {connected ? (
-          <Button variant="secondary" disabled={loading} onClick={() => void disconnect()}>
-            Disconnect {label}
-          </Button>
-        ) : (
-          <ProviderSignInButton
-            provider={provider}
-            onClick={() => void connect()}
-            disabled={loading}
-          />
-        )}
-      </div>
-    </div>
+    </li>
   );
 }
