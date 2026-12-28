@@ -316,8 +316,7 @@ export default function ProfilePage() {
                   <span className="mt-1 block text-sm text-stone-600">
                     When a deal hits your trigger stage, create a cookie order
                     using Cookie Note and street / city / state / ZIP from the CRM.
-                    If those address fields are blank, we email the recipient for
-                    shipping; otherwise the order is ready to pay.
+                    We email you a link to review and place it.
                   </span>
                 </span>
               </label>

@@ -40,6 +40,5 @@ alwaysApply: false
 - Admin must stay in the **primary** nav (sidebar + mobile top strip) for `role=admin` — burying it only in More hid it from the mobile bar.
 - Public skill zips served `Content-Disposition: inline` open as binary on mobile; set `attachment` via `next.config` headers and rebuild the zip with `closeandkeep-orders/` at the root (use `scripts/pack-closeandkeep-orders-skill.sh`).
 - Google Sheets CSV downloads are often typed as Excel and reuse one filename; accept `application/vnd.ms-excel` on the file input and clear its value on click so the next file registers.
-- Promo-code hints belong next to Stripe pay CTAs only — never beside recipient redeem-code copy (address collection, not a discount).
 - Hardcoding pack prices in the UI drifted from Stripe.
 - Follow-ups page is a UI scaffold; do not document it as a live reminder job.

@@ -1,6 +1,6 @@
 # AI Helper: Order Cookies — plan
 
-Replaces the **seller-facing** “install skill + API key + host secrets/allowlist” story with pasteable **chat instructions**. The AI never calls CloseAndKeep; it only returns a prefill link. The seller clicks → confirms → pays on Stripe.
+Replaces the **seller-facing** “install skill + API key + host secrets/allowlist” story with pasteable **chat instructions**. The AI never calls CloseAndKeep; it only returns a prefill link. The seller clicks → checks the gift → places the order. Their card is charged when we send the gift.
 
 API skill `skills/closeandkeep-orders/` stays for power users / custom CRM — demoted under Developers, not the lead path.
 
@@ -26,7 +26,7 @@ Do not call the helper a “skill” in seller copy. Skills imply tool/API acces
 
 1. Company admin opens `/developers/ai` → **Copy instructions** (or download `.txt`) → paste once into a shared Claude Project / ChatGPT custom GPT.
 2. AE: “Send 4 cookies to Dana…” → AI replies with only a `/send?…` link (alias of `/orders/new`).
-3. AE clicks → login if needed (`?next=` preserves the URL) → order form already filled → Pay.
+3. AE clicks → login if needed (`?next=` preserves the URL) → order form already filled → **Review order** → **Place order**.
 
 No API key, no Connect, no Cloud Agent allowlist.
 
@@ -45,7 +45,7 @@ Equivalent: `https://www.closeandkeep.com/orders/new` (`/send` redirects here, q
 | `company`, `street2` | Optional | With known address |
 | `prospect_id` | Existing | Keep for dashboard deep links |
 
-`/orders/new` is a single form; every param above prefills it. A `name`/`email` link fills in the recipient; on submit, `POST /prospects` returns the seller's prospect with that same name and email (ignoring case and extra spaces) or creates one. Nothing is created on page load.
+`/orders/new` is a single form; every param above prefills it. **Review order** then opens the review page. A `name`/`email` link fills in the recipient; on submit, `POST /prospects` returns the seller's prospect with that same name and email (ignoring case and extra spaces) or creates one. Nothing is created on page load.
 
 ## Website copy changes
 
@@ -65,7 +65,7 @@ Equivalent: `https://www.closeandkeep.com/orders/new` (`/send` redirects here, q
 
 ## Out of scope (this helper)
 
-- AI completing Stripe Checkout
+- AI placing orders or entering cards
 - Bakery vendor API or parked Crumbl autofill
 - Removing the API skill (demote only)
 

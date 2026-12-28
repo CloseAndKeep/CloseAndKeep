@@ -108,7 +108,7 @@ export default function ApiKeysPage() {
     <>
       <PageHeader
         title="API keys"
-        description="Create keys so agents or scripts can open gift orders. Payment still happens on Stripe Checkout card data never hits CloseAndKeep."
+        description="Create keys so agents or scripts can start gift orders. You place each one from the link they return. An AI assistant connected with a key can also place orders on your saved card, so keep keys private."
       />
 
       <div className="mb-8 flex flex-wrap items-center gap-3">

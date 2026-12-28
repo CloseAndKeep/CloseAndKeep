@@ -10,22 +10,22 @@ This section reflects what is shipped today. Speculative options below remain us
 |-------|--------|
 | Frontend | Next.js 14 (App Router) on Vercel; same-origin `/__cak_api` proxy to Render |
 | Backend | FastAPI on Render (`api/`), single uvicorn worker by default |
-| Database | Neon Postgres + Alembic (through `0036_pending_signups`) |
+| Database | Neon Postgres + Alembic (through `0038_order_placing`) |
 | Auth | App-managed sessions (HttpOnly cookie); emailed code or link, Google, or Microsoft sign-in, no passwords; `ADMIN_EMAILS` → admin role |
-| Billing | **One-time Stripe Checkout per gift order** (`mode: payment`). No subscriptions or monthly billing. |
+| Billing | **One charge per gift, when we send it.** Cards are entered in our own form (Stripe Setup Intents). No subscriptions or monthly billing. |
 | Catalog | API `GIFT_CATALOG` + `GET /gifts`; web labels in `web/lib/gift-catalog.ts` |
-| Email | Resend (internal new-order notification) |
+| Email | Resend (team new-order email, seller receipts, recipient address requests) |
 | Rate limits | In-process sliding window; optional `REDIS_URL` for shared counters |
-| Hardening | CSV size/row caps; Checkout amount vs catalog price check; fail-closed cancel of open Checkout; address-request TTL; production `Secure` cookie default |
+| Hardening | CSV size/row caps; one charge per gift (claimed first, idempotent); strict CSP on card pages; address-request TTL; production `Secure` cookie default |
 
 Primary money flow:
 
 ```text
-User creates gift order
-  → Stripe Checkout (address known; ask-the-recipient orders wait for the address first)
-  → webhook / sync verifies amount_total vs catalog prices
-  → paid → queued
-  → admin fulfills (manual) → shipped / delivered
+Seller starts an order (website, CSV, Claude, API)   → draft
+  → places it on /review/12, or says yes in Claude → price + card locked, $0
+  → address known                                        → ready, $0
+  → admin presses Charge card                            → paid → queued
+  → admin places the bakery order                        → ordered / shipped / delivered
 ```
 
 Deferred address: public token at `/ship/[token]` → `GET|POST /public/address-requests/{token}` (expires ~7 days; an expired link cancels the order).
@@ -62,7 +62,7 @@ The first version should not over-engineer infrastructure.
 For MVP:
 - Manual prospect entry
 - Manual or semi-manual gift fulfillment
-- **One-time Stripe Checkout per gift order** (not subscriptions)
+- **One charge per gift, when we send it** (not subscriptions)
 - Basic dashboard
 - Basic follow-up reminders (UI first; reminder jobs deferred)
 - Basic analytics
@@ -125,7 +125,7 @@ Recommended choice:
 Main responsibilities:
 - User authentication support
 - Authorization and permissions
-- Per-order payment status (Checkout + webhooks; amount verification)
+- Per-order payment status (charged by an admin; webhooks confirm)
 - Prospect CRUD (including deal status / outcome on prospect)
 - Gift order processing (including CSV import and address-request tokens)
 - Follow-up scheduling (deferred for MVP backend)
@@ -155,15 +155,16 @@ Why PostgreSQL:
 
 ## Payments
 Provider:
-- Stripe Checkout (**one-time `mode: payment` per gift order**)
+- Stripe (**one charge per gift, when we send it**)
 
 Stripe components used in MVP:
-- Stripe Checkout Sessions
-- Stripe Webhooks (`checkout.session.completed`)
+- Payment Element and Setup Intents (save a card without charging)
+- Payment Intents, off-session (charge one gift)
+- Webhooks
 
 Not used in MVP: Stripe Billing subscriptions, Customer Portal, invoice subscription lifecycle.
 
-Access to create gift orders does **not** depend on a subscription status. Each order is paid individually. Fulfillment must never trust Checkout amounts without rejecting charges that **exceed** catalog Stripe prices (see `DECISIONS.md`).
+Access to create gift orders does **not** depend on a subscription status. Each gift is charged individually, at the price locked when the order was placed (see `DECISIONS.md`).
 
 ---
 
@@ -274,15 +275,13 @@ Deferred: profile settings.
 ## Billing Module
 
 Responsibilities:
-- Create Checkout sessions per gift order (or CSV batch)
+- Save a card without charging it
+- Charge one gift when an admin presses **Charge card**, and never otherwise
 - Receive Stripe webhook events
-- Store Stripe customer ID on user (first checkout)
-- Store checkout session / payment intent IDs on orders
-- Verify `amount_total` against catalog prices before marking paid
-- Expire an open Checkout Session before cancel (fail closed if Stripe can't)
+- Store Stripe customer ID on user (first card)
+- Store the payment intent ID on the gift
 
-Important Stripe webhook events (MVP):
-- `checkout.session.completed`
+Stripe webhook events: see `api/README.md`
 
 Out of scope for MVP: subscription create/update/delete and invoice subscription events.
 
@@ -344,7 +343,7 @@ Possible categories:
 
 Responsibilities:
 - Create gift order requests **linked to a prospect** (required FK)
-- Charge **one-time** via Stripe Checkout (no plan usage limits in MVP)
+- Hold each gift's locked price and card until it's charged (no plan usage limits in MVP)
 - Store **recipient name** and **shipping street, city, state, and postal code** (or collect later via address-request token)
 - Store **note to leave on the gift** (required)
 - Store selected gift (must be in `GIFT_CATALOG`)
@@ -354,10 +353,10 @@ Responsibilities:
 - Support automated fulfillment later
 
 Order statuses (as used):
-- `pending_payment`, `no_address`, `queued`, `ordered`, `shipped`, `delivered`, `canceled` (plus failure paths as implemented)
+- `draft`, `no_address`, `ready`, `needs_card`, `queued`, `ordered`, `shipped`, `delivered`, `canceled` (plus failure paths as implemented)
 
 Payment statuses (as used):
-- `pending`, `paid`, `canceled`
+- `pending`, `charging`, `paid`, `canceled`
 
 ---
 
@@ -514,10 +513,13 @@ GET    /gifts
 POST   /gift-orders
 GET    /gift-orders
 GET    /gift-orders/:id
-POST   /gift-orders/:id/checkout
 POST   /gift-orders/import
 
 GET|POST /public/address-requests/:token
+
+GET    /reviews/:numbers
+POST   /reviews/:numbers/place
+POST   /reviews/:numbers/card
 
 POST   /billing/webhook
 
@@ -526,6 +528,7 @@ DELETE /api-keys/:id
 
 GET    /admin/gift-orders
 GET|PATCH /admin/gift-orders/:id
+POST   /admin/gift-orders/:id/charge
 ```
 
 Not in MVP: customer billing portal, follow-up CRUD, subscription webhooks, admin gift CRUD.
@@ -542,7 +545,7 @@ Security priorities:
 - Database access through backend only
 - Environment variables for secrets
 - Webhook signature validation
-- Checkout amount verification vs catalog prices
+- One charge per gift, at the locked price
 - Rate limiting for auth, order create, and API-key create (Redis optional for multi-instance)
 - CSV import size/row caps
 - Address-request token expiry and single-use clearing
@@ -636,8 +639,8 @@ FastAPI Backend (Render)
     |
 PostgreSQL (Neon)
     |
-Stripe Checkout (one-time per order)
-Resend (internal order email)
+Stripe (one charge per gift)
+Resend (email)
 Manual Admin Fulfillment
 Optional Redis (shared rate limits)
 ```
@@ -652,7 +655,7 @@ This is enough to validate the product without spending months building integrat
 
 - **Unit tests** — validators, pricing helpers, status transitions, analytics formulas.
 - **Integration tests** — HTTP APIs with real DB (or testcontainers), Stripe webhook signatures, email adapters with fakes.
-- **End-to-end tests** — browser flows for signup, Checkout, **prospect → gift order** (recipient name, address or address-request, note on gift), prospect outcome update, admin fulfillment.
+- **End-to-end tests** — browser flows for signup, card entry, **prospect → gift order** (recipient name, address or address-request, note on gift), prospect outcome update, admin fulfillment.
 
 Continuous integration should run the unit suite on every change; run integration and E2E on merge to main or on a nightly schedule as volume grows. Before production, execute the regression gate in **Test.MD** (anchor **`TEST-REG`**, also titled “Regression gate” there).
 

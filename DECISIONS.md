@@ -13,18 +13,19 @@ Last updated: 2026-12-24
 - Database: **Neon Postgres**
 - Email provider: **Resend**
 - Auth approach: **app-managed sessions** (server-side sessions via secure HttpOnly cookie)
-- Billing model: **one-time payment per gift order** (Stripe Checkout in `mode: payment`). **Subscriptions are not used in the MVP.**
+- Billing model: **one charge per gift, when we send it**, to a card the seller entered in our own form. **Subscriptions are not used in the MVP.**
 
-## Billing model (locked: one-time payments)
+## Billing model (locked: charged at fulfillment)
 
-CloseAndKeep charges **per gift order**, not via subscription. When a user submits a gift order, the API creates a Stripe Checkout session in `mode: payment`; the order stays
-`pending_payment` until Stripe confirms payment (via webhook, with a fetch-time fallback that
-re-checks the Checkout session), at which point it moves to `queued` for fulfillment.
+**A card is charged when our team is about to place that gift's bakery order, and at no other time.** Placing an order never charges. Receiving an address never charges. One gift, one charge, never grouped. This rule wins over any other comment or note.
+
+1. The seller places an order from the website, a CSV file or Claude. The price and card are locked. Nothing is charged.
+2. A gift with an address is `ready`. The team gets the "New cookie order" email when the order is placed, and again if the address arrives later. It doesn't mean *paid*.
+3. An admin presses **Charge card**. Paid: `queued`, "Paid, OK to order", and the seller gets a receipt. Declined: `needs_card`, "Declined, don't order", until the seller adds another card.
 
 - No subscription tiers, no weekly order caps, no billing portal are in scope for the MVP.
 - The unused `users.subscription_status` / `users.subscription_plan` scaffolding columns were
-  removed (migration `0007`). `users.stripe_customer_id` is kept and is now populated the first
-  time a user checks out, so their orders group under one Stripe customer. Reintroduce
+  removed (migration `0007`). `users.stripe_customer_id` groups a user's cards and payments under one Stripe customer. Reintroduce
   subscription columns if/when a recurring plan is introduced.
 
 ## Security and payments hardening (2026-07)
@@ -34,9 +35,8 @@ Locked behaviors after medium-severity review:
 | Area | Decision |
 |------|----------|
 | CSV import | Cap upload size (`CSV_IMPORT_MAX_BYTES`, default 256 KiB) and data rows (`CSV_IMPORT_MAX_ROWS`, default 100). |
-| Fulfill amounts | Before marking paid, reject Checkout `amount_total` that **exceeds** the sum of catalog Stripe prices for linked orders (amounts below catalog are allowed for promos). Over-amount → do not advance payment state (webhook still returns 200 so Stripe does not retry forever). |
-| Promo / test codes | Checkout already has `allow_promotion_codes`. Create the 1¢ test promotion code `TEST1C` in the Stripe Dashboard **test mode only** (coupon is fixed **Discount amount** = catalog price − 1¢; Stripe has no “set charge to $0.01” field). No app env var. Keep live/customer coupons as a **separate** coupon + code; never reuse `TEST1C` in live mode. Runbook: `api/README.md` Payments behavior. |
-| Cancel before payment | Expire the order's open Checkout Session first, and fail closed (502) if Stripe can't. If the card was already charged, return 409 and don't refund; if the payment is still processing, return 502. Other unpaid orders on a shared CSV checkout get a new session. |
+| Charge amount | Charge the price locked when the order was placed. Later price changes don't affect it. |
+| Cancel before payment | Refuse while a charge is in progress. A canceled gift is never charged. |
 | Rate limits | Prefer shared store via `REDIS_URL` when scaling workers/instances; in-process limiter is fine for single-worker Render. |
 | Address tokens | Tokens expire after `ADDRESS_REQUEST_TTL_DAYS` (default 7). Cleared after use or cancel. An expired link cancels an order still waiting on its address. |
 | Login methods | Emailed 6-digit code or link, Google, or Microsoft. There are no passwords: the routes and the forms were removed. |
@@ -58,7 +58,7 @@ Locked behaviors after medium-severity review:
 - Neon gives fast setup, managed Postgres, and a clean developer workflow.
 - Resend offers simple transactional email integration for MVP notifications.
 - App-managed session auth keeps control in-app and supports straightforward logout and session invalidation behavior.
-- Amount checks and fail-closed cancel prevent local state from diverging from Stripe money movement.
+- One charge per gift, claimed before Stripe is called and retried with the same idempotency key, prevents double charges.
 - Redis-backed rate limits avoid per-process counters when running more than one worker or instance.
 
 ## Implementation order (historical / complete for MVP core)
@@ -91,7 +91,7 @@ Locked behaviors after medium-severity review:
 
 - **Custom fields:** Salesforce Opportunity `Cookie_Note__c` / `Cookie_Company__c` / `Cookie_Street__c` / `Cookie_City__c` / `Cookie_State__c` / `Cookie_Postal_Code__c` (optional `Cookie_Street2__c`); HubSpot deal `cookie_note` / `cookie_company` / `cookie_street` / `cookie_city` / `cookie_state` / `cookie_postal_code` (optional `cookie_street2`). Env-overridable. Legacy `Cookie_Address__c` / `cookie_address` is still read if the split fields are blank.
 - **First OAuth connect** enables `auto_order_enabled` with default pack `cookies-4`.
-- **Auto-order:** uses CRM note (or default thank-you note); street+city+state+ZIP present → `pending_payment`; blank address → existing address-request flow.
+- **Auto-order:** uses CRM note (or default thank-you note); creates a `draft` and emails the seller a review link. Blank address → the recipient is asked once the order is placed.
 - Webhook payloads may include optional `cookie_note`, `cookie_company`, and `cookie_street` / `cookie_city` / `cookie_state` / `cookie_postal_code` (or legacy `cookie_address`).
 - Custom CRMs use API keys + `POST /gift-orders` with `note` and structured shipping fields (no OAuth adapter). Auto-order-on-stage remains OAuth-only; custom CRMs use a Send cookies button.
 
@@ -108,11 +108,22 @@ Locked behaviors after medium-severity review:
 
 - **Removed:** monthly billing (`owed` orders charged to a saved card at month end), the max spending limit, the setup-mode card save on Profile, the `/billing` page, and the month-end Render cron. Nothing reads or writes `users.billing_mode`, `users.max_spending_cents`, `users.spending_limit_notified_at` or `gift_orders.billing_period` any more. The columns are dropped in a separate, later deploy, because migrations run while the old code is still live.
 - **Why:** gifts shipped before the month-end charge, so a failed charge left us unable to collect. The spending limit only capped that monthly balance.
-- **Next:** every order (single order, CSV import, MCP) moves to one saved-card payment path, built in later PRs. `users.stripe_customer_id` and `users.stripe_default_payment_method_id` are kept for it.
+- **Next:** done, see [Cards charged at fulfillment](#cards-charged-at-fulfillment-2026-12).
 
 ## Card holds removed (2026-12)
 
 - **Removed:** the manual-capture Checkout for ask-the-recipient orders (`capture_method=manual`, `defer_capture`), the `authorized` payment status, capture on address submit, releasing the hold on cancel or decline, and the `payment_intent.canceled` webhook. Payment statuses are `pending`, `paid` and `canceled`. No migration.
 - **Why:** a hold can be captured only once and lapses after about 7 days ([Stripe: place a hold on a payment method](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method)). Multicapture and extended authorizations are IC+ only.
 - **Kept:** the recipient link and redeem code, the 7-day link expiry (an expired link cancels the order), the recipient follow-up email, and the email telling the seller a link expired. **Resend** was removed: the seller places a new order instead.
-- **Next:** ask-the-recipient orders get the saved-card payment path in the next PR. Until it lands they are created unpaid with no payment step.
+- **Next:** done, see below.
+
+## Cards charged at fulfillment (2026-12)
+
+- **Removed:** Stripe Checkout and pay links.
+- **One path:** the website, CSV files, CRM auto-orders and the API all make a draft that the seller places on a review page. The link lists order numbers: `/review/12`, or `/review/12,13,14` for a CSV file. Only their signed-in owner can open it. Claude can place the order itself when the seller has a saved card and says yes to the exact total and card; otherwise it gives the same link. An AI connection made with an API key works the same way. The HTTP API only returns the link.
+- **Cards:** entered in Stripe's Payment Element on our page (a Setup Intent, which saves without charging). A card is kept for future gifts only if the seller ticks the box. One that isn't saved is deleted once its gifts are finished.
+- **Why not charge when the order is placed:** the address can take days or never arrive, and each gift is its own bakery order. Charging per gift means no partial refunds.
+- **What we store:** three columns on `gift_orders`: `placed_at`, `price_cents` and `stripe_payment_method_id` (the card to charge). The latest charge's id is in `stripe_payment_intent_id`. There are no tables for cards, charges or groups of orders. The card's brand and last 4 digits, the date it was charged and why it was declined are read from Stripe's API when a page needs them.
+- **Card problems:** a declined gift isn't sent until the seller adds a card that works. The new card also replaces the old one on their other unpaid gifts. Fixing the card doesn't charge it; an admin still presses **Charge card**. The exception is a bank that asks the seller to approve a charge the team already started: approving completes that charge.
+- **Lost answers:** the gift stays `charging`. Pressing **Charge card** again looks the charge up, or sends the same request with the same idempotency key, so it can't charge twice. There is no background job for this.
+- **No promo codes.** They were built and taken out before release. If they come back, a code only needs to lower the `price_cents` saved on each order.

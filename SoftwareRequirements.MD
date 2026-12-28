@@ -4,7 +4,7 @@
 
 ## 1. Purpose
 
-This document defines the software requirements for CloseAndKeep, a sales gift website where users pay once per gift order (no subscription).
+This document defines the software requirements for CloseAndKeep, a sales gift website where users pay once per gift, when it is sent (no subscription).
 
 CloseAndKeep will help salespeople send small gifts after customer conversations (e.g., demos, calls), schedule follow-ups, and track whether **prospects** convert—using **prospect-level** outcomes rather than a separate “pitch” workflow in the product.
 
@@ -16,7 +16,7 @@ CloseAndKeep will help salespeople send small gifts after customer conversations
 
 **Messaging:** Customer-facing copy should not lead with “automation” until automation is a primary shipped focus.
 
-**Billing model (locked for MVP): one-time payment per gift order.** Users pay once, via Stripe Checkout (`mode: payment`), each time they submit a gift order. There is **no subscription, no recurring billing, and no weekly order cap** in the MVP. Recurring/subscription tiers may be reconsidered later but are explicitly out of scope today.
+**Billing model (locked for MVP): one charge per gift, when we send it.** Placing an order doesn't charge the card. There is **no subscription, no recurring billing, and no weekly order cap** in the MVP. Recurring/subscription tiers may be reconsidered later but are explicitly out of scope today.
 
 ## 2. Scope
 
@@ -108,7 +108,7 @@ Acceptance criteria:
 
 ## 4.2 Payments (one-time per gift order)
 
-The MVP bills **per gift order**, not via subscription. A user pays once, at checkout, for each gift they send.
+The MVP bills **per gift order**, not via subscription. A user's card is charged once for each gift, when we send it.
 
 ### Requirement: Pricing Page
 The system shall display per-order pricing.
@@ -119,15 +119,25 @@ Acceptance criteria:
 - Included features are listed
 - User can start a gift order from the pricing page
 
-### Requirement: Stripe Checkout (one-time)
-The system shall allow users to pay for a gift order through Stripe Checkout in `mode: payment`.
+### Requirement: Card entry and placing an order
+The system shall let users enter a card on our own page and place an order without being charged.
 
 Acceptance criteria:
-- User submits a gift order and is redirected to Stripe Checkout
-- Successful payment marks the order paid and moves it to `queued` for fulfillment (unless address is deferred — see below)
-- Before advancing payment state, the API rejects Checkout amounts that **exceed** the sum of catalog Stripe prices for the linked order(s) (amounts below catalog are allowed for promos)
-- Failed or canceled checkout leaves the order in `pending_payment` and does not start fulfillment
-- The user can retry checkout for an unpaid order
+- The card form is Stripe's, on our page. We never receive the card number
+- The page shows each gift's price, the total, the card and a link to the Terms
+- Placing the order locks the price and card, and charges nothing
+- The card is kept for future gifts only if the user chooses that
+- Until the order is placed, nobody is emailed
+
+### Requirement: Charge at fulfillment
+The system shall charge a gift only when an admin presses **Charge card** for it.
+
+Acceptance criteria:
+- One gift is one charge. Charges are never grouped
+- Placing an order, receiving an address or adding a card never charges
+- Pressing the button twice charges once
+- Paid moves the gift to `queued`. Declined moves it to `needs_card`
+- A gift whose card was declined isn't sent until the user adds a card that works
 
 ### Requirement: Deferred recipient address
 The system shall support collecting shipping address from the recipient.
@@ -143,19 +153,17 @@ The system shall listen for Stripe payment events.
 
 Acceptance criteria:
 - Webhook signatures are verified
-- `checkout.session.completed` marks the matching gift order paid/queued, subject to amount verification
-- A fetch-time fallback re-checks the Checkout session if the webhook is missed (also subject to amount verification)
-- Amount mismatches do not advance payment state; failures are logged
+- A charge whose result we missed is settled by the webhook, or when an admin presses the button again
 - Failures are logged
 
 ### Requirement: Cancel of unpaid orders
-When an unpaid order is canceled, the system shall expire its open Stripe Checkout Session before updating local payment state.
+Canceling a gift that isn't paid shall make sure it can't be charged.
 
 Acceptance criteria:
-- If Stripe cannot expire an open Checkout Session, the API returns an error and leaves local status unchanged (fail closed)
-- If the Checkout Session was already paid, the API refuses the cancel
+- A gift can't be canceled while its charge is in progress
+- A canceled gift can't be charged
 
-> **Out of scope for MVP:** subscription plans, recurring billing, weekly order caps, and the Stripe customer billing portal. The unused `users.subscription_status` / `users.subscription_plan` columns were dropped (migration `0007`); `users.stripe_customer_id` is retained and populated at first checkout.
+> **Out of scope for MVP:** subscription plans, recurring billing, weekly order caps, and the Stripe customer billing portal. The unused `users.subscription_status` / `users.subscription_plan` columns were dropped (migration `0007`); `users.stripe_customer_id` is retained and set when the user first adds a card.
 
 ---
 
@@ -261,7 +269,7 @@ Acceptance criteria:
 - User enters or confirms **recipient name** (delivery name)
 - User enters or confirms **full shipping address**, **or** elects recipient address request (email + public link)
 - User enters **note to leave on the gift** (required text for the card or enclosure; empty or whitespace-only is invalid)
-- Order is saved; payment via Checkout; fulfillment status becomes `queued` after payment
+- Order is saved as a draft; the user places it on the review page; status becomes `ready` once the address is known
 - User sees confirmation
 
 ### Requirement: CSV gift-order import
@@ -270,19 +278,19 @@ The system shall allow authenticated users to import multiple gift orders from C
 Acceptance criteria:
 - Template and example CSV are available from the API
 - Uploads exceeding configured byte or row caps are rejected
-- Invalid rows are reported without creating partial Stripe sessions for those rows (per implemented error contract)
-- Successful rows create orders and Checkout as for single create
+- Invalid rows are reported without creating orders for those rows (per implemented error contract)
+- Successful rows become one order that the user reviews and places. Each gift is charged on its own
 
 ### Requirement: Gift Order Status
 The system shall track gift order status.
 
 Acceptance criteria:
-- Gift order can be `pending_payment`, `no_address`, `queued`, `ordered`, `shipped`, `delivered`, or `canceled` (as implemented)
+- Gift order can be `draft`, `no_address`, `ready`, `needs_card`, `queued`, `ordered`, `shipped`, `delivered`, or `canceled` (as implemented)
 - User can view current status
 - Admin can update status
 
 ### Requirement: Usage Limits
-**Not applicable to the MVP.** Because billing is one-time per gift order, there is no plan-based weekly cap to enforce — each order is paid for individually at checkout. Usage limits would only return if a recurring subscription tier is introduced later. Sensitive create paths are still **rate-limited** (per user / IP; optional Redis-backed shared store).
+**Not applicable to the MVP.** Because billing is one-time per gift order, there is no plan-based weekly cap to enforce — each gift is paid for individually. Usage limits would only return if a recurring subscription tier is introduced later. Sensitive create paths are still **rate-limited** (per user / IP; optional Redis-backed shared store).
 
 ---
 
@@ -411,7 +419,7 @@ Requirements:
 - No email enumeration on duplicate signup
 - Environment variables for secrets
 - Stripe webhook signature verification
-- Checkout amount verification against catalog prices
+- One charge per gift, at the price locked when the order was placed
 - Rate limiting for sensitive endpoints (auth, order create, API-key create; optional Redis)
 - CSV import size and row caps
 - Address-request token expiry
@@ -455,9 +463,10 @@ Requirements:
 
 ## Stripe
 Used for:
-- One-time Checkout (`mode: payment`) per gift order
-- Payment webhooks (`checkout.session.completed`)
-- Per-order payment status with catalog amount verification
+- Saving a card without charging it
+- One charge per gift, when we send it
+- Payment webhooks
+- Per-gift payment status
 
 ## Email Provider
 Used for (as shipped):
@@ -492,7 +501,7 @@ The MVP is complete when:
 
 - A user can create an account (emailed code or link, Google, or Microsoft; no email enumeration)
 - A logged-in user can access the dashboard
-- A user can pay for a gift order with Stripe (one-time, at checkout; amount cannot exceed catalog)
+- A user can pay for a gift order with Stripe (one charge per gift, when we send it)
 - A user can create a prospect and set deal status (`open` / `won` / `lost`)
 - A user can choose a cookie pack and submit a gift order (address now or via recipient link)
 - Admin can view and manage gift orders (status / tracking / notes)
@@ -546,7 +555,7 @@ The following are not required for the first version:
 
 ## Priority 1
 - Signup/login (emailed code or link, Google, or Microsoft + anti-enumeration)
-- Stripe one-time payment per gift order (incl. deferred address + amount checks)
+- One Stripe charge per gift, when we send it (incl. deferred address)
 - Dashboard (open / won / lost / total)
 - Prospects (deal status on prospect)
 - Gift requests + admin order queue

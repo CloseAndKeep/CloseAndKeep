@@ -22,7 +22,7 @@ export default function PrivacyPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6">
       <h1 className="font-display text-4xl tracking-tight text-espresso">Privacy Policy</h1>
-      <p className="mt-4 text-sm text-stone-500">Last updated: December 24, 2026</p>
+      <p className="mt-4 text-sm text-stone-500">Last updated: December 26, 2026</p>
 
       <div className="mt-8 space-y-8 text-sm leading-relaxed text-stone-700">
         <p>
@@ -69,8 +69,10 @@ export default function PrivacyPage() {
             </li>
             <li>
               <span className="font-medium text-espresso">Payment information:</span> processed
-              directly by Stripe. CloseAndKeep does not receive or store full card numbers; we keep
-              Stripe reference IDs for your customer record, payments, and any saved card.
+              by Stripe. You enter your card in a form from Stripe, and CloseAndKeep does not
+              receive or store full card numbers. We keep Stripe reference IDs for your customer
+              record, card, and payments, and show you the card&rsquo;s brand and last 4 digits from
+              Stripe.
             </li>
             <li>
               <span className="font-medium text-espresso">Connected services:</span> if you create
@@ -121,8 +123,8 @@ export default function PrivacyPage() {
             We use a cookie to keep you logged in, and a short-lived one while you sign in with
             Google or Microsoft. We do not use advertising cookies or third-party
             analytics tools on our website. You can block cookies in your browser settings, but you
-            will not be able to log in if you do. Stripe may set its own cookies on its checkout
-            pages.
+            will not be able to log in if you do. Our card form is provided by Stripe,
+            which uses its own cookies and device information to run the form and prevent fraud.
           </p>
         </section>
 
@@ -303,8 +305,10 @@ export default function PrivacyPage() {
               privacy policy.
             </li>
             <li>
-              <span className="font-medium text-espresso">Payments:</span> you pay on Stripe&rsquo;s
-              checkout page. We never ask for card numbers in chat.
+              <span className="font-medium text-espresso">Payments:</span> when you
+              confirm an order, we use the card saved in your account. The assistant can see its
+              brand and last 4 digits. If you have no saved card, you add one on our website. We
+              never ask for card numbers in chat.
             </li>
             <li>
               <span className="font-medium text-espresso">Access:</span> we store the name of the
@@ -318,8 +322,7 @@ export default function PrivacyPage() {
         <section>
           <h2 className="font-display text-xl text-espresso">10. Third-Party Links</h2>
           <p className="mt-2">
-            Our Service may contain links to third-party websites (for example, Stripe&rsquo;s
-            checkout pages). This Privacy Policy does not apply to those third-party sites, and we
+            Our Service may contain links to third-party websites. This Privacy Policy does not apply to those third-party sites, and we
             encourage you to review their privacy policies.
           </p>
         </section>

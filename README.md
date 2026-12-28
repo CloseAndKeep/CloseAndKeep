@@ -75,9 +75,9 @@ The frontend deploys to Vercel from `web/`. The backend deploys to Render from `
 3. When prompted, fill in the `sync: false` env vars:
    - `DATABASE_URL` - Neon Postgres connection string (use `postgresql://...?sslmode=require`; the app rewrites it to `postgresql+psycopg://` at runtime).
    - `CORS_ORIGINS` - comma-separated list of your Vercel origins (for example `https://closeandkeep.com,https://www.closeandkeep.com`). Required even when using the proxy, because the browser forwards its `Origin` header through Vercel.
-   - `WEB_BASE_URL` - public URL of the Vercel app (used in Stripe redirects).
+   - `WEB_BASE_URL` - public URL of the Vercel app (used in email and review links).
    - `API_BASE_URL` - public URL of this Render service (for example `https://closeandkeep-api.onrender.com`).
-   - `ADMIN_EMAILS`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID` - leave blank or fill in as available.
+   - `ADMIN_EMAILS`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID` - leave blank or fill in as available.
    - **Login needs email:** people log in with an emailed code or link, so `RESEND_API_KEY` and a verified `RESEND_FROM` domain are required in production.
    - Google sign-in: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`. Steps: `docs/google-sign-in.md`.
    - Microsoft sign-in: `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`. Steps: `docs/microsoft-sign-in.md`.
@@ -99,7 +99,7 @@ The frontend deploys to Vercel from `web/`. The backend deploys to Render from `
 
 CloseAndKeep helps SaaS sellers close more deals and keep more customers by turning post-pitch follow-up into simple, trackable gift sends.
 
-**Billing model:** one-time payment per gift order via Stripe Checkout. There is **no subscription** in the MVP — users pay once, at checkout, for each gift they send.
+**Billing model:** one charge per gift, when we send it. Placing an order doesn't charge the card. There is **no subscription**.
 
 The MVP focuses on:
 
@@ -107,7 +107,7 @@ The MVP focuses on:
 - signup and login (emailed code or link, Google, or Microsoft; anti-enumeration)
 - dashboard
 - prospect tracking (with deal outcome / win-rate)
-- gift ordering workflow (pay-per-order at checkout; optional recipient address link)
+- gift ordering workflow (charged when the gift is sent; optional recipient address link)
 - CSV gift-order import (size/row capped)
 - admin fulfillment queue (status + tracking)
 - deal outcome tracking
@@ -119,7 +119,7 @@ The MVP focuses on:
 - Backend: FastAPI, Python
 - Database: Neon Postgres (Alembic through `0011_address_request_expiry`)
 - Auth: secure server-managed sessions (`SESSION_COOKIE_SECURE` defaults true in production)
-- Payments: Stripe Checkout, **one-time payment per gift order** (no subscriptions); reject Checkout amounts that exceed catalog prices on fulfill
+- Payments: Stripe, **one charge per gift when we send it** (no subscriptions); cards are entered in our own form
 - Admin: `ADMIN_EMAILS` allowlist grants the admin role; admins fulfill orders at `/admin`
 - Rate limits: in-process by default; optional Redis via `REDIS_URL`
 

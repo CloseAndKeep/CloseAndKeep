@@ -5,7 +5,7 @@ import { getSiteUrl } from "@/lib/site";
 export const metadata: Metadata = {
   title: "API",
   description:
-    "Create CloseAndKeep gift orders from agents or scripts. API keys open Checkout links card data stays with Stripe.",
+    "Start CloseAndKeep gift orders from agents or scripts. The API returns a link where you review and place the order.",
   alternates: {
     canonical: "/developers",
   },
@@ -13,7 +13,7 @@ export const metadata: Metadata = {
     url: "/developers",
     title: "CloseAndKeep API",
     description:
-      "Create gift orders via API. Humans pay on Stripe Checkout; fulfillment stays separate for a future bakery integration.",
+      "Start gift orders via API. A person reviews and places each one.",
   },
 };
 
@@ -25,8 +25,9 @@ export default function DevelopersDocsPage() {
     <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6">
       <h1 className="font-display text-4xl tracking-tight text-espresso">API</h1>
       <p className="mt-4 max-w-2xl text-lg text-stone-600">
-        Create prospects and gift orders from an agent or script. CloseAndKeep returns a Stripe
-        Checkout URL a human completes payment. Card numbers never touch your key or our API.
+        Create prospects and gift orders from an agent or script. CloseAndKeep returns a
+        link where you review the gift and place the order. Card numbers never touch your key or our
+        API.
       </p>
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <Link
@@ -64,10 +65,13 @@ export default function DevelopersDocsPage() {
             <code className="rounded bg-stone-100 px-1.5 py-0.5 text-xs">Authorization: Bearer cak_…</code>
             . Keys cannot call admin routes; create/order endpoints are rate-limited.
           </li>
-          <li>Create a prospect, then a gift order. Open the returned Checkout URL to pay.</li>
           <li>
-            After payment succeeds the order becomes <code className="text-xs">queued</code> for
-            fulfillment (manual today; bakery API can plug in later without changing this flow).
+            Create a prospect, then a gift order. Open the returned link, signed in to the account
+            that owns the key, to place the order.
+          </li>
+          <li>
+            Placing the order doesn’t charge your card. We charge it when we send the gift. Until
+            the order is placed, nothing is sent and nobody is emailed.
           </li>
         </ol>
       </section>
@@ -100,7 +104,7 @@ export default function DevelopersDocsPage() {
       </section>
 
       <section className="mt-12 space-y-4 text-sm leading-relaxed text-stone-700">
-        <h2 className="font-display text-2xl text-espresso">Create an order + Checkout URL</h2>
+        <h2 className="font-display text-2xl text-espresso">Create an order</h2>
         <pre className="overflow-x-auto rounded-2xl bg-espresso px-4 py-4 text-xs leading-relaxed text-cream">
 {`curl -s -X POST "${apiBase}/gift-orders" \\
   -H "Authorization: Bearer cak_YOUR_KEY" \\
@@ -126,8 +130,8 @@ export default function DevelopersDocsPage() {
           for shipping.
         </p>
         <p>
-          Response includes <code className="text-xs">checkout_url</code>. Open it in a browser to
-          pay. Poll{" "}
+          The order starts as a <code className="text-xs">draft</code>. The response includes{" "}
+          <code className="text-xs">review_url</code>: open it in a browser to place the order. Poll{" "}
           <code className="text-xs">GET /gift-orders/{"{id}"}</code> for{" "}
           <code className="text-xs">payment_status</code> and <code className="text-xs">status</code>.
         </p>
@@ -136,10 +140,9 @@ export default function DevelopersDocsPage() {
       <section className="mt-12 space-y-3 text-sm leading-relaxed text-stone-700">
         <h2 className="font-display text-2xl text-espresso">What this API does not do</h2>
         <ul className="list-disc space-y-2 pl-5">
-          <li>It does not accept card numbers. Per-order payment is Stripe Checkout.</li>
+          <li>It does not accept card numbers, place orders, or charge cards.</li>
           <li>
-            It does not call the bakery yet paid orders queue for fulfillment so a vendor API can
-            be added without changing how partners create orders.
+            It does not call the bakery. Our team fulfills each gift.
           </li>
         </ul>
       </section>

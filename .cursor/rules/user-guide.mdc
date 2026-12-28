@@ -11,8 +11,8 @@ When you change behavior that end users see or follow, update `USER_GUIDE.md` in
 ## Update when you touch
 
 - Login, signup, or nav destinations
-- Gift order flow (pack sizes, notes, address request, checkout)
-- CSV import (`/orders/import`, template/example, columns, caps, payment after import)
+- Gift order flow (pack sizes, notes, address request, review page, cards)
+- CSV import (`/orders/import`, template/example, columns, caps, placing the order after import)
 - Integrations (Salesforce/HubSpot connect, trigger stage, sync, disconnect)
 - CRM fields/stage requirements (what must exist or be populated in Salesforce/HubSpot)
 - Profile (photo upload, account fields shown)
