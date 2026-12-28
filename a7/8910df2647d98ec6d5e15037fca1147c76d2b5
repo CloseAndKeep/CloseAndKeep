@@ -1,0 +1,21 @@
+DECISIONS.md
+  s_393795defe41ad::t_a377cb4c6cbe42 53
+api/alembic/versions/0037_drop_password_hash.py
+  s_393795defe41ad::t_5574dfa6ac4a14 6-7,17-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a78910df2647d98ec6d5e15037fca1147c76d2b5",
+  "prompts": {},
+  "sessions": {
+    "s_393795defe41ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e36b360-80ae-4a62-9aac-5e1fbcda339e",
+        "model": "unknown"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
