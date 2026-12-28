@@ -34,6 +34,12 @@ We email **you** (the person who sent the gift), not the prospect, when the orde
 
 If you skipped the address and the recipient never sends one, the shipping link expires after about **7 days**, the order is canceled and we email you. Place a new order if you still want to send cookies.
 
+### Your card
+
+**Profile** → **Card** shows the card we use for gifts you order. Add, change or remove it there. You can use a card, Apple Pay, Google Pay or Link.
+
+Saving a card doesn’t charge it. Each gift is charged on its own, when we send it. Card details are entered in a secure form from Stripe; we only see the brand and last 4 digits.
+
 ### Expired address links
 
 The **Dashboard** and **Orders** list show gifts whose shipping link expired before the recipient sent an address. **Resend** sends a new link so you do not have to rebuild the order.

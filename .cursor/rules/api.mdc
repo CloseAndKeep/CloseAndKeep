@@ -12,8 +12,8 @@ alwaysApply: false
 
 - Gift ids: `app/config.py` `GIFT_CATALOG`. Routes: `app/main.py`. Payments: `app/stripe_payments.py`.
 - Sessions are DB-backed (`sessions` table), HttpOnly cookie. Admin role from `ADMIN_EMAILS` allowlist only (no domain catch-all).
-- Billing: one-time Checkout (`mode: payment`). Deferred address: `no_address` → `/public/address-requests/{token}` → `pending_payment`; an expired link cancels the order.
-- Reject Checkout `amount_total` **above** catalog sum (below catalog allowed). Cancel of an unpaid order fails closed if its open Checkout Session can't be expired (502, local state unchanged).
+- Cards: `app/cards.py`. Entered in our own form (Setup Intents), charged only at fulfillment. We store only Stripe's id for a card (`users.stripe_default_payment_method_id`) and ask Stripe for its brand and last 4.
+- Deferred address: `no_address` → `/public/address-requests/{token}` → `pending_payment`; an expired link cancels the order.
 - Pointers: `api/README.md`, `api/.env.example`, `DECISIONS.md`.
 
 ## Preferences

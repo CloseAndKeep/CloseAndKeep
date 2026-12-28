@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { hasCardPagePolicy } from "@/lib/card-pages";
 import { cookieCountLabel, cookiePack } from "@/lib/gift-catalog";
 import { GIFT_NOTE_MAX_LENGTH } from "@/lib/gift-notes";
 import { formatGiftPrice, useGiftPrices } from "@/lib/gifts";
@@ -42,6 +43,11 @@ export function GiftOrderForm() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { byId: priceById } = useGiftPrices();
+
+  // Address search needs Google, which a card page's policy blocks until the next full load.
+  useEffect(() => {
+    if (hasCardPagePolicy()) window.location.reload();
+  }, []);
 
   useEffect(() => {
     let active = true;
