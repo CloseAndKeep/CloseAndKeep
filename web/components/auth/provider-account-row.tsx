@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ProviderLogo } from "@/components/auth/provider-sign-in-buttons";
 import { ApiError, apiFetch, fetchErrorMessage } from "@/lib/api";
-import { signInErrorMessage, signInProviders, type SignInProvider } from "@/lib/provider-sign-in";
+import { providerLabels, signInErrorMessage, type SignInProvider } from "@/lib/provider-sign-in";
 
 /** The API asks for a fresh login before changing how someone logs in. */
 function isLoginRequired(error: unknown): boolean {
@@ -25,7 +25,7 @@ export function ProviderAccountRow({
   connected: boolean;
   onDisconnected: () => void;
 }) {
-  const { label } = signInProviders[provider];
+  const label = providerLabels[provider];
   const searchParams = useSearchParams();
   const [error, setError] = useState<string | null>(
     signInErrorMessage(searchParams.get("error"), provider),

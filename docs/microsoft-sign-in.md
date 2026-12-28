@@ -28,12 +28,7 @@ Use an account CloseAndKeep controls. Registering the app is free, but Microsoft
 
 ## Turn it on
 
-| Where | Set |
-|-------|-----|
-| `api/.env` / Render | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` |
-| `web/.env.local` / Vercel | `NEXT_PUBLIC_MICROSOFT_SIGN_IN=true`, then redeploy |
-
-Set the Render keys first. Until the Vercel flag is on, no Microsoft button is shown.
+Set `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET` in `api/.env` or on Render, before the website is deployed. The button always shows. Without the keys, clicking it says Microsoft sign-in is not available and to use email instead.
 
 ## Account rules
 

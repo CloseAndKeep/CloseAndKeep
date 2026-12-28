@@ -79,8 +79,8 @@ The frontend deploys to Vercel from `web/`. The backend deploys to Render from `
    - `API_BASE_URL` - public URL of this Render service (for example `https://closeandkeep-api.onrender.com`).
    - `ADMIN_EMAILS`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID` - leave blank or fill in as available.
    - **Login needs email:** people log in with an emailed code or link, so `RESEND_API_KEY` and a verified `RESEND_FROM` domain are required in production.
-   - Google sign-in (optional): `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, then `NEXT_PUBLIC_GOOGLE_SIGN_IN=true` on Vercel. Steps: `docs/google-sign-in.md`.
-   - Microsoft sign-in (optional): `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, then `NEXT_PUBLIC_MICROSOFT_SIGN_IN=true` on Vercel. Steps: `docs/microsoft-sign-in.md`.
+   - Google sign-in: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`. Steps: `docs/google-sign-in.md`.
+   - Microsoft sign-in: `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`. Steps: `docs/microsoft-sign-in.md`.
    - CRM (optional until you use Integrations): `SALESFORCE_CLIENT_ID`, `SALESFORCE_CLIENT_SECRET`, `SALESFORCE_WEBHOOK_SECRET`, `HUBSPOT_CLIENT_ID`, `HUBSPOT_CLIENT_SECRET`, `HUBSPOT_WEBHOOK_SECRET`, `INTEGRATION_TOKEN_FERNET_KEY`. Without the client id/secret for a provider, Connect returns 503.
    - `SESSION_COOKIE_SECURE` is set to `true` in `render.yaml` (also the default when `APP_ENV=production`).
    - `TRUST_PROXY=true` on Render so IP rate limits use `X-Forwarded-For`.

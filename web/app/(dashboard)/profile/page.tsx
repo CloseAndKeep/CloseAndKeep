@@ -254,9 +254,6 @@ export default function ProfilePage() {
 
   const displayName = me?.name?.trim() || "Your profile";
   const initials = me ? initialsFor(me.name, me.email) : "?";
-  const accountProviders = (["google", "microsoft"] as const).filter(
-    (provider) => signInProviders[provider].enabled || me?.[`${provider}_connected`],
-  );
 
   return (
     <>
@@ -352,25 +349,23 @@ export default function ProfilePage() {
                   <p className="mt-1 text-base text-espresso">{me.company.trim()}</p>
                 </div>
               ) : null}
-              {accountProviders.length > 0 ? (
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
-                    Connected accounts
-                  </p>
-                  <ul className="mt-1 divide-y divide-stone-200/80">
-                    <Suspense fallback={null}>
-                      {accountProviders.map((provider) => (
-                        <ProviderAccountRow
-                          key={provider}
-                          provider={provider}
-                          connected={me[`${provider}_connected`]}
-                          onDisconnected={() => setMe({ ...me, [`${provider}_connected`]: false })}
-                        />
-                      ))}
-                    </Suspense>
-                  </ul>
-                </div>
-              ) : null}
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
+                  Connected accounts
+                </p>
+                <ul className="mt-1 divide-y divide-stone-200/80">
+                  <Suspense fallback={null}>
+                    {signInProviders.map((provider) => (
+                      <ProviderAccountRow
+                        key={provider}
+                        provider={provider}
+                        connected={me[`${provider}_connected`]}
+                        onDisconnected={() => setMe({ ...me, [`${provider}_connected`]: false })}
+                      />
+                    ))}
+                  </Suspense>
+                </ul>
+              </div>
             </div>
           </div>
         )}

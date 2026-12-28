@@ -2,10 +2,11 @@ import { getApiBaseUrl } from "@/lib/api";
 
 export type SignInProvider = "google" | "microsoft";
 
-/** Each is turned on per deployment, once the API has that provider's keys. */
-export const signInProviders: Record<SignInProvider, { label: string; enabled: boolean }> = {
-  google: { label: "Google", enabled: process.env.NEXT_PUBLIC_GOOGLE_SIGN_IN === "true" },
-  microsoft: { label: "Microsoft", enabled: process.env.NEXT_PUBLIC_MICROSOFT_SIGN_IN === "true" },
+export const signInProviders: SignInProvider[] = ["google", "microsoft"];
+
+export const providerLabels: Record<SignInProvider, string> = {
+  google: "Google",
+  microsoft: "Microsoft",
 };
 
 /** Go to the provider. The API brings the user back to `nextPath` on this same host. */
@@ -39,10 +40,10 @@ export function signInErrorMessage(
   code: string | null,
   only?: SignInProvider,
 ): string | null {
-  for (const provider of Object.keys(signInProviders) as SignInProvider[]) {
+  for (const provider of signInProviders) {
     if ((!only || only === provider) && code?.startsWith(`${provider}_`)) {
       const message = errorMessages[code.slice(provider.length + 1)];
-      return message ? message(signInProviders[provider].label) : null;
+      return message ? message(providerLabels[provider]) : null;
     }
   }
   return null;
