@@ -1,0 +1,96 @@
+web/app/(marketing)/page.tsx
+  s_393795defe41ad::t_396e28199accaa 76
+docs/google-sign-in.md
+  s_393795defe41ad::t_0d5067967c0e86 69,72,81-84
+web/lib/magic-link.ts
+  s_393795defe41ad::t_396e28199accaa 33,67-68
+api/app/main.py
+  s_393795defe41ad::t_a4bd25550db052 26,1009,1028,1093,1207,1237,1239,1268,1296,1308,1314,1565
+web/app/signup/layout.tsx
+  s_393795defe41ad::t_396e28199accaa 5-8
+api/tests/test_google_sign_in.py
+  s_393795defe41ad::t_217f159a634bd6 19,165,294,299,360,429-442
+Test.MD
+  s_393795defe41ad::t_0d5067967c0e86 114,134
+api/app/google_auth.py
+  s_393795defe41ad::t_a4bd25550db052 142-143,148-149,151
+api/app/mcp_oauth.py
+  s_393795defe41ad::t_a4bd25550db052 74
+web/components/auth/auth-guard.tsx
+  s_393795defe41ad::t_396e28199accaa 5,21
+.cursor/rules/web.mdc
+  s_393795defe41ad::t_0d5067967c0e86 13
+web/components/auth/magic-link-form.tsx
+  s_393795defe41ad::t_396e28199accaa 33,37,55,104
+web/app/login/layout.tsx
+  s_393795defe41ad::t_396e28199accaa 5
+api/tests/test_pending_signup.py
+  s_393795defe41ad::t_217f159a634bd6 8,20,46
+web/app/login/page.tsx
+  s_393795defe41ad::t_396e28199accaa 56
+api/app/auth_email.py
+  s_393795defe41ad::t_a4bd25550db052 14,16-18,34
+api/tests/test_auth.py
+  s_393795defe41ad::t_217f159a634bd6 1,119,122-123,125,127-128,132-134,141-144
+  s_393795defe41ad::t_0d5067967c0e86 124
+web/components/layout/marketing-shell.tsx
+  s_393795defe41ad::t_396e28199accaa 35
+web/app/(marketing)/roi/page.tsx
+  s_393795defe41ad::t_396e28199accaa 80
+api/tests/conftest.py
+  s_393795defe41ad::t_217f159a634bd6 320,326-327,420
+web/components/auth/login-code-form.tsx
+  s_393795defe41ad::t_396e28199accaa 10,47,87
+SoftwareRequirements.MD
+  s_393795defe41ad::t_0d5067967c0e86 88
+web/app/login/link/page.tsx
+  s_393795defe41ad::t_396e28199accaa 13,57,81,89,124
+DECISIONS.md
+  s_393795defe41ad::t_0d5067967c0e86 54-55,57
+api/app/accounts.py
+  s_393795defe41ad::t_a4bd25550db052 15,33,35,43,49
+api/tests/test_magic_link.py
+  s_393795defe41ad::t_217f159a634bd6 50-51,56-58,62,75,84-86,101-103,109-110,118,126-128,135,148,213-215,222,226-227,234-235,247,258,263,270,272,275,293,336,343,346-347
+  s_393795defe41ad::t_137551a932a1fc 64
+api/tests/test_microsoft_sign_in.py
+  s_393795defe41ad::t_217f159a634bd6 18,131,236,244
+USER_GUIDE.md
+  s_393795defe41ad::t_0d5067967c0e86 11-12
+api/app/magic_link.py
+  s_393795defe41ad::t_a4bd25550db052 42,105,171
+web/app/(marketing)/pricing/page.tsx
+  s_393795defe41ad::t_396e28199accaa 61
+web/lib/provider-sign-in.ts
+  s_393795defe41ad::t_396e28199accaa 26
+web/next.config.mjs
+  s_393795defe41ad::t_396e28199accaa 63-65,67
+web/README.md
+  s_393795defe41ad::t_137551a932a1fc 14
+web/components/auth/signup-details-form.tsx
+  s_393795defe41ad::t_217f159a634bd6 27-29,78-82
+  s_393795defe41ad::t_396e28199accaa 17,22,32-33,36-42,47,62-63,77,83-84,102
+api/README.md
+  s_393795defe41ad::t_0d5067967c0e86 57
+web/app/llms.txt/route.ts
+  s_393795defe41ad::t_396e28199accaa 20
+docs/custom-crm-setup.md
+  s_393795defe41ad::t_0d5067967c0e86 25,27,29,31,34,37,39,41
+web/app/signup/page.tsx
+  s_393795defe41ad::t_396e28199accaa 4-5,13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3f28b15ebed09d50b5e01750dabc6b62ca23c526",
+  "prompts": {},
+  "sessions": {
+    "s_393795defe41ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e36b360-80ae-4a62-9aac-5e1fbcda339e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
