@@ -27,12 +27,7 @@ Google requires a **separate project for each environment**, so do this twice: "
 
 ## Turn it on
 
-| Where | Set |
-|-------|-----|
-| `api/.env` / Render | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
-| `web/.env.local` / Vercel | `NEXT_PUBLIC_GOOGLE_SIGN_IN=true`, then redeploy |
-
-Set the Render keys first. Until the Vercel flag is on, no Google button is shown. Production also needs `APP_ENV=production` and `WEB_BASE_URL` set to either closeandkeep.com host.
+Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `api/.env` or on Render, before the website is deployed. The button always shows. Without the keys, clicking it says Google sign-in is not available and to use email instead. Production also needs `APP_ENV=production` and `WEB_BASE_URL` set to either closeandkeep.com host.
 
 Local: open <http://localhost:3000>, not `127.0.0.1`.
 
