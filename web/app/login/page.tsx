@@ -8,7 +8,7 @@ import { MagicLinkForm } from "@/components/auth/magic-link-form";
 import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
 import { apiFetch, fetchErrorMessage } from "@/lib/api";
-import { googleErrorMessage, googleSignInEnabled, startGoogleSignIn } from "@/lib/google-sign-in";
+import { googleErrorMessage, startGoogleSignIn } from "@/lib/google-sign-in";
 import { safeInternalPath } from "@/lib/utils";
 
 // Only in `next dev`: signs in as the dev user that scripts/setup.sh creates, through
@@ -56,9 +56,7 @@ function LoginForm() {
         </div>
         <h1 className="font-display text-3xl text-espresso">Login</h1>
 
-        {googleSignInEnabled ? (
-          <GoogleSignInSection onClick={() => startGoogleSignIn(nextPath)} />
-        ) : null}
+        <GoogleSignInSection onClick={() => startGoogleSignIn(nextPath)} />
 
         <MagicLinkForm getNextPath={() => nextPath} error={error} onError={setError} />
 
