@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -16,36 +16,24 @@ import {
   type ShippingAddressValue,
 } from "@/components/orders/shipping-address-fields";
 import { ShippingAddressSearch } from "@/components/orders/shipping-address-search";
+import {
+  prospectEmail,
+  RecipientSearch,
+  type Prospect,
+  type Recipient,
+} from "@/components/orders/recipient-search";
 import { parseOrderPrefill, type AddressMode } from "@/lib/order-prefill";
-
-type Prospect = {
-  id: number;
-  name: string;
-  email: string;
-};
-
-function normalizeEmail(value: string): string {
-  return value.trim().toLowerCase();
-}
-
-/** Exact email match among the seller's prospects (`?q=` also matches names and partial emails). */
-async function findProspectByEmail(email: string): Promise<Prospect | null> {
-  const key = normalizeEmail(email);
-  if (!key) return null;
-  const results = await apiFetch<Prospect[]>(`/prospects?q=${encodeURIComponent(key)}`, {
-    errorMessage: "Unable to look up prospect.",
-  });
-  return results.find((p) => normalizeEmail(p.email) === key) ?? null;
-}
 
 export function GiftOrderForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const linkPrefill = useMemo(() => parseOrderPrefill(searchParams), [searchParams]);
   const prefillProspectId = searchParams.get("prospect_id");
-  const [recipientEmail, setRecipientEmail] = useState(linkPrefill.email);
-  const [recipientName, setRecipientName] = useState(linkPrefill.name);
-  const [matchedProspect, setMatchedProspect] = useState<Prospect | null>(null);
+  const [recipient, setRecipient] = useState<Recipient>({
+    name: linkPrefill.name,
+    email: linkPrefill.email,
+  });
+  const recipientTouched = useRef(false);
   const [giftId, setGiftId] = useState(linkPrefill.giftId);
   const [addressMode, setAddressMode] = useState<AddressMode>(
     linkPrefill.name || linkPrefill.email ? linkPrefill.addressMode : "known",
@@ -56,49 +44,27 @@ export function GiftOrderForm() {
   const [error, setError] = useState<string | null>(null);
   const { byId: priceById } = useGiftPrices();
 
-  // Keep link / typed values; only fill blanks from the prospect record.
-  function applyProspect(prospect: Prospect) {
-    setMatchedProspect(prospect);
-    setRecipientEmail((prev) => prev.trim() || prospect.email);
-    setRecipientName((prev) => prev.trim() || prospect.name);
-  }
-
   useEffect(() => {
     let active = true;
     async function load() {
-      const prospect = await (prefillProspectId
-        ? apiFetch<Prospect>(`/prospects/${encodeURIComponent(prefillProspectId)}`, {
-            errorMessage: "Unable to load prospect.",
-          })
-        : findProspectByEmail(linkPrefill.email)
+      if (!prefillProspectId) return;
+      const prospect = await apiFetch<Prospect>(
+        `/prospects/${encodeURIComponent(prefillProspectId)}`,
+        { errorMessage: "Unable to load prospect." },
       ).catch(() => null);
-      if (active && prospect) applyProspect(prospect);
+      // Only fill an untouched form; a slow load must not replace what the seller chose.
+      if (active && prospect && !recipientTouched.current) {
+        setRecipient({ name: prospect.name, email: prospectEmail(prospect) });
+      }
     }
     void load();
     return () => {
       active = false;
     };
-  }, [prefillProspectId, linkPrefill]);
+  }, [prefillProspectId]);
 
-  async function lookUpRecipient() {
-    try {
-      const prospect = await findProspectByEmail(recipientEmail);
-      if (prospect) {
-        applyProspect(prospect);
-      } else {
-        setMatchedProspect(null);
-      }
-    } catch {
-      // Lookup only fills the name; submit looks up again before creating a prospect.
-      setMatchedProspect(null);
-    }
-  }
-
-  // A lookup for an older email must not stick once the email changes.
-  const knownProspect =
-    matchedProspect && normalizeEmail(matchedProspect.email) === normalizeEmail(recipientEmail)
-      ? matchedProspect
-      : null;
+  const recipientName = recipient.name.trim();
+  const recipientEmail = recipient.email.trim();
   const selectedPriceLabel = formatGiftPrice(priceById.get(giftId));
   const requestAddress = addressMode === "request";
 
@@ -112,28 +78,22 @@ export function GiftOrderForm() {
     setSubmitting(true);
     setError(null);
     try {
-      const prospect =
-        knownProspect ??
-        (await findProspectByEmail(recipientEmail)) ??
-        (await apiFetch<Prospect>("/prospects", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            name: recipientName.trim(),
-            email: recipientEmail.trim(),
-            deal_status: "open",
-          }),
-          errorMessage: "Unable to create prospect.",
-        }));
-      setMatchedProspect(prospect);
+      // The form only supplies the name and email. The API reuses the seller's prospect with the
+      // same name and email, or adds a new one.
+      const prospect = await apiFetch<Prospect>("/prospects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: recipientName, email: recipientEmail, deal_status: "open" }),
+        errorMessage: "Unable to add the recipient.",
+      });
 
       const body = {
         prospect_id: prospect.id,
         gift_id: giftId,
-        recipient_name: recipientName.trim(),
+        recipient_name: recipientName,
         note: note.trim(),
         ...(requestAddress
-          ? { request_recipient_address: true, recipient_email: recipientEmail.trim() }
+          ? { request_recipient_address: true, recipient_email: recipientEmail }
           : shippingAddressPayload(address)),
       };
       const data = await apiFetch<{ id: number; checkout_url?: string | null }>("/gift-orders", {
@@ -209,38 +169,14 @@ export function GiftOrderForm() {
           </div>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label className="block text-sm font-medium text-espresso" htmlFor="order-recipient-email">
-              Recipient email
-            </label>
-            <input
-              id="order-recipient-email"
-              type="email"
-              className="mt-2 field-input"
-              value={recipientEmail}
-              onChange={(e) => setRecipientEmail(e.target.value)}
-              onBlur={() => void lookUpRecipient()}
-              placeholder="alex@company.com"
-              autoComplete="email"
-              required
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-espresso" htmlFor="order-recipient-name">
-              Recipient name
-            </label>
-            <input
-              id="order-recipient-name"
-              className="mt-2 field-input"
-              value={recipientName}
-              onChange={(e) => setRecipientName(e.target.value)}
-              placeholder="Alex Rivera"
-              autoComplete="name"
-              required
-            />
-          </div>
-        </div>
+        <RecipientSearch
+          idPrefix="order-recipient"
+          value={recipient}
+          onChange={(next) => {
+            recipientTouched.current = true;
+            setRecipient(next);
+          }}
+        />
 
         <fieldset>
           <legend className="block text-sm font-medium text-espresso">Shipping address</legend>
@@ -309,10 +245,10 @@ export function GiftOrderForm() {
         </div>
         <div>
           <p className="text-xs font-semibold uppercase text-stone-500">Ship to</p>
-          <p className="mt-1 font-medium text-espresso">{recipientName.trim() || "—"}</p>
+          <p className="mt-1 font-medium text-espresso">{recipientName || "—"}</p>
           {requestAddress ? (
             <p className="text-stone-600">
-              We&apos;ll email {recipientEmail.trim() || "them"} for their address.
+              We&apos;ll email {recipientEmail || "them"} for their address.
             </p>
           ) : (
             <p className="whitespace-pre-line text-stone-600">{formatShippingAddress(address)}</p>
