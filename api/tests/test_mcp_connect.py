@@ -213,6 +213,7 @@ def test_pkce_consent_token_and_tools(auth_client, client, stripe_stub):
     draft_body = draft.json()["result"]
     assert draft_body["isError"] is False
     draft_id = draft_body["structuredContent"]["draft_id"]
+    total_cents = draft_body["structuredContent"]["total_cents"]
 
     # Confirm without draft should fail
     bad_confirm = client.post(
@@ -222,7 +223,7 @@ def test_pkce_consent_token_and_tools(auth_client, client, stripe_stub):
             "jsonrpc": "2.0",
             "id": 5,
             "method": "tools/call",
-            "params": {"name": "confirm_gift_order", "arguments": {"draft_id": "drf_nope"}},
+            "params": {"name": "confirm_gift_order", "arguments": {"draft_id": "drf_nope", "total_cents": 1}},
         },
     )
     assert bad_confirm.json()["result"]["isError"] is True
@@ -236,7 +237,7 @@ def test_pkce_consent_token_and_tools(auth_client, client, stripe_stub):
             "method": "tools/call",
             "params": {
                 "name": "confirm_gift_order",
-                "arguments": {"draft_id": draft_id},
+                "arguments": {"draft_id": draft_id, "total_cents": total_cents},
             },
         },
     )
@@ -255,7 +256,7 @@ def test_pkce_consent_token_and_tools(auth_client, client, stripe_stub):
             "method": "tools/call",
             "params": {
                 "name": "confirm_gift_order",
-                "arguments": {"draft_id": draft_id},
+                "arguments": {"draft_id": draft_id, "total_cents": total_cents},
             },
         },
     )

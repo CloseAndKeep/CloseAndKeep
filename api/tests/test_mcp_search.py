@@ -176,6 +176,7 @@ def test_orders_with_null_recipient_email(call_tool):
             "note": "Thanks!",
             "status": "draft",
             "payment_status": "pending",
+            "price_cents": None,
             "recipient_email": None,
             "review_url": f"http://localhost:3000/review/{ids[0]}",
         }

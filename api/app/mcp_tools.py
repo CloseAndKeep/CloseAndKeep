@@ -1,4 +1,9 @@
-"""MCP tool implementations for CloseAndKeep gift orders (draft → confirm)."""
+"""MCP tool implementations for CloseAndKeep gift orders (draft → confirm).
+
+With a saved card, a confirmed draft places the order. Without one, the seller
+gets the review link and nothing is placed until they press Place order there.
+Neither charges a card.
+"""
 
 from __future__ import annotations
 
@@ -9,16 +14,20 @@ from secrets import token_urlsafe
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 from pydantic import BaseModel, ValidationError
 
+from .cards import Card, saved_card
+from .charges import tell_team_orders_placed
 from .config import GIFT_CATALOG, GIFT_ID, gift_cookie_count, settings
 from .gift_notes import GIFT_NOTE_MAX_LENGTH
 from .mcp_oauth import DRAFT_TTL, McpAuthContext
 from .models import GiftOrderModel, McpOrderDraftModel, ProspectModel, UserModel
-from .orders import next_step_url
+from .money import format_money
+from .orders import next_step_url, place_orders, send_address_requests
+from .stripe_payments import gift_price
 
 logger = logging.getLogger(__name__)
 
@@ -105,10 +114,10 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     _tool(
         "draft_gift_order",
         "Draft gift order",
-        "Checks the details of a gift and returns a summary and a draft_id that lasts "
-        f"{int(DRAFT_TTL.total_seconds() // 60)} minutes. Does not place an order, charge a "
-        "card or email anyone. Needs either a full shipping address or "
-        "request_recipient_address set to true.",
+        "Checks the details of a gift and returns a draft_id that lasts "
+        f"{int(DRAFT_TTL.total_seconds() // 60)} minutes and a summary with the total and "
+        "the saved card. Does not place an order, charge a card or email "
+        "anyone. Needs either a full shipping address or request_recipient_address set to true.",
         properties={
             "prospect_id": {
                 "type": "integer",
@@ -139,12 +148,22 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     _tool(
         "confirm_gift_order",
         "Place gift order",
-        "Saves the gift for a draft_id from draft_gift_order and returns review_url, the page where "
-        "the seller adds a card and places the order. Each draft works once.",
+        "Places the order for a draft_id from draft_gift_order with the seller's saved card. The "
+        "card is charged when the gift is sent, not now. If no card is saved, nothing is placed "
+        "and review_url is the page where the seller adds a card and places the order. Each "
+        "draft works once.",
         properties={
             "draft_id": {"type": "string", "description": "draft_id from draft_gift_order"},
+            "total_cents": {
+                "type": "integer",
+                "description": "total_cents from the draft the seller agreed to",
+            },
+            "card_last4": {
+                "type": "string",
+                "description": "card_last4 from the draft the seller agreed to. Omit if it was null.",
+            },
         },
-        required=["draft_id"],
+        required=["draft_id", "total_cents"],
         # Nothing is deleted, but these tools can't undo it.
         destructive=True,
         open_world=True,
@@ -189,9 +208,14 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
 SERVER_INSTRUCTIONS = (
     "CloseAndKeep sends cookie gifts to a sales rep's prospects. To send one: "
     "1) find the person with list_prospects, or add them with create_prospect; "
-    "2) call draft_gift_order; 3) show the seller the draft summary and get their explicit yes; "
-    "4) call confirm_gift_order and give the seller the review_url to place the order. Card numbers are never needed in chat. "
-    "Orders can't be changed or canceled with these tools."
+    "2) call draft_gift_order; 3) show the seller the whole draft summary, including the total "
+    "and the card, and get their explicit yes; "
+    "4) call confirm_gift_order with the draft's total_cents and card_last4. If it returns placed "
+    "false, give the seller the review_url to add a card and place the order. If several gifts "
+    "come back that way, give one link with all their order numbers, like /review/12,13,14, "
+    "instead of one link each. "
+    "Cards are charged when a gift is sent, not when it's ordered. Card numbers are never needed "
+    "in chat. Orders can't be changed or canceled with these tools."
 )
 
 
@@ -234,6 +258,7 @@ def _order_dict(order: GiftOrderModel) -> dict[str, Any]:
         "note": order.note,
         "status": order.status,
         "payment_status": order.payment_status,
+        "price_cents": order.price_cents,
         "recipient_email": order.recipient_email,
         "review_url": next_step_url(order),
     }
@@ -308,7 +333,12 @@ def _validate_draft_payload(user: UserModel, args: dict[str, Any], db: Session) 
     return payload
 
 
-def _draft_summary(payload: dict[str, Any], prospect: ProspectModel) -> str:
+def _draft_summary(
+    payload: dict[str, Any],
+    prospect: ProspectModel,
+    total: str,
+    card: Card | None,
+) -> str:
     pack = f"{gift_cookie_count(GIFT_ID)}-pack"
     lines = [
         f"Send {pack} cookies to {payload['recipient_name']} ({prospect.email}).",
@@ -324,7 +354,20 @@ def _draft_summary(payload: dict[str, Any], prospect: ProspectModel) -> str:
             f"{payload.get('shipping_street')}, {payload.get('shipping_city')}, "
             f"{payload.get('shipping_state')} {payload.get('shipping_postal_code')}."
         )
-    lines.append("Reply yes to confirm, or change the details.")
+    lines.append(f"Total: {total}.")
+    if card:
+        lines.append(f"Card: {card.label}. It's charged when we send the gift, not now.")
+        lines.append(
+            "By placing this order, you agree to our Terms of Service: "
+            f"{settings.web_base_url.rstrip('/')}/terms"
+        )
+        lines.append("Reply yes to place this order, or change the details.")
+    else:
+        lines.append("Card: none saved.")
+        lines.append(
+            "Reply yes to get a link where you add a card and place the order, or change the "
+            "details. The card is charged when we send the gift, not now."
+        )
     return "\n".join(lines)
 
 
@@ -334,12 +377,20 @@ def draft_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) ->
     prospect = db.get(ProspectModel, payload["prospect_id"])
     assert prospect is not None
 
-    summary = _draft_summary(payload, prospect)
+    total_cents = gift_price(GIFT_ID)
+    card = saved_card(auth.user)
+    summary = _draft_summary(payload, prospect, format_money(total_cents), card)
+    # What the seller is asked to agree to. Placing checks that it's still true.
+    agreed = {
+        "total_cents": total_cents,
+        "card_id": card.id if card else None,
+        "card_last4": card.short_name if card else None,
+    }
     draft_id = f"drf_{token_urlsafe(18)}"
     record = McpOrderDraftModel(
         draft_id=draft_id,
         user_id=auth.user.id,
-        payload=payload,
+        payload={**payload, "agreed": agreed},
         summary=summary,
         expires_at=datetime.now(UTC) + DRAFT_TTL,
     )
@@ -348,6 +399,8 @@ def draft_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) ->
     return {
         "draft_id": draft_id,
         "summary": summary,
+        "total_cents": agreed["total_cents"],
+        "card_last4": agreed["card_last4"],
         "expires_in_seconds": int(DRAFT_TTL.total_seconds()),
     }
 
@@ -391,29 +444,83 @@ def confirm_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) 
     if expires <= datetime.now(UTC):
         raise HTTPException(status_code=400, detail="Draft expired. Create a new draft.")
 
-    # Mark consumed before create to reduce double-submit races.
-    record.consumed_at = datetime.now(UTC)
-    db.add(record)
+    payload = dict(record.payload)
+    agreed = payload.pop("agreed", None)
+    if agreed is None:
+        raise HTTPException(status_code=400, detail="Draft expired. Create a new draft.")
+    card = _check_agreement(auth, args, payload, agreed, db)
+
+    # Atomic claim: a draft is used once, even if two confirms arrive together.
+    claimed = db.execute(
+        update(McpOrderDraftModel)
+        .where(McpOrderDraftModel.id == record.id, McpOrderDraftModel.consumed_at.is_(None))
+        .values(consumed_at=datetime.now(UTC))
+    )
     db.commit()
+    if claimed.rowcount == 0:
+        raise HTTPException(status_code=400, detail="Draft already used.")
 
     from .main import GiftOrderCreateRequest, create_gift_order
 
-    payload = GiftOrderCreateRequest(**record.payload)
-    result = create_gift_order(
-        payload=payload,
+    created = create_gift_order(
+        payload=GiftOrderCreateRequest(**payload),
         request=_ToolRequest(),
         current_user=auth.user,
         db=db,
     )
-    body = result.model_dump()
+    gift = db.get(GiftOrderModel, created.id)
+    if card is None:
+        return {
+            "placed": False,
+            "order": _order_dict(gift),
+            "review_url": next_step_url(gift),
+            "message": (
+                "Not placed yet. The seller opens review_url, adds a card and presses Place "
+                "order. Nobody is emailed until then. If other gifts in this request aren't placed "
+                "either, give the seller one link for all of them: add their order numbers to the "
+                "end of review_url, separated by commas."
+            ),
+        }
+
+    placed = place_orders(
+        [gift], card=card, expected_total_cents=agreed["total_cents"], db=db
+    )
+    send_address_requests(placed)
+    tell_team_orders_placed(placed)
+    db.refresh(gift)
     return {
-        "order": {k: body[k] for k in ("id", "prospect_id", "gift_id", "recipient_name", "status", "payment_status", "note")},
-        "review_url": body["review_url"],
+        "placed": True,
+        "order": _order_dict(gift),
+        "review_url": None,
         "message": (
-            "Not placed yet. The seller opens review_url, checks the gift and the total, and "
-            "presses Place order. Nothing is charged until the gift is sent."
+            f"Order placed. Nothing has been charged yet. {card.label} is charged "
+            f"{format_money(gift.price_cents)} when the gift is sent."
         ),
     }
+
+
+def _check_agreement(
+    auth: McpAuthContext,
+    args: dict[str, Any],
+    payload: dict[str, Any],
+    agreed: dict[str, Any],
+    db: Session,
+) -> Card | None:
+    """Refuse unless the total and card are the ones in the draft, and still true."""
+    if int(args["total_cents"]) != agreed["total_cents"]:
+        raise HTTPException(status_code=400, detail="total_cents doesn't match the draft.")
+    if (args.get("card_last4") or None) != agreed["card_last4"]:
+        raise HTTPException(status_code=400, detail="card_last4 doesn't match the draft.")
+    card = saved_card(auth.user)
+    if (card.id if card else None) != agreed["card_id"]:
+        raise HTTPException(
+            status_code=400, detail="The saved card changed since this draft. Create a new draft."
+        )
+    if gift_price(GIFT_ID) != agreed["total_cents"]:
+        raise HTTPException(
+            status_code=400, detail="The price changed since this draft. Create a new draft."
+        )
+    return card
 
 
 def list_gifts(_auth: McpAuthContext, _args: dict[str, Any], _db: Session) -> dict[str, Any]:
