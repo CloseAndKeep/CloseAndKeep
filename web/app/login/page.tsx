@@ -9,7 +9,7 @@ import { GoogleSignInSection } from "@/components/auth/google-sign-in-button";
 import { MagicLinkForm } from "@/components/auth/magic-link-form";
 import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
-import { googleErrorMessage, googleSignInEnabled, startGoogleSignIn } from "@/lib/google-sign-in";
+import { googleErrorMessage, startGoogleSignIn } from "@/lib/google-sign-in";
 import { passwordSignInEnabled } from "@/lib/sign-in-options";
 import { safeInternalPath } from "@/lib/utils";
 
@@ -85,9 +85,7 @@ function LoginForm() {
         </div>
         <h1 className="font-display text-3xl text-espresso">Login</h1>
 
-        {googleSignInEnabled ? (
-          <GoogleSignInSection onClick={() => startGoogleSignIn(nextPath)} disabled={busy} />
-        ) : null}
+        <GoogleSignInSection onClick={() => startGoogleSignIn(nextPath)} disabled={busy} />
 
         {passwordSignInEnabled ? (
           <form className="mt-6 space-y-4" onSubmit={onSubmit}>

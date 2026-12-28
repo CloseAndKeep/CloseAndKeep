@@ -9,7 +9,7 @@ import { AccountDetailsFields } from "@/components/auth/account-details-fields";
 import { MagicLinkForm } from "@/components/auth/magic-link-form";
 import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
-import { googleSignInEnabled, startGoogleSignIn } from "@/lib/google-sign-in";
+import { startGoogleSignIn } from "@/lib/google-sign-in";
 import { passwordSignInEnabled } from "@/lib/sign-in-options";
 import { safeInternalPath } from "@/lib/utils";
 
@@ -90,12 +90,10 @@ export default function SignupPage() {
           Start tracking prospects and gift follow-ups in one place.
         </p>
 
-        {googleSignInEnabled ? (
-          <GoogleSignInSection
-            onClick={() => startGoogleSignIn(getNextPath())}
-            disabled={loading}
-          />
-        ) : null}
+        <GoogleSignInSection
+          onClick={() => startGoogleSignIn(getNextPath())}
+          disabled={loading}
+        />
 
         {passwordSignInEnabled ? (
           <form className="mt-6 space-y-4" onSubmit={onSubmit}>
