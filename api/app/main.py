@@ -1835,6 +1835,11 @@ def list_prospects(
     ]
 
 
+# CSV rows without an email get a unique placeholder address on this domain. It is not a real
+# address (the web form treats it as no email), so it is never accepted by POST /prospects.
+IMPORT_NO_EMAIL_DOMAIN = "no-email.closeandkeep.local"
+
+
 def _prospect_name_key(name: str) -> str:
     """A name as compared for matching: case and extra spaces ignored."""
     return " ".join(name.split()).casefold()
@@ -1857,7 +1862,8 @@ def _find_or_create_prospect(
     name_key = _prospect_name_key(name)
     same_email = db.scalars(
         select(ProspectModel)
-        .where(ProspectModel.owner_user_id == owner.id, ProspectModel.email == email)
+        # Older rows may have mixed-case emails; incoming emails are already lowercased.
+        .where(ProspectModel.owner_user_id == owner.id, func.lower(ProspectModel.email) == email)
         .order_by(ProspectModel.id)
     ).all()
     existing = next((p for p in same_email if _prospect_name_key(p.name) == name_key), None)
@@ -2292,7 +2298,7 @@ async def import_gift_orders_csv(
                 owner=current_user,
                 name=row.recipient_name,
                 email=row.recipient_email
-                or f"import-{token_urlsafe(8).lower()}@no-email.closeandkeep.local",
+                or f"import-{token_urlsafe(8).lower()}@{IMPORT_NO_EMAIL_DOMAIN}",
                 db=db,
             )
             if row.request_recipient_address:

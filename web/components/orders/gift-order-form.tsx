@@ -16,7 +16,12 @@ import {
   type ShippingAddressValue,
 } from "@/components/orders/shipping-address-fields";
 import { ShippingAddressSearch } from "@/components/orders/shipping-address-search";
-import { RecipientSearch, type Prospect, type Recipient } from "@/components/orders/recipient-search";
+import {
+  prospectEmail,
+  RecipientSearch,
+  type Prospect,
+  type Recipient,
+} from "@/components/orders/recipient-search";
 import { parseOrderPrefill, type AddressMode } from "@/lib/order-prefill";
 
 export function GiftOrderForm() {
@@ -57,7 +62,7 @@ export function GiftOrderForm() {
       setIsGuest(me ? me.role === "guest" || me.is_guest === true : false);
       // Only fill an untouched form; a slow load must not replace what the seller chose.
       if (prospect && !recipientTouched.current) {
-        setRecipient({ name: prospect.name, email: prospect.email });
+        setRecipient({ name: prospect.name, email: prospectEmail(prospect) });
       }
     }
     void load();

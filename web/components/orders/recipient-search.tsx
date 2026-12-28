@@ -18,6 +18,15 @@ export type Recipient = { name: string; email: string };
 
 export const EMPTY_RECIPIENT: Recipient = { name: "", email: "" };
 
+// CSV rows without an email get a placeholder address on this domain (IMPORT_NO_EMAIL_DOMAIN in
+// api/app/main.py). It isn't a real address, so the form treats it as no email.
+const IMPORT_NO_EMAIL_DOMAIN = "@no-email.closeandkeep.local";
+
+/** The prospect's real email, or "" for a placeholder from a CSV row without one. */
+export function prospectEmail(prospect: Prospect): string {
+  return prospect.email.toLowerCase().endsWith(IMPORT_NO_EMAIL_DOMAIN) ? "" : prospect.email;
+}
+
 const SEARCH_DELAY_MS = 250;
 const MAX_RESULTS = 8;
 
@@ -90,7 +99,13 @@ export function RecipientSearch({ value, onChange, idPrefix }: RecipientSearchPr
     if (prospect) {
       // The picked name is its own answer, so it doesn't search again.
       setFound({ text: prospect.name.trim(), rows: [prospect] });
-      onChange({ name: prospect.name, email: prospect.email });
+      const email = prospectEmail(prospect);
+      onChange({ name: prospect.name, email });
+      // Without a saved email, the seller types one next.
+      if (!email) {
+        document.getElementById(emailId)?.focus();
+        return true;
+      }
       return false;
     }
     // Someone new: keep the typed name and start the email over.
@@ -144,7 +159,9 @@ export function RecipientSearch({ value, onChange, idPrefix }: RecipientSearchPr
                   className="flex cursor-pointer items-baseline gap-3 px-3 py-2 text-sm text-espresso hover:bg-wood/10 aria-selected:bg-wood/10 aria-selected:outline-none aria-selected:-outline-offset-2"
                 >
                   <span className="min-w-0 flex-1 truncate">{prospect.name}</span>
-                  <span className="max-w-[55%] shrink-0 truncate text-stone-500">{prospect.email}</span>
+                  <span className="max-w-[55%] shrink-0 truncate text-stone-500">
+                    {prospectEmail(prospect) || "No email"}
+                  </span>
                 </li>
               ))}
               <li

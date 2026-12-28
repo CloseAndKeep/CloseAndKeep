@@ -222,6 +222,23 @@ def test_create_with_same_email_but_different_name_adds_a_prospect(auth_client):
     assert names == ["Pat C.", "Pat Client"]
 
 
+def test_create_matches_older_mixed_case_emails(auth_client):
+    from app.db import SessionLocal
+    from app.models import ProspectModel
+
+    first = create_prospect(auth_client, name="Pat Client", email="pat@example.com")
+    with SessionLocal() as db:
+        db.get(ProspectModel, first["id"]).email = "Pat@Example.com"
+        db.commit()
+
+    resp = auth_client.post(
+        "/prospects", json={"name": "Pat Client", "email": "pat@example.com", "deal_status": "open"}
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["id"] == first["id"]
+
+
 def test_create_reuses_the_matching_one_among_shared_emails(auth_client):
     create_prospect(auth_client, name="Pat Client", email="pat@example.com")
     pat_c = create_prospect(auth_client, name="Pat C.", email="pat@example.com")
