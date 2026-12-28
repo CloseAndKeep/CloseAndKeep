@@ -209,6 +209,11 @@ class ProspectResponse(BaseModel):
     deal_status: str
 
 
+class ProspectCreateResponse(ProspectResponse):
+    # True when the seller already had a prospect with this name and email; it is returned unchanged.
+    reused: bool
+
+
 class DashboardSummaryResponse(BaseModel):
     open_deals: int
     won: int
@@ -1957,6 +1962,7 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)) -> dic
 def list_prospects(
     q: str | None = None,
     deal_status: str | None = None,
+    limit: int | None = Query(default=None, ge=1, le=100),
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[ProspectResponse]:
@@ -1975,9 +1981,10 @@ def list_prospects(
         if status not in {"open", "won", "lost"}:
             raise HTTPException(status_code=422, detail="deal_status must be open, won, or lost.")
         filters.append(ProspectModel.deal_status == status)
-    records = db.scalars(
-        select(ProspectModel).where(*filters).order_by(ProspectModel.created_at.desc())
-    ).all()
+    query = select(ProspectModel).where(*filters).order_by(ProspectModel.created_at.desc())
+    if limit is not None:
+        query = query.limit(limit)
+    records = db.scalars(query).all()
     return [
         ProspectResponse(
             id=record.id,
@@ -1989,26 +1996,82 @@ def list_prospects(
     ]
 
 
-@app.post("/prospects", response_model=ProspectResponse, status_code=201)
+# CSV rows without an email get a unique placeholder address on this domain. It is not a real
+# address (the web form treats it as no email), so it is never accepted by POST /prospects.
+IMPORT_NO_EMAIL_DOMAIN = "no-email.closeandkeep.local"
+
+
+def _prospect_name_key(name: str) -> str:
+    """A name as compared for matching: case and extra spaces ignored."""
+    return " ".join(name.split()).casefold()
+
+
+def _find_or_create_prospect(
+    *,
+    owner: UserModel,
+    name: str,
+    email: str,
+    db: Session,
+    deal_status: str = "open",
+) -> tuple[ProspectModel, bool]:
+    """Reuse the owner's prospect with this name and email, otherwise add one.
+
+    Both must match (name ignoring case and extra spaces); a different name with a known email
+    is a new prospect. Returns (prospect, created). Flushes but does not commit, so callers keep
+    control of the transaction.
+    """
+    name_key = _prospect_name_key(name)
+    same_email = db.scalars(
+        select(ProspectModel)
+        # Older rows may have mixed-case emails; incoming emails are already lowercased.
+        .where(ProspectModel.owner_user_id == owner.id, func.lower(ProspectModel.email) == email)
+        .order_by(ProspectModel.id)
+    ).all()
+    existing = next((p for p in same_email if _prospect_name_key(p.name) == name_key), None)
+    if existing:
+        return existing, False
+    prospect = ProspectModel(
+        owner_user_id=owner.id,
+        name=name,
+        email=email,
+        deal_status=deal_status,
+    )
+    db.add(prospect)
+    db.flush()
+    return prospect, True
+
+
+@app.post(
+    "/prospects",
+    response_model=ProspectCreateResponse,
+    status_code=201,
+    responses={200: {"model": ProspectCreateResponse, "description": "A prospect with this name and email already existed"}},
+)
 def create_prospect(
     payload: ProspectCreateRequest,
+    response: Response,
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> ProspectResponse:
-    prospect = ProspectModel(
-        owner_user_id=current_user.id,
+) -> ProspectCreateResponse:
+    """Add a prospect. A name and email the seller already has return that prospect unchanged (200)."""
+    prospect, created = _find_or_create_prospect(
+        owner=current_user,
         name=payload.name.strip(),
         email=_normalize_email(str(payload.email)),
         deal_status=payload.deal_status,
+        db=db,
     )
-    db.add(prospect)
-    db.commit()
-    db.refresh(prospect)
-    return ProspectResponse(
+    if created:
+        db.commit()
+        db.refresh(prospect)
+    else:
+        response.status_code = 200
+    return ProspectCreateResponse(
         id=prospect.id,
         name=prospect.name,
         email=prospect.email,
         deal_status=prospect.deal_status,
+        reused=not created,
     )
 
 
@@ -2299,33 +2362,6 @@ def create_gift_order(
     return GiftOrderCreateResponse(**response.model_dump(), checkout_url=checkout_url)
 
 
-def _find_or_create_prospect_for_import(
-    *,
-    owner: UserModel,
-    name: str,
-    email: str,
-    db: Session,
-) -> ProspectModel:
-    """Reuse an existing prospect with the same email, otherwise create one."""
-    existing = db.scalar(
-        select(ProspectModel).where(
-            ProspectModel.owner_user_id == owner.id,
-            ProspectModel.email == email,
-        )
-    )
-    if existing:
-        return existing
-    prospect = ProspectModel(
-        owner_user_id=owner.id,
-        name=name,
-        email=email,
-        deal_status="open",
-    )
-    db.add(prospect)
-    db.flush()
-    return prospect
-
-
 @app.get("/gift-orders/import/template")
 def download_gift_order_csv_template(
     current_user: UserModel = Depends(get_current_user),
@@ -2408,11 +2444,11 @@ async def import_gift_orders_csv(
 
     try:
         for row in parsed_rows:
-            prospect = _find_or_create_prospect_for_import(
+            prospect, _ = _find_or_create_prospect(
                 owner=current_user,
                 name=row.recipient_name,
                 email=row.recipient_email
-                or f"import-{token_urlsafe(8).lower()}@no-email.closeandkeep.local",
+                or f"import-{token_urlsafe(8).lower()}@{IMPORT_NO_EMAIL_DOMAIN}",
                 db=db,
             )
             if row.request_recipient_address:
