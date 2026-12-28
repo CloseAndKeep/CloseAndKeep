@@ -219,7 +219,6 @@ def test_valid_calls_to_all_tools(ok):
     assert call("list_prospects", {"q": "dana"})["prospects"][0]["id"] == prospect["id"]
     draft = call("draft_gift_order", _draft(prospect["id"], request_recipient_address=False))
     confirmed = call("confirm_gift_order", {"draft_id": draft["draft_id"]})
-    assert confirmed["checkout_url"]
     order_id = confirmed["order"]["id"]
     assert call("get_gift_order", {"order_id": order_id})["id"] == order_id
     assert call("list_gift_orders", {"q": "dana", "limit": 5})["orders"][0]["id"] == order_id

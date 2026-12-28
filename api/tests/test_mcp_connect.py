@@ -243,7 +243,6 @@ def test_pkce_consent_token_and_tools(auth_client, client, stripe_stub):
     assert confirm.status_code == 200, confirm.text
     conf = confirm.json()["result"]
     assert conf["isError"] is False, conf
-    assert conf["structuredContent"]["checkout_url"]
     assert conf["structuredContent"]["order"]["id"]
 
     # Reuse draft fails

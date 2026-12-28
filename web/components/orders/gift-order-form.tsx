@@ -94,17 +94,13 @@ export function GiftOrderForm() {
           ? { request_recipient_address: true, recipient_email: recipientEmail }
           : shippingAddressPayload(address)),
       };
-      const data = await apiFetch<{ id: number; checkout_url?: string | null }>("/gift-orders", {
+      const data = await apiFetch<{ id: number }>("/gift-orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
         errorMessage: "Unable to submit order.",
       });
-      if (data.checkout_url) {
-        window.location.href = data.checkout_url;
-        return;
-      }
-      router.push("/orders");
+      router.push(`/orders/${data.id}`);
       router.refresh();
     } catch (submitError) {
       const message =
@@ -128,7 +124,7 @@ export function GiftOrderForm() {
         ) : null}
         {linkPrefill.email ? (
           <p className="rounded-xl bg-wood/10 px-3 py-2 text-sm text-wood-dark">
-            Prefilled from your link — check the details, then pay on Stripe.
+            Prefilled from your link — check the details, then submit.
           </p>
         ) : null}
 
@@ -155,7 +151,7 @@ export function GiftOrderForm() {
               <span>
                 <span className="font-medium text-espresso">I know the address</span>
                 <span className="mt-0.5 block text-xs text-stone-500">
-                  Enter it now and pay at checkout.
+                  Enter it now.
                 </span>
               </span>
             </label>
@@ -220,20 +216,15 @@ export function GiftOrderForm() {
         <div className="border-t border-stone-100 pt-4">
           <p className="flex items-baseline justify-between font-medium text-espresso">
             <span>Total</span>
-            <span>{selectedPriceLabel ?? "Shown at checkout"}</span>
+            <span>{selectedPriceLabel ?? "Shown before you order"}</span>
           </p>
-          {requestAddress ? null : (
-            <p className="mt-2 text-xs text-stone-500">
-              You pay once at Stripe checkout. Fulfillment starts after payment.
-            </p>
-          )}
         </div>
         <Button type="submit" className="w-full" disabled={submitting}>
           {submitting
-            ? "Redirecting to payment..."
+            ? "Saving..."
             : requestAddress
               ? "Request address"
-              : "Pay & submit order"}
+              : "Submit order"}
         </Button>
         <Link href="/orders" className="block text-center text-sm text-stone-600 hover:text-espresso">
           Cancel
