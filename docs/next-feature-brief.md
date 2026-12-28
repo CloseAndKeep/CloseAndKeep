@@ -10,7 +10,7 @@ CloseAndKeep is post-pitch cookie gifts for salespeople. Solo-user first.
 - Billing: **one-time Stripe Checkout per gift order** (`mode: payment`). No subscriptions.
 - Deferred address: authorize/hold → public `/ship/[token]` → capture → `queued`. Token/hold ~7 days.
 - Checkout already has `allow_promotion_codes: True`. Amounts **below** catalog are allowed (promos). Amounts **above** catalog are rejected.
-- CRM: Salesforce + HubSpot OAuth auto-order on a trigger stage (default Demo Completed). Custom CRM = API keys + Send cookies. Auto-order-on-stage is OAuth-only.
+- CRM: Salesforce + HubSpot OAuth auto-order on a trigger stage (default Demo Completed).
 - Fulfillment is **manual** via `/admin`. Do not start a bakery vendor API. Parked ops idea (not an API): Crumbl-first Cursor autofill — `docs/bakery-fulfill-later.md`.
 - Cards stay with Stripe. Never store PAN. Tests must not call live Stripe.
 - Prefer `AGENTS.md`, `DECISIONS.md`, and `Architecture.MD` §0 over speculative Architecture sections.
@@ -27,7 +27,7 @@ Pick from **Still in play** below (or Dashboard `TEST1C`). Seller status emails 
 
 **#1 — Seller pings: shipped, delivered, and address-hold expired** — Shipped. AE emails on admin shipped/delivered and on address-hold expiry (`api/app/fulfillment.py`, `order_email.py`, address-request jobs). Documented in `USER_GUIDE.md`.
 
-**H — Headless AI orders** — Pivot: seller-facing **AI Helper: Order Cookies** (paste instructions → prefill `/orders/new` link; no API key). Plan + naming: [`docs/ai-helper-order-cookies.md`](ai-helper-order-cookies.md), instructions: [`ai-helper-order-cookies/`](../ai-helper-order-cookies/). API skill [`skills/closeandkeep-orders/`](../skills/closeandkeep-orders/) demoted to Advanced. Earlier design notes: [`docs/headless-ai-orders.md`](headless-ai-orders.md).
+**H — Headless AI orders** — Pivot: seller-facing **AI Helper: Order Cookies** (paste instructions → prefill `/orders/new` link; no API key). Plan + naming: [`docs/ai-helper-order-cookies.md`](ai-helper-order-cookies.md), instructions: [`ai-helper-order-cookies/`](../ai-helper-order-cookies/). The API skill and API keys have since been removed.
 
 **M — MCP Connect (v1 shipped)** — Hosted remote MCP + OAuth Connect so sellers place orders from Claude / ChatGPT / Cursor without API keys. Plan + as-built: [`docs/mcp-orders.md`](mcp-orders.md). AI Helper stays the no-Connect fallback. Homepage CTA still later. Parked bakery autofill unchanged.
 
@@ -77,7 +77,7 @@ Also out of scope unless the owner reopens them: team/pod wallets, shared CRM or
 ## Owner calls
 
 - Next: submit MCP Connect to the Claude directory (checklist in [`docs/mcp-orders.md`](mcp-orders.md#claude-directory-listing)); else Still in play / Dashboard `TEST1C`
-- Done: #1 seller status emails; H → AI Helper: Order Cookies (`/developers/ai`); API skill demoted
+- Done: #1 seller status emails; H → AI Helper: Order Cookies (`/developers/ai`)
 - Like: discount / 1¢ test code (app/docs done; Dashboard `TEST1C` remaining); MCP Connect as a future main Use with AI story
 - Parked: Crumbl-first / Levain-fallback Cursor fulfill (`docs/bakery-fulfill-later.md`)
 - Do not like: 2, 9, 13, 16, 17, 18, 20

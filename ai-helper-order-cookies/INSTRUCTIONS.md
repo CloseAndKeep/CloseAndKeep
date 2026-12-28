@@ -47,4 +47,4 @@ Then tell them: open the link, confirm, and pay on Stripe.
 
 ## What you are not
 
-You are not a CloseAndKeep API client. There is no API key in this setup. Advanced agents that call `api.closeandkeep.com` use a separate developer skill — not this helper.
+You are not a CloseAndKeep API client. You only write the link.

@@ -417,7 +417,7 @@ Requirements:
 - Environment variables for secrets
 - Stripe webhook signature verification
 - Checkout amount verification against catalog prices
-- Rate limiting for sensitive endpoints (auth, order create, API-key create; optional Redis)
+- Rate limiting for sensitive endpoints (auth, order create; optional Redis)
 - CSV import size and row caps
 - Address-request token expiry
 - Regular database backups
@@ -523,7 +523,7 @@ The following are not required for the first version:
 - Customer-facing order status emails
 - Admin gift catalog CRUD
 - CRM integrations
-- Broad public API / outbound webhooks (user API keys exist; docs/versioning deferred)
+- Broad public API / outbound webhooks (outside apps connect through MCP OAuth)
 - Automated gift vendor API ordering
 - Advanced analytics
 - AI recommendations
@@ -576,4 +576,4 @@ The following are not required for the first version:
 - Advanced reporting
 - Enterprise features
 
-> Gift-order CSV import and user API keys are already implemented (see `api/README.md`).
+> Gift-order CSV import is already implemented (see `api/README.md`).

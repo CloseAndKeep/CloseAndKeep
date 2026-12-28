@@ -246,7 +246,6 @@ PostgreSQL Database
     |---- Sessions
     |---- Prospects
     |---- Gift Orders
-    |---- Api Keys
     |
     v
 External Services
@@ -462,7 +461,7 @@ Core tables (as-built):
 - sessions
 - prospects (`deal_status`: open / won / lost)
 - gift_orders (payment + fulfillment + address-request fields)
-- api_keys
+- api_keys (unused; to be dropped)
 
 Future / deferred tables:
 - companies / company_users
@@ -521,9 +520,6 @@ GET|POST /public/address-requests/:token
 
 POST   /billing/webhook
 
-GET|POST /api-keys
-DELETE /api-keys/:id
-
 GET    /admin/gift-orders
 GET|PATCH /admin/gift-orders/:id
 ```
@@ -543,7 +539,7 @@ Security priorities:
 - Environment variables for secrets
 - Webhook signature validation
 - Checkout amount verification vs catalog prices
-- Rate limiting for auth, order create, and API-key create (Redis optional for multi-instance)
+- Rate limiting for auth and order create (Redis optional for multi-instance)
 - CSV import size/row caps
 - Address-request token expiry and single-use clearing
 - Audit logs for admin actions (future)

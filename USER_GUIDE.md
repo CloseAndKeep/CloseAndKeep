@@ -11,7 +11,7 @@ CloseAndKeep helps sales teams send cookie gifts after a pitch, track prospects,
 1. Go to **Get started** → create an account (name, company, email, password — at least 12 characters with a letter and a number).
 2. Verify your email from the link we send.
 3. You’ll land on the **Dashboard**.
-4. From the left nav you can use **Prospects**, **Orders**, **Analytics**, **Integrations**, **AI connections**, **Payments**, **API keys**, and **Profile**. Admins also see **Admin**.
+4. From the left nav you can use **Prospects**, **Orders**, **Analytics**, **Integrations**, **AI connections**, **Payments**, and **Profile**. Admins also see **Admin**.
 
 The Dashboard shows open, won, and lost counts plus your overall win rate. It also compares **close rates** for prospects who received cookies versus those who did not. Close rate is won ÷ (won + lost) for each group; open deals are not included. If a group has no closed outcomes yet, you will see a dash and “Not enough outcomes.”
 
@@ -103,7 +103,7 @@ From Excel, use **File → Save As** and choose **CSV UTF-8 (Comma delimited) (*
 
 ## Connecting to CRM (and options after connect)
 
-Supported CRMs today: **Salesforce** and **HubSpot**. Custom CRMs use the **API** (see below).
+Supported CRMs today: **Salesforce** and **HubSpot**.
 
 When a deal/opportunity hits a stage in your **stage recipes**, CloseAndKeep **auto-creates a cookie order** using **Cookie Note** and the cookie company/street/city/state/ZIP fields from the CRM (auto-order turns on when you first connect). You can send a **different pack** for Demo vs Closed Won vs Renewal. Auto-order waits if the CRM email looks unusable and we would need to email the recipient for an address — you’ll get an email to fix the contact or send cookies yourself. Incomplete or junk address fields are ignored (we ask the recipient instead). We will not auto-send another box to the same person within **90 days**. Failed auto-orders can be retried from **Integrations**. If auto-order is later turned off on Profile, you get a reminder email instead (with that stage’s pack preselected).
 
@@ -212,20 +212,9 @@ Map these from the custom CRM fields above. Split street/city/state/ZIP is prefe
 
 After you connect a CRM, billing and auto-order controls also appear on **Profile**.
 
-### Custom CRM (your own system)
-
-There is no OAuth “Connect” for a home-grown CRM. Use the API:
-
-1. Sign up at closeandkeep.com (not guest), verify email, then **API keys** → create a `cak_…` key (shown once).
-2. HTTP examples live under footer **API** (`/developers`). For agents that call the API, download the **Advanced: API skill** zip from **Use with AI** or **API keys**. Full CRM button walkthrough: `docs/custom-crm-setup.md`.
-3. In your CRM, add a **Send cookies** button plus **Cookie note**, optional **company**, and street / city / state / ZIP fields. Do not require a deal-stage change. When the rep clicks the button, call:
-   - `POST /prospects` with name + email (if you already have a prospect with that same name and email, you get that one back instead of a duplicate)
-   - `POST /gift-orders` with `gift_id`, `recipient_name`, **`note`**, and either **`shipping_street` + `shipping_city` + `shipping_state` + `shipping_postal_code`** (optional **`shipping_company`**) or `request_recipient_address: true` (and `recipient_email` so we can ask for shipping)
-4. If the response has `checkout_url`, open it to pay. If `checkout_url` is null, monthly billing is on (Profile → **Pay monthly** after you create an API key).
-
 ### MCP Connect (Claude / ChatGPT / Cursor)
 
-To place orders from chat without pasting an API key:
+To place orders from chat:
 
 1. Sign up (not guest) and verify your email.
 2. Open **Use with AI** (`/developers/ai`) and copy the MCP URL (today: `https://closeandkeep-api.onrender.com/mcp`).
@@ -245,7 +234,7 @@ If your team will not Connect anything, use **AI Helper** instead:
 
 ## Profile
 
-Open **Profile** from the nav to manage your account, photo, password, and (if a CRM or API key is connected) monthly billing.
+Open **Profile** from the nav to manage your account, photo, password, and (if a CRM is connected) monthly billing.
 
 ### Account details
 
@@ -273,9 +262,9 @@ Guests do not use this full Profile flow the same way as registered accounts.
 2. Enter your current password and a new one.
 3. New password rules: at least **12 characters**, with at least **one letter** and **one number**, and different from the current password.
 
-### Monthly billing & auto-order (CRM or API key)
+### Monthly billing & auto-order (CRM)
 
-After Salesforce or HubSpot is connected, **or** after you create an **API key**, Profile shows billing controls:
+After Salesforce or HubSpot is connected, Profile shows billing controls:
 
 | Option | What it does |
 |--------|----------------|
@@ -283,10 +272,10 @@ After Salesforce or HubSpot is connected, **or** after you create an **API key**
 | **Add / Update card** | Save a payment method via Stripe (card is stored by Stripe, not on CloseAndKeep servers). |
 | **Open balance / Pay now** | See what’s owed for the month and pay early. |
 | **Max spending limit** | Cap open monthly balance; when hit, new monthly-billed orders are blocked and you’re emailed to pay or raise the limit. Leave blank for no limit. |
-| **Auto-order on CRM stage** | Salesforce/HubSpot only. Automatically create a cookie order from CRM Cookie Note and street/city/state/ZIP when a recipe stage hits (on by default after first CRM connect). Waits if the CRM email looks unusable and we need an address from the recipient. Custom CRMs use a **Send cookies** button instead. |
+| **Auto-order on CRM stage** | Salesforce/HubSpot only. Automatically create a cookie order from CRM Cookie Note and street/city/state/ZIP when a recipe stage hits (on by default after first CRM connect). Waits if the CRM email looks unusable and we need an address from the recipient. |
 | **Auto-order pack size** | Fallback pack when no stage recipes are saved (Salesforce/HubSpot). Stage recipes override this per stage. |
 
-Turn **Pay monthly** off anytime to go back to paying per order.
+Turn **Pay monthly** off anytime to go back to paying per order. If you disconnect your CRM, the billing controls stay on Profile while **Pay monthly** is on or you still owe a balance.
 
 ---
 
@@ -296,6 +285,6 @@ Turn **Pay monthly** off anytime to go back to paying per order.
 2. On **Profile**: upload a photo (optional) so recipients see you on gift emails
 3. Add a prospect and send one test order
 4. (Optional) Import a small CSV to learn batch checkout
-5. (Optional) Custom CRM: add a **Send cookies** button plus Cookie note and street/city/state/ZIP. Salesforce/HubSpot: add the **Demo Completed** stage (or your chosen name) and make sure deals have a contact with name + email
+5. (Optional) Salesforce/HubSpot: add the **Demo Completed** stage (or your chosen name) and make sure deals have a contact with name + email
 6. (Optional) Connect Salesforce or HubSpot → save stage recipes → **Check setup** → try **Sync now**
-7. (Optional) On Profile: add a card and enable monthly billing (after an API key or Salesforce/HubSpot connect). Auto-order is Salesforce/HubSpot only.
+7. (Optional) On Profile: add a card and enable monthly billing (after Salesforce/HubSpot connect). Auto-order is Salesforce/HubSpot only.

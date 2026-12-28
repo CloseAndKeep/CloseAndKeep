@@ -2,8 +2,6 @@
 
 Replaces the **seller-facing** “install skill + API key + host secrets/allowlist” story with pasteable **chat instructions**. The AI never calls CloseAndKeep; it only returns a prefill link. The seller clicks → confirms → pays on Stripe.
 
-API skill `skills/closeandkeep-orders/` stays for power users / custom CRM — demoted under Developers, not the lead path.
-
 Fulfillment bakery autofill remains parked: [`bakery-fulfill-later.md`](bakery-fulfill-later.md).
 
 ## Naming convention
@@ -18,7 +16,6 @@ Fulfillment bakery autofill remains parked: [`bakery-fulfill-later.md`](bakery-f
 | **Pack script** | `scripts/pack-ai-helper-order-cookies.sh` |
 | **Marketing page** | `/developers/ai` (title: AI Helper: Order Cookies) |
 | **Nav / footer** | Use with AI (unchanged href) |
-| **Old API package** | `closeandkeep-orders` skill zip — label **Advanced: API skill** |
 
 Do not call the helper a “skill” in seller copy. Skills imply tool/API access; this is instructions only.
 
@@ -52,8 +49,6 @@ Equivalent: `https://www.closeandkeep.com/orders/new` (`/send` redirects here, q
 ## Website copy changes
 
 - `/developers/ai` leads with AI Helper: how it works, Copy / Download, company setup, example.
-- Advanced section: API skill zip + key for agents that call `api.closeandkeep.com`.
-- `/developers` and API keys page: primary CTA → AI Helper; skill zip secondary.
 - `USER_GUIDE.md` + `llms.txt`: helper first.
 
 ## Build checklist
@@ -69,6 +64,5 @@ Equivalent: `https://www.closeandkeep.com/orders/new` (`/send` redirects here, q
 
 - AI completing Stripe Checkout
 - Bakery vendor API or parked Crumbl autofill
-- Removing the API skill (demote only)
 
 **MCP Connect** (OAuth for Claude / ChatGPT / Cursor) is a separate product track — see [`mcp-orders.md`](mcp-orders.md). This helper stays the no-Connect / paste-instructions path.
