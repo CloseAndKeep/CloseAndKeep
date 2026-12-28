@@ -303,16 +303,11 @@ def test_guest_cannot_consent(client, make_client):
     assert consent.status_code == 403
 
 
-def test_api_key_can_call_mcp(auth_client, make_client, stripe_stub):
-    created = auth_client.post("/api-keys", json={"name": "MCP key"})
-    assert created.status_code == 201
-    raw = created.json()["api_key"]
-    mcp_client = make_client()
-    headers = {"Authorization": f"Bearer {raw}"}
-    res = mcp_client.post(
+def test_old_api_key_is_rejected(client):
+    res = client.post(
         "/mcp",
-        headers=headers,
+        headers={"Authorization": f"Bearer cak_{'x' * 40}"},
         json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
     )
-    assert res.status_code == 200
-    assert "tools" in res.json()["result"]
+    assert res.status_code == 401
+    assert res.headers["WWW-Authenticate"].startswith("Bearer ")

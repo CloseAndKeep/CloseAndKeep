@@ -30,17 +30,6 @@ def session_retrieves(stripe_stub, monkeypatch) -> list[str]:
     return calls
 
 
-def _api_key_headers(client) -> dict:
-    created = client.post("/api-keys", json={"name": "MCP key"})
-    assert created.status_code == 201, created.text
-    return {"Authorization": f"Bearer {created.json()['api_key']}"}
-
-
-@pytest.fixture
-def mcp_headers(auth_client) -> dict:
-    return _api_key_headers(auth_client)
-
-
 def _call_message(order_id: int, req_id: int = 1) -> dict:
     return {
         "jsonrpc": "2.0",

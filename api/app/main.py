@@ -16,12 +16,6 @@ import stripe
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
-from .api_keys import (
-    authenticate_api_key,
-    create_api_key,
-    list_api_keys,
-    revoke_api_key,
-)
 from .auth_email import send_email_verification
 from .config import is_known_gift, settings
 from .analytics import record_address_open, record_address_outcome, summarize_analytics
@@ -50,7 +44,6 @@ from .integrations.reminders import (
     retry_failed_auto_order,
 )
 from .models import (
-    ApiKeyModel,
     CrmReminderEventModel,
     GiftOrderModel,
     IntegrationConnectionModel,
@@ -102,6 +95,7 @@ from .stripe_payments import (
     fulfill_order_from_checkout_session,
     notify_seller_address_hold_expired,
     list_gift_prices,
+    list_owed_orders_for_user,
     monthly_balance_for_user,
     prepare_monthly_owed_order,
     queue_owed_order_for_fulfillment,
@@ -634,32 +628,6 @@ class AdminGiftOrderResponse(GiftOrderResponse):
     prospect_email: str
 
 
-class ApiKeyCreateRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=120)
-
-    @field_validator("name")
-    @classmethod
-    def _reject_blank_name(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("must not be blank")
-        return value.strip()
-
-
-class ApiKeyResponse(BaseModel):
-    id: int
-    name: str
-    key_prefix: str
-    created_at: datetime
-    last_used_at: datetime | None = None
-    revoked_at: datetime | None = None
-
-
-class ApiKeyCreateResponse(ApiKeyResponse):
-    """Includes the raw secret once — it cannot be retrieved again."""
-
-    api_key: str
-
-
 class StageRecipeItem(BaseModel):
     stage_name: str = Field(min_length=1, max_length=255)
     gift_id: str
@@ -1093,36 +1061,8 @@ def _order_detail_url(order_id: int) -> str:
     return f"{settings.web_base_url.rstrip('/')}/orders/{order_id}"
 
 
-def _bearer_token(request: Request) -> str | None:
-    header = request.headers.get("Authorization")
-    if not header:
-        return None
-    scheme, _, value = header.partition(" ")
-    if scheme.lower() != "bearer" or not value.strip():
-        return None
-    return value.strip()
-
-
 def get_current_user(request: Request, response: Response, db: Session = Depends(get_db)) -> UserModel:
-    """Authenticate via ``Authorization: Bearer cak_…`` or the session cookie.
-
-    API keys are for server-to-server clients (agents, scripts). The Next.js
-    dashboard keeps using HttpOnly cookies. Both resolve to the same user and
-    tenancy rules. Admin routes reject API-key auth (see ``get_current_admin``).
-    """
-    token = _bearer_token(request)
-    if token:
-        user = authenticate_api_key(token, db)
-        if not user:
-            raise HTTPException(status_code=401, detail="Invalid or revoked API key.")
-        if not _user_email_verified(user):
-            raise HTTPException(
-                status_code=403,
-                detail="Email verification required. Check your inbox for a confirmation link.",
-            )
-        request.state.auth_method = "api_key"
-        return _sync_admin_role(user, db)
-
+    """Authenticate the website by its session cookie. Outside apps use OAuth on /mcp."""
     session_id = request.cookies.get(settings.session_cookie_name)
     session = refresh_session_if_needed(session_id)
     if not session:
@@ -1142,37 +1082,15 @@ def get_current_user(request: Request, response: Response, db: Session = Depends
             detail="Email verification required. Check your inbox for a confirmation link.",
         )
 
-    request.state.auth_method = "session"
     user = _sync_admin_role(user, db)
     _set_session_cookie(response, session.session_id, persistent=user.role != "guest")
     return user
 
 
-def get_current_admin(
-    request: Request,
-    current_user: UserModel = Depends(get_current_user),
-) -> UserModel:
-    if getattr(request.state, "auth_method", None) == "api_key":
-        raise HTTPException(
-            status_code=403,
-            detail="Admin endpoints require a browser session, not an API key.",
-        )
+def get_current_admin(current_user: UserModel = Depends(get_current_user)) -> UserModel:
     if current_user.role != "admin":
         raise HTTPException(status_code=403, detail="Admin access required.")
     return current_user
-
-
-def _enforce_api_key_create_rate_limit(request: Request, user: UserModel) -> None:
-    limiter.check(
-        f"api-key-create:user:{user.id}",
-        limit=settings.rate_limit_api_key_create,
-        window_seconds=settings.rate_limit_api_key_create_window_seconds,
-    )
-    limiter.check(
-        f"api-key-create:ip:{client_ip(request)}",
-        limit=settings.rate_limit_api_key_create,
-        window_seconds=settings.rate_limit_api_key_create_window_seconds,
-    )
 
 
 def _enforce_order_create_rate_limit(request: Request, user: UserModel) -> None:
@@ -1200,17 +1118,6 @@ def _enforce_auth_rate_limit(request: Request, *, email: str | None = None) -> N
             limit=settings.rate_limit_auth_email,
             window_seconds=settings.rate_limit_auth_email_window_seconds,
         )
-
-
-def _api_key_response(record: ApiKeyModel) -> ApiKeyResponse:
-    return ApiKeyResponse(
-        id=record.id,
-        name=record.name,
-        key_prefix=record.key_prefix,
-        created_at=record.created_at,
-        last_used_at=record.last_used_at,
-        revoked_at=record.revoked_at,
-    )
 
 
 @app.get("/health")
@@ -1491,19 +1398,12 @@ def _user_has_oauth_crm_connection(user_id: int, db: Session) -> bool:
     return row is not None
 
 
-def _user_has_active_api_key(user_id: int, db: Session) -> bool:
-    row = db.scalar(
-        select(ApiKeyModel.id).where(
-            ApiKeyModel.owner_user_id == user_id,
-            ApiKeyModel.revoked_at.is_(None),
-        )
-    )
-    return row is not None
-
-
-def _user_eligible_for_monthly_billing(user_id: int, db: Session) -> bool:
-    return _user_has_oauth_crm_connection(user_id, db) or _user_has_active_api_key(
-        user_id, db
+def _user_can_manage_monthly_billing(user: UserModel, db: Session) -> bool:
+    """A CRM unlocks it. Without one, users already on it, or still owing, can manage it."""
+    return (
+        _user_has_oauth_crm_connection(user.id, db)
+        or user_uses_monthly_billing(user)
+        or bool(list_owed_orders_for_user(user.id, db))
     )
 
 
@@ -1525,14 +1425,12 @@ def _me_response(
         "auto_order_gift_id": user.auto_order_gift_id,
         "has_payment_method": user_has_saved_payment_method(user),
         "crm_connected": False,
-        "has_api_key": False,
         "monthly_balance_cents": 0,
         "monthly_order_count": 0,
         "max_spending_cents": user.max_spending_cents,
     }
     if db is not None:
         payload["crm_connected"] = _user_has_oauth_crm_connection(user.id, db)
-        payload["has_api_key"] = _user_has_active_api_key(user.id, db)
         amount, _currency, count = monthly_balance_for_user(user.id, db)
         payload["monthly_balance_cents"] = amount
         payload["monthly_order_count"] = count
@@ -1560,25 +1458,20 @@ def update_billing_prefs(
         )
 
     oauth_crm = _user_has_oauth_crm_connection(current_user.id, db)
-    monthly_ok = oauth_crm or _user_has_active_api_key(current_user.id, db)
+    monthly_ok = _user_can_manage_monthly_billing(current_user, db)
     wants_monthly = (
         payload.billing_mode == BILLING_MODE_MONTHLY
         if payload.billing_mode is not None
         else user_uses_monthly_billing(current_user)
-    )
-    wants_auto = (
-        payload.auto_order_enabled
-        if payload.auto_order_enabled is not None
-        else bool(current_user.auto_order_enabled)
     )
 
     updating_limit = "max_spending_cents" in payload.model_fields_set
     if wants_monthly and not monthly_ok:
         raise HTTPException(
             status_code=400,
-            detail="Connect Salesforce or HubSpot, or create an API key, before enabling monthly billing.",
+            detail="Connect Salesforce or HubSpot before enabling monthly billing.",
         )
-    if wants_auto and not oauth_crm:
+    if payload.auto_order_enabled and not oauth_crm:
         raise HTTPException(
             status_code=400,
             detail="Connect Salesforce or HubSpot before enabling auto-order.",
@@ -1586,7 +1479,7 @@ def update_billing_prefs(
     if updating_limit and not monthly_ok:
         raise HTTPException(
             status_code=400,
-            detail="Connect Salesforce or HubSpot, or create an API key, before setting a max spending limit.",
+            detail="Connect Salesforce or HubSpot before setting a max spending limit.",
         )
 
     if payload.billing_mode is not None:
@@ -1632,10 +1525,10 @@ def setup_billing_payment_method(
             status_code=403,
             detail="Guest accounts cannot save a payment method.",
         )
-    if not _user_eligible_for_monthly_billing(current_user.id, db):
+    if not _user_can_manage_monthly_billing(current_user, db):
         raise HTTPException(
             status_code=400,
-            detail="Connect Salesforce or HubSpot, or create an API key, before saving a card for monthly billing.",
+            detail="Connect Salesforce or HubSpot before saving a card for monthly billing.",
         )
     setup_url = create_setup_checkout_session(current_user, db)
     return {"setup_url": setup_url}
@@ -1730,47 +1623,6 @@ def change_my_password(
     db.add(current_user)
     db.commit()
     return {"message": "Password updated."}
-
-
-@app.get("/api-keys", response_model=list[ApiKeyResponse])
-def get_api_keys(
-    current_user: UserModel = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> list[ApiKeyResponse]:
-    if current_user.role == "guest":
-        raise HTTPException(
-            status_code=403,
-            detail="Guest accounts cannot manage API keys.",
-        )
-    return [_api_key_response(record) for record in list_api_keys(current_user, db)]
-
-
-@app.post("/api-keys", response_model=ApiKeyCreateResponse, status_code=201)
-def post_api_key(
-    payload: ApiKeyCreateRequest,
-    request: Request,
-    current_user: UserModel = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> ApiKeyCreateResponse:
-    _enforce_api_key_create_rate_limit(request, current_user)
-    record, raw_key = create_api_key(owner=current_user, name=payload.name, db=db)
-    base = _api_key_response(record)
-    return ApiKeyCreateResponse(**base.model_dump(), api_key=raw_key)
-
-
-@app.delete("/api-keys/{key_id}", response_model=ApiKeyResponse)
-def delete_api_key(
-    key_id: int,
-    current_user: UserModel = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> ApiKeyResponse:
-    if current_user.role == "guest":
-        raise HTTPException(
-            status_code=403,
-            detail="Guest accounts cannot manage API keys.",
-        )
-    record = revoke_api_key(owner=current_user, key_id=key_id, db=db)
-    return _api_key_response(record)
 
 
 @app.post("/billing/webhook")

@@ -6,15 +6,13 @@ import pytest
 
 
 @pytest.fixture
-def call(auth_client, make_client, stripe_stub):
-    created = auth_client.post("/api-keys", json={"name": "MCP key"})
-    headers = {"Authorization": f"Bearer {created.json()['api_key']}"}
+def call(mcp_headers, make_client, stripe_stub):
     mcp_client = make_client()
 
     def _call(name: str, arguments: dict) -> dict:
         res = mcp_client.post(
             "/mcp",
-            headers=headers,
+            headers=mcp_headers,
             json={
                 "jsonrpc": "2.0",
                 "id": 1,

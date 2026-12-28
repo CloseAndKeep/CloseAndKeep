@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from unittest.mock import patch
 
-from conftest import create_prospect, make_order_payload, signup
+from conftest import create_prospect, make_order_payload
 from app.db import SessionLocal
 from app.integrations.crypto import encrypt_token
 from app.jobs.monthly_billing import run_monthly_billing_job
@@ -54,71 +54,63 @@ def test_billing_prefs_require_crm(auth_client):
         json={"billing_mode": "monthly"},
     )
     assert resp.status_code == 400
-    assert "API key" in resp.json()["detail"]
+    assert "Salesforce or HubSpot" in resp.json()["detail"]
 
 
-def test_billing_prefs_monthly_allowed_with_api_key(auth_client):
+def _billing(client, **prefs):
+    return client.patch("/auth/me/billing", json=prefs)
+
+
+def test_monthly_user_without_crm_can_manage_it_and_turn_it_off(auth_client, stripe_stub):
     me = auth_client.get("/auth/me").json()
-    assert me["has_api_key"] is False
-    created = auth_client.post("/api-keys", json={"name": "Zack CRM"})
-    assert created.status_code == 201, created.text
-    me2 = auth_client.get("/auth/me").json()
-    assert me2["has_api_key"] is True
-    assert me2["crm_connected"] is False
+    _enable_monthly_with_pm(me["user_id"])
+    with SessionLocal() as db:
+        # Connecting a CRM turns this on, and disconnecting leaves it on.
+        db.get(UserModel, me["user_id"]).auto_order_enabled = True
+        db.commit()
+    prospect = create_prospect(auth_client)
+    order = auth_client.post("/gift-orders", json=make_order_payload(prospect["id"]))
+    assert order.json()["payment_status"] == "owed", order.text
 
-    resp = auth_client.patch(
-        "/auth/me/billing",
-        json={"billing_mode": "monthly"},
+    # What Profile uses to show the billing section.
+    me = auth_client.get("/auth/me").json()
+    assert (me["crm_connected"], me["billing_mode"], me["monthly_order_count"]) == (
+        False,
+        "monthly",
+        1,
     )
-    assert resp.status_code == 400
-    assert "payment method" in resp.json()["detail"].lower()
-
-    limit = auth_client.patch(
-        "/auth/me/billing",
-        json={"max_spending_cents": 5000},
-    )
-    assert limit.status_code == 200
-    assert limit.json()["max_spending_cents"] == 5000
-
-    auto = auth_client.patch(
-        "/auth/me/billing",
-        json={"auto_order_enabled": True, "auto_order_gift_id": "cookies-4"},
-    )
+    assert _billing(auth_client, max_spending_cents=5000).json()["max_spending_cents"] == 5000
+    assert auth_client.post("/auth/me/billing/setup-payment-method").status_code == 200
+    auto = _billing(auth_client, auto_order_enabled=True)
     assert auto.status_code == 400
     assert "Salesforce or HubSpot" in auto.json()["detail"]
 
+    off = _billing(auth_client, billing_mode="per_order")
+    assert off.status_code == 200, off.text
+    assert (off.json()["billing_mode"], off.json()["monthly_order_count"]) == ("per_order", 1)
 
-def test_api_key_monthly_order_skips_checkout(make_client, stripe_stub):
-    browser = make_client()
-    signup(browser, "custom-crm-monthly@example.com")
-    created = browser.post("/api-keys", json={"name": "Zack CRM"})
-    assert created.status_code == 201, created.text
-    raw_key = created.json()["api_key"]
-    me = browser.get("/auth/me").json()
+    # The balance can still be paid, with a new card if needed.
+    assert auth_client.post("/auth/me/billing/setup-payment-method").status_code == 200
+    paid = auth_client.post("/auth/me/billing/pay-balance")
+    assert paid.json()["status"] == "paid", paid.text
+
+    # Once it is off and paid, turning it on again needs a CRM.
+    assert _billing(auth_client, billing_mode="monthly").status_code == 400
+    assert auth_client.post("/auth/me/billing/setup-payment-method").status_code == 400
+
+
+def test_month_end_charges_monthly_user_without_crm(auth_client, stripe_stub):
+    me = auth_client.get("/auth/me").json()
     _enable_monthly_with_pm(me["user_id"])
+    prospect = create_prospect(auth_client)
+    order = auth_client.post("/gift-orders", json=make_order_payload(prospect["id"])).json()
+    assert (order["payment_status"], order["checkout_url"]) == ("owed", None)
 
-    api = make_client()
-    headers = {"Authorization": f"Bearer {raw_key}"}
-    prospect = api.post(
-        "/prospects",
-        headers=headers,
-        json={
-            "name": "Dana Buyer",
-            "email": "dana@example.com",
-            "deal_status": "open",
-        },
-    )
-    assert prospect.status_code == 201, prospect.text
-    order = api.post(
-        "/gift-orders",
-        headers=headers,
-        json=make_order_payload(prospect.json()["id"]),
-    )
-    assert order.status_code == 201, order.text
-    body = order.json()
-    assert body["checkout_url"] is None
-    assert body["payment_status"] == "owed"
-    assert not stripe_stub.session_create_calls
+    with SessionLocal() as db:
+        result = run_monthly_billing_job(db, now=datetime(2026, 8, 31, 15, 0, tzinfo=UTC))
+    assert result["charged_users"] == 1
+    assert len(stripe_stub.payment_intent_create_calls) == 1
+    assert auth_client.get(f"/gift-orders/{order['id']}").json()["payment_status"] == "paid"
 
 
 def test_billing_prefs_monthly_requires_payment_method(auth_client):
@@ -512,7 +504,7 @@ def test_spending_limit_requires_crm(auth_client):
         json={"max_spending_cents": 5000},
     )
     assert resp.status_code == 400
-    assert "API key" in resp.json()["detail"]
+    assert "Salesforce or HubSpot" in resp.json()["detail"]
 
 
 def test_spending_limit_can_be_set_and_cleared(auth_client):

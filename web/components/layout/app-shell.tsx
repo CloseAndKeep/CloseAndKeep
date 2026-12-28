@@ -11,7 +11,6 @@ import {
   CalendarClock,
   CreditCard,
   ShieldCheck,
-  KeyRound,
   Plug,
   Sparkles,
   UserCircle,
@@ -34,7 +33,6 @@ const secondaryNav = [
   { href: "/integrations", label: "Integrations", icon: Plug },
   { href: "/ai-connections", label: "AI connections", icon: Sparkles },
   { href: "/billing", label: "Payments", icon: CreditCard },
-  { href: "/api-keys", label: "API keys", icon: KeyRound },
   { href: "/profile", label: "Profile", icon: UserCircle },
 ] as const;
 
@@ -108,7 +106,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ...secondaryNav.filter(
       (item) =>
         !(isGuest && item.href === "/follow-ups") &&
-        !(isGuest && item.href === "/api-keys") &&
         !(isGuest && item.href === "/integrations") &&
         !(isGuest && item.href === "/ai-connections"),
     ),

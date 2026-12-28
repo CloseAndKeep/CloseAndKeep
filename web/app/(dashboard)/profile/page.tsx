@@ -18,7 +18,6 @@ type MeResponse = {
   auto_order_gift_id?: string | null;
   has_payment_method?: boolean;
   crm_connected?: boolean;
-  has_api_key?: boolean;
   monthly_balance_cents?: number;
   monthly_order_count?: number;
   max_spending_cents?: number | null;
@@ -402,7 +401,13 @@ export default function ProfilePage() {
         )}
       </div>
 
-      {!loading && me && !me.is_guest && (me.crm_connected || me.has_api_key) ? (
+      {/* Also shown without a CRM while monthly billing is on or a balance is owed. */}
+      {!loading &&
+      me &&
+      !me.is_guest &&
+      (me.crm_connected ||
+        me.billing_mode === "monthly" ||
+        (me.monthly_order_count ?? 0) > 0) ? (
         <div className="mt-6 rounded-2xl border border-stone-200/90 bg-white/90 p-8 shadow-sm">
           <h2 className="font-display text-xl text-espresso">
             {me.crm_connected ? "Monthly billing & auto-order" : "Monthly billing"}
@@ -410,7 +415,7 @@ export default function ProfilePage() {
           <p className="mt-1 text-sm text-stone-600">
             {me.crm_connected
               ? "Available because Salesforce or HubSpot is connected."
-              : "Available because you have an API key. Custom CRM orders can be billed monthly."}
+              : "Once monthly billing is off and your balance is paid, you need Salesforce or HubSpot connected to turn it on again."}
           </p>
 
           <div className="mt-6 space-y-6">

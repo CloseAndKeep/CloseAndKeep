@@ -13,17 +13,14 @@ SELLER = "seller@example.com"  # the auth_client user
 
 
 @pytest.fixture
-def call_tool(auth_client, make_client):
-    """Call an MCP tool as the seller, using an API key as the bearer."""
-    created = auth_client.post("/api-keys", json={"name": "MCP key"})
-    assert created.status_code == 201, created.text
-    headers = {"Authorization": f"Bearer {created.json()['api_key']}"}
+def call_tool(mcp_headers, make_client):
+    """Call an MCP tool as the seller."""
     mcp_client = make_client()
 
     def _call(name: str, **arguments) -> dict:
         res = mcp_client.post(
             "/mcp",
-            headers=headers,
+            headers=mcp_headers,
             json={
                 "jsonrpc": "2.0",
                 "id": 1,

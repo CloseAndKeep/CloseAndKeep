@@ -1,6 +1,6 @@
 # API (FastAPI)
 
-CloseAndKeep backend: auth, prospects, gift orders (Stripe Checkout), CSV import, public address-request links, admin fulfillment, and API keys.
+CloseAndKeep backend: auth, prospects, gift orders (Stripe Checkout), CSV import, public address-request links, and admin fulfillment.
 
 ## Local development
 
@@ -38,7 +38,6 @@ See `.env.example` for the full list. Important knobs:
 | `REDIS_URL` | Optional shared rate-limit store (multi-worker / multi-instance) |
 | `RATE_LIMIT_AUTH_*` | Login / signup / guest IP + email buckets |
 | `RATE_LIMIT_ORDER_CREATE*` / `RATE_LIMIT_ORDER_CREATE_IP*` | Gift-order create limits |
-| `RATE_LIMIT_API_KEY_CREATE*` | API-key create limits |
 | `CSV_IMPORT_MAX_BYTES` / `CSV_IMPORT_MAX_ROWS` | Upload caps (defaults 256 KiB / 100 rows) |
 | `ADDRESS_REQUEST_TTL_DAYS` | Public address-link lifetime (default 7) |
 | `PASSWORD_MIN_LENGTH` | Signup minimum password length (default 12; letter + digit required) |
@@ -80,10 +79,6 @@ See `.env.example` for the full list. Important knobs:
 **Billing**
 
 - `POST /billing/webhook` — Stripe events (`checkout.session.completed`, `payment_intent.canceled`, …)
-
-**API keys**
-
-- `GET|POST /api-keys`, `DELETE /api-keys/{id}`
 
 **Integrations (Salesforce + HubSpot)**
 

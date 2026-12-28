@@ -7,17 +7,14 @@ from sqlalchemy import func, select
 
 
 @pytest.fixture
-def call(auth_client, make_client):
-    """Call an MCP tool through POST /mcp with an API key; return the result."""
-    created = auth_client.post("/api-keys", json={"name": "MCP key"})
-    assert created.status_code == 201, created.text
-    headers = {"Authorization": f"Bearer {created.json()['api_key']}"}
+def call(mcp_headers, make_client):
+    """Call an MCP tool through POST /mcp; return the result."""
     mcp_client = make_client()
 
     def _call(name: str, arguments: dict) -> dict:
         res = mcp_client.post(
             "/mcp",
-            headers=headers,
+            headers=mcp_headers,
             json={
                 "jsonrpc": "2.0",
                 "id": 1,

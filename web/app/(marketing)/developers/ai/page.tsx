@@ -104,14 +104,7 @@ export default function DevelopersAiPage() {
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6">
-      <p className="text-sm text-stone-500">
-        <Link href="/developers" className="font-medium text-wood-dark hover:underline">
-          API
-        </Link>
-        <span className="mx-2">/</span>
-        Use with AI
-      </p>
-      <h1 className="mt-3 font-display text-4xl tracking-tight text-espresso">Use with AI</h1>
+      <h1 className="font-display text-4xl tracking-tight text-espresso">Use with AI</h1>
       <p className="mt-4 max-w-2xl text-lg text-stone-600">
         Connect your AI provider (Claude, ChatGPT, Copilot) and place orders straight through your
         chat.
@@ -260,31 +253,6 @@ export default function DevelopersAiPage() {
           Recipient name, email, address, and gift note go to the AI host you connect (and to
           CloseAndKeep when an order is created). Cards stay with Stripe. Prefer per-order Checkout
           while using AI.
-        </p>
-      </section>
-
-      <section className="mt-12 space-y-3 text-sm leading-relaxed text-stone-700">
-        <h2 className="font-display text-2xl text-espresso">Advanced: API skill</h2>
-        <p>
-          Power users / CRM scripts can still use a <code className="text-xs">cak_</code> API key
-          and the skill zip. Most sellers should use Connect or AI Helper.
-        </p>
-        <p>
-          <a
-            href="/skills/closeandkeep-orders.zip"
-            download="closeandkeep-orders.zip"
-            className="font-medium text-wood-dark hover:underline"
-          >
-            Download closeandkeep-orders.zip
-          </a>
-          {" · "}
-          <Link href="/api-keys" className="font-medium text-wood-dark hover:underline">
-            API keys
-          </Link>
-          {" · "}
-          <Link href="/developers" className="font-medium text-wood-dark hover:underline">
-            HTTP examples
-          </Link>
         </p>
       </section>
     </div>

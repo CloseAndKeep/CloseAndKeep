@@ -42,8 +42,8 @@ export default function TermsPage() {
           </p>
           <p className="mt-2">
             1.2 You are responsible for maintaining the confidentiality of your account credentials
-            and for all activity that occurs under your account, including orders placed with your
-            API keys or through an AI assistant or other service you connect. Any use of our API,
+            and for all activity that occurs under your account, including orders placed
+            through an AI assistant or other service you connect. Any use of our API,
             including through a third-party product that accesses the Service, is bound by these
             Terms. Notify us immediately at <ContactEmailLink /> if you suspect unauthorized use.
           </p>

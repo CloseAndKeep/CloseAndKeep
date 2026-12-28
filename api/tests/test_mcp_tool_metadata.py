@@ -25,14 +25,12 @@ EXPECTED_HINTS = {
 
 
 @pytest.fixture
-def rpc(auth_client, make_client):
-    created = auth_client.post("/api-keys", json={"name": "MCP key"})
-    headers = {"Authorization": f"Bearer {created.json()['api_key']}"}
+def rpc(mcp_headers, make_client):
     mcp_client = make_client()
 
     def _rpc(method: str, params: dict | None = None) -> dict:
         body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
-        res = mcp_client.post("/mcp", headers=headers, json=body)
+        res = mcp_client.post("/mcp", headers=mcp_headers, json=body)
         assert res.status_code == 200, res.text
         return res.json()["result"]
 
@@ -77,8 +75,8 @@ def test_read_only_tools_do_not_write(rpc, prospect_id, name):
     writes: list[str] = []
 
     def record(conn, cursor, statement, *_):
-        # Authenticating the request updates the key's own last-used time.
-        if not statement.lstrip().upper().startswith("SELECT") and "api_keys" not in statement:
+        # Authenticating the request updates the connection's own last-used time.
+        if not statement.lstrip().upper().startswith("SELECT") and "last_used_at" not in statement:
             writes.append(statement)
 
     event.listen(engine, "before_cursor_execute", record)

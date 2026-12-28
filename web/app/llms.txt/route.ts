@@ -15,8 +15,7 @@ ${siteName} helps sales and customer teams send thoughtful cookie follow-up gift
 
 - [Home](${siteUrl}/): Product overview and how it works
 - [Pricing](${siteUrl}/pricing): Per-order cookie pack pricing (no subscription required)
-- [API](${siteUrl}/developers): Create gift orders via API key; humans pay on Stripe Checkout
-- [Use with AI](${siteUrl}/developers/ai): MCP Connect for Claude/ChatGPT/Cursor (OAuth), plus AI Helper prefill links (no Connect). Advanced API skill zip also linked there.
+- [Use with AI](${siteUrl}/developers/ai): MCP Connect for Claude/ChatGPT/Cursor (OAuth), plus AI Helper prefill links (no Connect).
 - [Sign up](${siteUrl}/signup): Create an account
 - [Support](${siteUrl}/support): Help with orders, shipping, and accounts
 - [Privacy](${siteUrl}/privacy): Privacy policy

@@ -43,10 +43,8 @@ def sent(monkeypatch) -> list[str]:
 
 
 @pytest.fixture(params=["website", "mcp"])
-def view(request, auth_client):
+def view(request, auth_client, mcp_headers):
     """Open an order the way the seller does and return (payment_status, status)."""
-    created = auth_client.post("/api-keys", json={"name": "MCP key"})
-    headers = {"Authorization": f"Bearer {created.json()['api_key']}"}
 
     def _view(order_id: int) -> tuple[str, str]:
         if request.param == "website":
@@ -56,7 +54,7 @@ def view(request, auth_client):
         else:
             res = auth_client.post(
                 "/mcp",
-                headers=headers,
+                headers=mcp_headers,
                 json={
                     "jsonrpc": "2.0",
                     "id": 1,

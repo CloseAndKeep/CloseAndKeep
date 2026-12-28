@@ -15,8 +15,8 @@ Open [http://localhost:3000](http://localhost:3000). Use `/login` or `/signup` t
 
 ## Structure
 
-- `app/(marketing)/` — landing (`/`), pricing (`/pricing`), ship form (`/ship/[token]`), privacy / terms / support / developers
-- `app/(dashboard)/` — `/dashboard`, `/prospects`, `/orders`, `/orders/import`, `/follow-ups` (placeholder), `/billing`, `/api-keys`
+- `app/(marketing)/` — landing (`/`), pricing (`/pricing`), ship form (`/ship/[token]`), privacy / terms / support / Use with AI (`/developers/ai`)
+- `app/(dashboard)/` — `/dashboard`, `/prospects`, `/orders`, `/orders/import`, `/follow-ups` (placeholder), `/billing`
 - `app/(admin)/` — `/admin` fulfillment queue
 - `app/login`, `app/signup` — auth pages
 - `components/layout/` — marketing shell + sidebar app shell
