@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .hold_resend import is_expired_address_hold
+from .address_requests import is_expired_address_request
 from .models import AddressLinkEventModel, GiftOrderModel
 
 OPEN_DEBOUNCE = timedelta(seconds=30)
@@ -196,9 +196,12 @@ def summarize_analytics(
     never_opened_waiting = [
         order
         for order in waiting
-        if (order.address_link_open_count or 0) == 0 and order.payment_status != "pending"
+        if (order.address_link_open_count or 0) == 0
+        and order.address_request_sent_at is not None
     ]
-    expired_holds = [order for order in window_orders if is_expired_address_hold(order)]
+    expired_holds = [
+        order for order in window_orders if is_expired_address_request(order)
+    ]
 
     hours_to_open: list[float] = []
     hours_to_submit: list[float] = []

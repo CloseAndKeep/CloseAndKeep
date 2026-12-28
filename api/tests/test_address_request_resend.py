@@ -1,4 +1,4 @@
-"""Expired address-hold queue + one-click resend (in-app)."""
+"""Expired address-link queue + one-click resend (in-app)."""
 
 from __future__ import annotations
 
@@ -22,28 +22,7 @@ def _request_payload(prospect_id: int, **overrides) -> dict:
     return payload
 
 
-def _authorize_order(order_id: int) -> None:
-    import app.stripe_payments as sp
-
-    with SessionLocal() as db:
-        order = db.get(GiftOrderModel, order_id)
-        session = {
-            "id": order.stripe_checkout_session_id or "cs_test_created",
-            "mode": "payment",
-            "status": "complete",
-            "payment_status": "unpaid",
-            "payment_intent": "pi_test_123",
-            "amount_total": 100,
-            "currency": "usd",
-            "metadata": {
-                "gift_order_id": str(order_id),
-                "defer_capture": "true",
-            },
-        }
-        sp.fulfill_order_from_checkout_session(session, db)
-
-
-def _expire_hold(order_id: int, auth_client) -> None:
+def _expire_link(order_id: int, auth_client) -> None:
     with SessionLocal() as db:
         row = db.get(GiftOrderModel, order_id)
         token = row.address_request_token
@@ -53,27 +32,19 @@ def _expire_hold(order_id: int, auth_client) -> None:
     assert auth_client.get(f"/public/address-requests/{token}").status_code == 404
 
 
-def test_expired_holds_empty_for_fresh_seller(auth_client):
+def test_expired_address_requests_empty_for_fresh_seller(auth_client):
     resp = auth_client.get("/gift-orders/expired-holds")
     assert resp.status_code == 200
     assert resp.json() == []
 
 
-def test_expired_holds_requires_auth(client):
+def test_expired_address_requests_requires_auth(client):
     assert client.get("/gift-orders/expired-holds").status_code == 401
 
 
-def test_list_includes_expired_hold_and_links_order(
-    auth_client, prospect_id, stripe_stub, monkeypatch
-):
-    import app.stripe_payments as sp
-
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
-    monkeypatch.setattr(sp, "send_seller_address_hold_expired", lambda **kw: None)
-
+def test_list_includes_expired_link_and_links_order(auth_client, prospect_id, stripe_stub):
     order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    _authorize_order(order["id"])
-    _expire_hold(order["id"], auth_client)
+    _expire_link(order["id"], auth_client)
 
     listed = auth_client.get("/gift-orders")
     assert listed.status_code == 200
@@ -116,15 +87,9 @@ def test_list_excludes_canceled_order_that_had_an_address(
     assert queue.json() == []
 
 
-def test_list_is_owner_only(auth_client, prospect_id, stripe_stub, monkeypatch, make_client):
-    import app.stripe_payments as sp
-
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
-    monkeypatch.setattr(sp, "send_seller_address_hold_expired", lambda **kw: None)
-
+def test_list_is_owner_only(auth_client, prospect_id, stripe_stub, make_client):
     order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    _authorize_order(order["id"])
-    _expire_hold(order["id"], auth_client)
+    _expire_link(order["id"], auth_client)
 
     other = make_client()
     signup(other, "other-seller@example.com")
@@ -136,28 +101,17 @@ def test_list_is_owner_only(auth_client, prospect_id, stripe_stub, monkeypatch, 
     assert resend.status_code == 404
 
 
-def test_resend_creates_new_authorize_checkout(
-    auth_client, prospect_id, stripe_stub, monkeypatch
-):
+def test_resend_emails_a_new_link(auth_client, prospect_id, stripe_stub, monkeypatch):
     import app.stripe_payments as sp
 
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
-    monkeypatch.setattr(sp, "send_seller_address_hold_expired", lambda **kw: None)
+    recipient_mail: dict = {}
+    monkeypatch.setattr(
+        sp, "send_recipient_address_request", lambda **kw: recipient_mail.update(kw)
+    )
 
     order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    _authorize_order(order["id"])
-    _expire_hold(order["id"], auth_client)
-
-    with SessionLocal() as db:
-        before = db.get(GiftOrderModel, order["id"])
-        old_token = before.address_request_token
-        assert old_token is None
-
-    stripe_stub.session_create_calls.clear()
-    stripe_stub.created_session = {
-        "id": "cs_test_resend",
-        "url": "https://checkout.stripe.test/pay/cs_test_resend",
-    }
+    old_code = order["redeem_code"]
+    _expire_link(order["id"], auth_client)
 
     resp = auth_client.post(f"/gift-orders/{order['id']}/resend-address")
     assert resp.status_code == 200, resp.text
@@ -165,34 +119,24 @@ def test_resend_creates_new_authorize_checkout(
     assert body["id"] == order["id"]
     assert body["status"] == "no_address"
     assert body["payment_status"] == "pending"
-    assert body["checkout_url"] == "https://checkout.stripe.test/pay/cs_test_resend"
     assert body["redeem_code"]
-
-    assert len(stripe_stub.session_create_calls) == 1
-    params = stripe_stub.session_create_calls[0]
-    assert params["payment_intent_data"] == {"capture_method": "manual"}
-    assert params["metadata"]["defer_capture"] == "true"
-    assert params["metadata"]["gift_order_id"] == str(order["id"])
+    assert body["redeem_code"] != old_code
+    assert stripe_stub.session_create_calls == []
 
     with SessionLocal() as db:
         row = db.get(GiftOrderModel, order["id"])
         assert row.address_request_token
-        assert row.address_request_token != old_token
-        assert row.stripe_payment_intent_id is None
-        assert row.stripe_checkout_session_id == "cs_test_resend"
-        assert row.address_request_sent_at is None
+        assert row.address_request_sent_at is not None
+        assert recipient_mail["recipient_email"] == "dana@example.com"
+        assert recipient_mail["address_form_url"].endswith(f"/ship/{row.address_request_token}")
+        assert recipient_mail["redeem_code"] == row.redeem_code
 
     queue = auth_client.get("/gift-orders/expired-holds")
     assert queue.json() == []
 
 
-def test_resend_rejects_active_hold(auth_client, prospect_id, stripe_stub, monkeypatch):
-    import app.stripe_payments as sp
-
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
-
+def test_resend_rejects_live_link(auth_client, prospect_id, stripe_stub):
     order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    _authorize_order(order["id"])
 
     resp = auth_client.post(f"/gift-orders/{order['id']}/resend-address")
     assert resp.status_code == 400

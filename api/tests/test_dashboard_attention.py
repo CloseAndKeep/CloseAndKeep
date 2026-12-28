@@ -80,22 +80,12 @@ def test_needs_attention_buckets(auth_client, prospect_id):
         payment_status="pending",
         requested_at=now - timedelta(minutes=2),
     )
-    unpaid_address_id = _insert_order(
-        owner_user_id=owner_id,
-        prospect_id=prospect_id,
-        recipient_name="Unpaid Address",
-        status="no_address",
-        payment_status="pending",
-        address_request_token="tok_unpaid_addr",
-        address_request_expires_at=now + timedelta(days=5),
-        requested_at=now - timedelta(minutes=1),
-    )
     waiting_id = _insert_order(
         owner_user_id=owner_id,
         prospect_id=prospect_id,
         recipient_name="Waiting Sam",
         status="no_address",
-        payment_status="authorized",
+        payment_status="pending",
         address_request_token="tok_waiting",
         address_request_expires_at=now + timedelta(days=4),
         requested_at=now - timedelta(minutes=4),
@@ -103,9 +93,9 @@ def test_needs_attention_buckets(auth_client, prospect_id):
     expired_id = _insert_order(
         owner_user_id=owner_id,
         prospect_id=prospect_id,
-        recipient_name="Expired Hold",
+        recipient_name="Expired Link",
         status="no_address",
-        payment_status="authorized",
+        payment_status="pending",
         address_request_token="tok_expired",
         address_request_expires_at=now - timedelta(hours=1),
     )
@@ -139,10 +129,7 @@ def test_needs_attention_buckets(auth_client, prospect_id):
     )
 
     body = auth_client.get("/dashboard/needs-attention").json()
-    assert body["unpaid"] == [
-        _item(unpaid_address_id, "Unpaid Address", "no_address"),
-        _item(unpaid_id, "Unpaid Dana", "pending_payment"),
-    ]
+    assert body["unpaid"] == [_item(unpaid_id, "Unpaid Dana", "pending_payment")]
     assert body["no_address"] == [_item(waiting_id, "Waiting Sam", "no_address")]
     assert body["just_shipped"] == [_item(shipped_id, "Shipped Riley", "shipped")]
     assert expired_id not in {item["id"] for item in body["no_address"]}
@@ -194,9 +181,9 @@ def test_needs_attention_caps_each_list(auth_client, prospect_id):
         _insert_order(
             owner_user_id=owner_id,
             prospect_id=prospect_id,
-            recipient_name=f"Hold {index}",
+            recipient_name=f"Waiting {index}",
             status="no_address",
-            payment_status="authorized",
+            payment_status="pending",
             address_request_token=f"tok_cap_{index}",
             address_request_expires_at=base + timedelta(days=2),
             requested_at=base + timedelta(minutes=index),
@@ -215,5 +202,5 @@ def test_needs_attention_caps_each_list(auth_client, prospect_id):
     assert len(body["no_address"]) == 8
     assert len(body["just_shipped"]) == 8
     assert body["unpaid"][0]["recipient_name"] == "Unpaid 8"
-    assert body["no_address"][0]["recipient_name"] == "Hold 8"
+    assert body["no_address"][0]["recipient_name"] == "Waiting 8"
     assert body["just_shipped"][0]["recipient_name"] == "Ship 8"

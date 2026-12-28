@@ -14,14 +14,13 @@ from .models import GiftOrderModel, NotifyDeadLetterModel, ProspectModel, UserMo
 logger = logging.getLogger(__name__)
 
 OPS_NEW_ORDER_CONTEXT = "ops-new-order"
-MONEY_PAYMENT_STATUSES = frozenset({"paid", "authorized"})
 MAX_NOTIFY_ATTEMPTS = 8
 _ERROR_MAX = 1000
 
 
 def order_has_fulfillable_money(order: GiftOrderModel) -> bool:
     status = (getattr(order, "payment_status", None) or "").strip().lower()
-    return status in MONEY_PAYMENT_STATUSES
+    return status == "paid"
 
 
 def ops_new_order_kwargs(

@@ -234,7 +234,7 @@ export default function AnalyticsPage() {
               hint="Recipients who declined the gift"
             />
             <StatCard
-              label="Expired holds"
+              label="Expired links"
               value={summary.expired_holds}
               hint="Address links that expired before an address arrived"
             />
