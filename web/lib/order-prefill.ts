@@ -12,8 +12,6 @@ export type OrderPrefill = {
   note: string;
   addressMode: AddressMode;
   address: ShippingAddressValue;
-  /** True when name + email + note are set and shipping mode is usable → jump to Review. */
-  readyForReview: boolean;
 };
 
 function firstParam(params: URLSearchParams, key: string): string {
@@ -86,12 +84,6 @@ export function parseOrderPrefill(params: URLSearchParams): OrderPrefill {
       }
     : { ...EMPTY_SHIPPING_ADDRESS };
 
-  const shippingOk =
-    addressMode === "request" ||
-    Boolean(address.street && address.city && address.state && address.postalCode);
-
-  const readyForReview = Boolean(name && email && note && giftId && shippingOk);
-
   return {
     name,
     email,
@@ -99,6 +91,5 @@ export function parseOrderPrefill(params: URLSearchParams): OrderPrefill {
     note,
     addressMode,
     address,
-    readyForReview,
   };
 }
