@@ -44,10 +44,6 @@ class GoogleIdentity:
     # Other addresses may have changed hands since Google checked them.
     email_is_authoritative: bool
 
-    @property
-    def email_is_verified(self) -> bool:
-        return self.email_is_authoritative
-
 
 def is_configured() -> bool:
     return bool(settings.google_client_id and settings.google_client_secret)
@@ -143,23 +139,13 @@ def verify_identity(raw_id_token: str, *, nonce: str) -> GoogleIdentity:
 def user_for_identity(db: Session, identity: GoogleIdentity) -> UserModel | None:
     """Find the account for a Google user, or None if they are new. The caller commits.
 
-    Accounts are keyed by Google's ``sub``. Email is only used to find an
-    existing account the first time, and only when Google controls the address.
+    Accounts are keyed by Google's ``sub``. The email is used only the first time,
+    and only when Google controls the address.
     """
     user = db.scalar(select(UserModel).where(UserModel.google_sub == identity.sub))
     if user is not None:
-        if (
-            user.email_verified_at is None
-            and identity.email_is_authoritative
-            and user.email == identity.email
-        ):
-            user.email_verified_at = datetime.now(UTC)
         return user
-
-    if identity.email_is_authoritative:
-        return connect_by_verified_email(
-            db, provider=NAME, sub=identity.sub, email=identity.email
-        )
-    if db.scalar(select(UserModel.id).where(UserModel.email == identity.email)) is not None:
+    if not identity.email_is_authoritative:
+        # The same answer whether or not an account exists, so it reveals nothing.
         raise SignInError("google_use_email")
-    return None
+    return connect_by_verified_email(db, provider=NAME, sub=identity.sub, email=identity.email)

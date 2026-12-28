@@ -8,42 +8,43 @@ import { Button } from "@/components/ui/button";
 import { ApiError, apiFetch, fetchErrorMessage } from "@/lib/api";
 import { safeInternalPath } from "@/lib/utils";
 
-type SignupDetails = { name: string | null; email_verified: boolean };
-
 /**
  * The last step for someone new who confirmed their email with a code, a link, Google, or
  * Microsoft. The API remembers who they are in a cookie. The account is created here.
  */
 export function SignupDetailsForm() {
   const router = useRouter();
-  const [details, setDetails] = useState<SignupDetails | null>(null);
+  const [ready, setReady] = useState(false);
   const [name, setName] = useState("");
   const [company, setCompany] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // There is nothing left to finish: it timed out, or the email already has an account.
+  // Nothing left to finish: it timed out, or the email got an account another way.
   const [ended, setEnded] = useState(false);
-
-  function showError(requestError: unknown, fallback: string) {
-    setError(fetchErrorMessage(requestError, fallback));
-    setEnded(requestError instanceof ApiError && [404, 409].includes(requestError.status));
-  }
 
   useEffect(() => {
     let active = true;
-    apiFetch<SignupDetails>("/auth/signup/details", { errorMessage: "Could not load this page." })
+    apiFetch<{ name: string | null }>("/auth/signup/details", {
+      errorMessage: "Could not load this page.",
+    })
       .then((found) => {
         if (!active) return;
-        setDetails(found);
-        setName((typed) => typed || (found.name ?? ""));
+        setName(found.name ?? "");
+        setReady(true);
       })
       .catch((loadError) => {
-        if (active) showError(loadError, "Could not load this page.");
+        if (!active) return;
+        if (loadError instanceof ApiError && loadError.status === 404) {
+          // They came here without confirming an email first.
+          router.replace("/login");
+          return;
+        }
+        setError(fetchErrorMessage(loadError, "Could not load this page."));
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [router]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -58,7 +59,8 @@ export function SignupDetailsForm() {
       });
       router.replace(safeInternalPath(result.next_path));
     } catch (submitError) {
-      showError(submitError, "Could not create your account.");
+      setError(fetchErrorMessage(submitError, "Could not create your account."));
+      setEnded(submitError instanceof ApiError && [404, 409].includes(submitError.status));
       setLoading(false);
     }
   }
@@ -71,6 +73,14 @@ export function SignupDetailsForm() {
       {error}
     </p>
   ) : null;
+
+  if (!ready) {
+    return (
+      <div className="mt-6">
+        {errorBox ?? <p className="text-sm text-stone-600">Loading...</p>}
+      </div>
+    );
+  }
 
   if (ended) {
     return (
@@ -89,8 +99,7 @@ export function SignupDetailsForm() {
   return (
     <form className="mt-6 space-y-4" onSubmit={onSubmit}>
       <p className="text-sm text-stone-600">
-        {details?.email_verified ? "Your email is confirmed. " : ""}
-        Tell us who you are to create your account.
+        Your email is confirmed. Tell us who you are to create your account.
       </p>
       <AccountDetailsFields
         name={name}

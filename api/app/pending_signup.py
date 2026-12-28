@@ -20,9 +20,7 @@ from .models import PendingSignupModel, UserModel
 
 # Clerk also drops an unfinished sign-up after 2 hours.
 TTL_SECONDS = 2 * 60 * 60
-# The signup page asks only for what is missing when it is opened with this step.
 PAGE_PATH = "/signup"
-PAGE_STEP = "details"
 
 
 def cookie_name() -> str:
@@ -39,7 +37,6 @@ def create(
     db: Session,
     *,
     email: str,
-    email_verified: bool,
     name: str | None,
     next_path: str,
     google_sub: str | None = None,
@@ -53,7 +50,6 @@ def create(
         PendingSignupModel(
             token_hash=_hash(token),
             email=email,
-            email_verified=email_verified,
             name=name,
             google_sub=google_sub,
             microsoft_sub=microsoft_sub,
@@ -85,7 +81,6 @@ def finish(db: Session, token: str | None, *, name: str, company: str) -> tuple[
         return None
     email, next_path = pending.email, pending.next_path
     details = {
-        "email_verified": pending.email_verified,
         "google_sub": pending.google_sub,
         "microsoft_sub": pending.microsoft_sub,
     }

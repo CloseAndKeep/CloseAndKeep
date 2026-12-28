@@ -22,37 +22,23 @@ Go to **[https://www.closeandkeep.com](https://www.closeandkeep.com)**.
 
 In the top right, click the brown **Get started** button. You can also click **Get started** under the headline.
 
-### Step 2. Create an account
+### Step 2. Enter your email
 
-You land on **Create account** (`/signup`).
+You land on **Log in or sign up** (`/login`). It is the same page for new and existing accounts.
 
-![Create account form](images/02-signup.png)
+Enter an inbox you can open now and click **Continue with email**, or use **Sign in with Google** or **Sign in with Microsoft**.
 
-Fill in:
-
-| Field | Rules |
-|--------|--------|
-| **Name** | Required |
-| **Company** | Required |
-| **Email** | Use an inbox you can open now |
-
-Click **Create account**, or use **Sign in with Google** if you see it. (Older screenshots show password fields. There are no passwords any more.)
-
-### Step 3. Verify your email
+### Step 3. Type the code
 
 1. Open the message from CloseAndKeep.
-2. Type the 6-digit code on the page you already have open and click **Verify email**. You are now logged in. Or click **Verify email** in the message, then again on the page that opens.
+2. Type the 6-digit code on the page you already have open and click **Log in**. Or click **Log in** in the message, then again on the page that opens.
 3. If nothing arrives, check spam, then click **Send it again or change the email**.
 
-The code and link work once and expire after 10 minutes. If you open the link on a different device, enter your email again.
+The code and link work once and expire after 10 minutes. If you open the link on a different device, enter your email again. Google and Microsoft skip this step.
 
-### Step 4. Logging in later
+### Step 4. Create your account
 
-Go to **[https://www.closeandkeep.com/login](https://www.closeandkeep.com/login)** (or click **Log in** on the homepage).
-
-![Login page](images/03-login.png)
-
-Enter your email and click **Continue with email**, then open the link we send you. Or use Google.
+The first time, you land on **Create account** (`/signup`). Enter your **Name** and **Company** and click **Create account**. You are now logged in. Next time you skip this step.
 
 ### Step 5. You land on the Dashboard
 

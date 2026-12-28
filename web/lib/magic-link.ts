@@ -30,7 +30,7 @@ export function forgetLoginEmail() {
 }
 
 /** A login email waiting for its code. `requestId` ties the code to this browser. */
-export type PendingLogin = { requestId: string; email: string; isSignup: boolean };
+export type PendingLogin = { requestId: string; email: string };
 
 const PENDING_KEY = "closeandkeep_pending_login";
 const PENDING_MS = 10 * 60 * 1000;
@@ -64,5 +64,5 @@ export function clearPendingLogin() {
 /** What the API answers to a login code or link. New people still owe a name and company. */
 export type LoginResult = { status: "ok"; next_path: string } | { status: "details_required" };
 
-/** The signup page asks only for the name and company when opened with this step. */
-export const SIGNUP_DETAILS_PATH = "/signup?step=details";
+/** Asks someone new for their name and company, then creates the account. */
+export const SIGNUP_PATH = "/signup";

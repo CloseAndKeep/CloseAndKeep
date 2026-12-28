@@ -54,7 +54,7 @@ See `.env.example` for the full list. Important knobs:
 
 **Auth**
 
-- `POST /auth/verify-email`, `POST /auth/resend-verification`, `POST /auth/logout`, `GET /auth/me`
+- `POST /auth/logout`, `GET /auth/me`
 - `POST /auth/magic-link` — emails a one-time login link and 6-digit code; `POST /auth/magic-link/confirm` uses the link and `POST /auth/magic-link/code` uses the code (both log in, or answer `details_required` when someone new still owes a name and company)
 - `GET /auth/signup/details` — what we know about the unfinished sign-up in this browser; `POST /auth/signup/details` adds the name and company and creates the account
 - `{provider}` is `google` or `microsoft`

@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
-from conftest import SIGNUP_DETAILS_PAGE, create_unverified_user, finish_signup, signup
+from conftest import SIGNUP_PAGE, create_unverified_user, finish_signup, signup
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
@@ -162,7 +162,7 @@ def _sign_in(client, google, **params) -> str:
 
 def _sign_up(client, google, **params) -> str:
     """First sign-in with a new Google account. Returns the page to open next."""
-    assert _sign_in(client, google, **params) == SIGNUP_DETAILS_PAGE
+    assert _sign_in(client, google, **params) == SIGNUP_PAGE
     return finish_signup(client)
 
 
@@ -291,12 +291,12 @@ def test_longest_next_path_still_fits_in_a_cookie():
 
 
 def test_new_user_is_created_and_signed_in(client, google):
-    assert _sign_in(client, google) == SIGNUP_DETAILS_PAGE
+    assert _sign_in(client, google) == SIGNUP_PAGE
     # No account until they fill in the rest.
     assert _user("rep@gmail.com") is None
     assert client.get("/auth/me").status_code == 401
     details = client.get("/auth/signup/details").json()
-    assert details == {"name": "Riley Rep", "email_verified": True}
+    assert details == {"name": "Riley Rep"}
     assert finish_signup(client, name="Riley R", company="Acme") == "/dashboard"
     me = client.get("/auth/me").json()
     assert me["email"] == "rep@gmail.com"
@@ -357,7 +357,7 @@ def test_wrong_or_missing_state_is_rejected(client, google, make_client):
 
 def test_state_works_only_once(client, google):
     url = _start(client).headers["location"]
-    assert _callback(client, google, url) == SIGNUP_DETAILS_PAGE
+    assert _callback(client, google, url) == SIGNUP_PAGE
     assert "error=google_expired" in _callback(client, google, url)
 
 
@@ -426,13 +426,20 @@ def test_workspace_email_is_linked(client, google, make_client):
     assert browser.get("/auth/me").json()["email"] == "rep@acme.com"
 
 
-def test_email_google_does_not_control_is_not_linked(client, google, make_client):
-    signup(client, "rep@acme.com")
-    google.user(email="rep@acme.com")
-    browser = make_client()
-    assert "error=google_use_email" in _sign_in(browser, google)
-    assert browser.get("/auth/me").status_code == 401
-    assert _user("rep@acme.com").google_sub is None
+def test_email_google_does_not_control_is_refused(client, google, make_client):
+    """The answer is the same with and without an account, so it reveals nothing."""
+    signup(client, "known@acme.com")
+    answers = []
+    for email in ("known@acme.com", "unknown@acme.com"):
+        google.user(sub=f"g-{email}", email=email)
+        browser = make_client()
+        answers.append(_sign_in(browser, google))
+        assert browser.get("/auth/signup/details").status_code == 404
+        assert browser.get("/auth/me").status_code == 401
+    assert answers[0] == answers[1]
+    assert "error=google_use_email" in answers[0]
+    assert _user("known@acme.com").google_sub is None
+    assert _user("unknown@acme.com") is None
 
 
 def test_unverified_account_goes_to_the_real_owner(client, google):
@@ -442,51 +449,6 @@ def test_unverified_account_goes_to_the_real_owner(client, google):
     me = client.get("/auth/me").json()
     assert me["user_id"] == user_id
     assert (me["name"], me["company"]) == ("Riley Rep", "Acme")
-
-
-def test_new_account_must_verify_an_email_google_does_not_control(client, google):
-    google.user(email="rep@acme.com")
-    assert _sign_up(client, google).startswith("/check-email?email=rep%40acme.com")
-    assert client.get("/auth/me").status_code == 401
-    # Signing in again does not get around it.
-    assert "/check-email" in _sign_in(client, google)
-    assert client.get("/auth/me").status_code == 401
-
-
-def test_real_owner_replaces_an_unproven_google_account(client, google, make_client):
-    google.user(sub="g-old", email="rep@acme.com")
-    _sign_up(client, google)
-    google.user(sub="g-owner", email="rep@acme.com", hd="acme.com")
-    owner = make_client()
-    assert _sign_up(owner, google) == "/dashboard"
-    assert _user("rep@acme.com").google_sub == "g-owner"
-
-
-@pytest.fixture
-def verify_token(monkeypatch):
-    """Capture verification emails. Returns the newest token."""
-    urls: list[str] = []
-    monkeypatch.setattr(
-        "app.main.send_email_verification", lambda **kw: urls.append(kw["verify_url"]) or True
-    )
-    return lambda: urls[-1].split("token=")[1]
-
-
-def test_verifying_the_email_removes_an_unproven_google_login(
-    client, google, make_client, verify_token
-):
-    """A stranger's Google account must not survive the owner's verification click."""
-    google.user(sub="g-stranger", email="rep@acme.com")
-    _sign_up(client, google)
-    owner = make_client()
-    resp = owner.post("/auth/verify-email", json={"token": verify_token()})
-    assert resp.json()["next_path"] == "/profile?google=reconnect"
-    assert owner.get("/auth/me").json()["google_connected"] is False
-    assert "error=google_use_email" in _sign_in(client, google)
-    assert client.get("/auth/me").status_code == 401
-    # The owner can connect Google again.
-    google.user(sub="g-owner", email="rep@acme.com")
-    assert _link(owner, google) == f"{WEB}/profile?google=connected"
 
 
 def test_reused_email_does_not_take_over_a_connected_account(client, google, make_client):

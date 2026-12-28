@@ -8,8 +8,8 @@ CloseAndKeep helps sales teams send cookie gifts after a pitch, track prospects,
 
 ## Getting started
 
-1. Go to **Get started** and enter your name, company, and email, then click **Create account**. Or click **Sign in with Google** or **Sign in with Microsoft**, then enter your name and company and click **Create account**. If you log in with an email that has no account yet, we ask for the same two things.
-2. We email you a 6-digit code. Type it on the page you already have open and click **Verify email**. You are now logged in. Or click **Verify email** in the message, then again on the page that opens. The code and link work once and expire after 10 minutes. The code only works in the browser where you asked for it. If you open the link on a different device, enter your email again. With Google you usually skip this step; we only email you if your address is not Gmail or Google Workspace.
+1. Click **Log in**, **Get started**, or **Send cookies**. They all open the same page. Enter your email and click **Continue with email**, or click **Sign in with Google** or **Sign in with Microsoft**.
+2. If you used your email, we send you a 6-digit code. Type it on the page you already have open and click **Log in**. Or click **Log in** in the message, then again on the page that opens. The code and link work once and expire after 10 minutes. The code only works in the browser where you asked for it. If you open the link on a different device, enter your email again. If you are new, we then ask for your name and company. Click **Create account** and you are logged in. If your Google account does not use a Gmail or Google Workspace address, log in with your email first, then connect Google from **Profile**.
 3. You’ll land on the **Dashboard**.
 4. From the left nav you can use **Prospects**, **Orders**, **Analytics**, **Integrations**, **AI connections**, **Payments**, **API keys**, and **Profile**. Admins also see **Admin**.
 

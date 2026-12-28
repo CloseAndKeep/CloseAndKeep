@@ -23,7 +23,7 @@ const errorMessages: Record<string, (label: string) => string> = {
   unavailable: (label) =>
     `${label} sign-in is not available right now. Use your email instead.`,
   use_email: (label) =>
-    `You already have an account with this email. Log in with your email, then connect ${label} from your Profile.`,
+    `${label} could not confirm your email. Log in with your email instead. You can then connect ${label} from your Profile.`,
   other_account: (label) =>
     `This email's account is connected to a different ${label} account. Log in with that ${label} account or your email.`,
   in_use: (label) => `That ${label} account is already connected to another CloseAndKeep account.`,
