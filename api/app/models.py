@@ -227,6 +227,17 @@ class CrmReminderEventModel(Base):
     )
 
 
+class PromoCodeModel(Base):
+    __tablename__ = "promo_codes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    # In capitals.
+    code: Mapped[str] = mapped_column(String(40), unique=True, nullable=False)
+    discount_percentage: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Turning a code off sets this to now.
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class GiftOrderModel(Base):
     __tablename__ = "gift_orders"
 
@@ -261,10 +272,14 @@ class GiftOrderModel(Base):
     stripe_checkout_session_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     # The latest charge, whether it went through or not. The rest is in Stripe's API.
     stripe_payment_intent_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
-    # Set when the seller places the order: when, the price they saw, and the card to charge.
+    # Set when the seller places the order: when, the price they saw, the card to charge and
+    # any promo code, which is already taken off the price.
     placed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     price_cents: Mapped[int | None] = mapped_column(Integer, nullable=True)
     stripe_payment_method_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    promo_code_id: Mapped[int | None] = mapped_column(
+        ForeignKey("promo_codes.id", name="fk_gift_orders_promo_code_id"), nullable=True
+    )
     stripe_price_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     address_request_token: Mapped[str | None] = mapped_column(
         String(64), nullable=True, unique=True, index=True

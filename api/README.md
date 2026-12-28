@@ -83,9 +83,9 @@ See `.env.example` for the full list. Important knobs:
 
 **Placing an order** (browser session of the seller who made it; API keys are refused)
 
-- `GET /order-quote` — price and saved card for the order form; saves nothing
+- `GET /order-quote` — price and saved card for the order form, with an optional `promo_code`; saves nothing
 - `POST /gift-orders/place` — create and place a gift from the order form; charges nothing
-- `GET /reviews/{numbers}` — gifts, total and saved card; `numbers` is one order number, or several separated by commas
+- `GET /reviews/{numbers}` — gifts, total and saved card, with an optional `promo_code`; `numbers` is one order number, or several separated by commas
 - `POST /reviews/{numbers}/place` — place the orders; charges nothing
 - `POST /reviews/{numbers}/card` — use another card after one didn't work; charges nothing
 - `POST /gift-orders/{id}/approval`, `…/approval/check` — approve a charge the bank stopped
@@ -124,6 +124,7 @@ See `.env.example` for the full list. Important knobs:
 
 - `GET /admin/gift-orders`, `GET|PATCH /admin/gift-orders/{id}`
 - `POST /admin/gift-orders/{id}/charge` — charge the card for one gift, right before ordering it. The only place a charge starts.
+- `GET|POST /admin/promo-codes`, `PATCH /admin/promo-codes/{id}` — list and make promo codes, and change when one ends
 
 ## Payments behavior (as built)
 
@@ -141,7 +142,7 @@ A card is charged when our team presses **Charge card** on a gift, right before 
 
 - Session storage is database-backed (`sessions` table).
 - Gift ids accepted by the API are defined in `app/config.py` (`GIFT_CATALOG`).
-- Alembic migrations live in `alembic/versions/` (through `0038_order_placing`).
+- Alembic migrations live in `alembic/versions/` (through `0039_promo_codes`).
 - Rate limits: in-process by default; set `REDIS_URL` when running multiple workers/instances.
 - Ops new-order Resend failures are retried hourly by the Render cron `closeandkeep-notify-dead-letters` (`python -m app.jobs.notify_dead_letters`). You can also `POST /internal/jobs/notify-dead-letters` with `CRON_SECRET`.
 - `REGIFT_WINDOW_DAYS` (default 90) skips a second auto-order to the same person inside that window.

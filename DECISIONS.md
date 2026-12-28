@@ -127,4 +127,7 @@ Locked behaviors after medium-severity review:
 - **Card problems:** a declined gift isn't sent until the seller adds a card that works. The new card also replaces the old one on their other unpaid gifts. Fixing the card doesn't charge it; an admin still presses **Charge card**. The exception is a bank that asks the seller to approve a charge the team already started: approving completes that charge.
 - **Double clicks:** an identical order (same gift, prospect, address and note) sent again within 2 minutes returns the first one instead of making another.
 - **Lost answers:** the gift stays `charging`. Pressing **Charge card** again looks the charge up, or sends the same request with the same idempotency key, so it can't charge twice. There is no background job for this.
-- **No promo codes.** They were built and taken out before release. If they come back, a code only needs to lower the `price_cents` saved on each order.
+- **Promo codes:** ours, in `promo_codes`, made on an admin page. Stripe could store them, but it doesn't take codes off a payment intent, [so we'd do the math anyway](https://docs.stripe.com/payments/advanced/discounts), and it wouldn't know which orders used one. The lower price is saved in `price_cents` when the order is placed, and the code in `gift_orders.promo_code_id`.
+  - **Percent off only**, so each gift in a CSV file gets its own discount and there's nothing to split.
+  - **Codes are turned off, not deleted,** by setting `expires_at` to now, and their percentage can't change. So an order always shows the discount it really got.
+  - **No limits on uses** for now.

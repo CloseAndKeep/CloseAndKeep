@@ -91,7 +91,7 @@ const TROUBLESHOOTING = [
   },
   {
     problem: "The AI gives you a link instead of placing the order",
-    fix: "You don’t have a saved card. Open the link, add a card and tick “Save this card”. Next time, the AI can place the order when you say yes.",
+    fix: "You don’t have a saved card. Open the link, add a card and tick “Save this payment method”. Next time, the AI can place the order when you say yes.",
   },
   {
     problem: "The recipient didn’t get the address email",

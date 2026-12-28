@@ -114,7 +114,7 @@ Reuse existing HTTP handlers; do not invent a second order model.
 
 The MCP server **cannot** see chat turns, so a single `create_gift_order` tool cannot enforce “seller said yes.” Ship **two-step tools from day one**:
 
-1. `draft_gift_order` — validates fields, stores a short-lived draft (TTL ~10 minutes), returns a human-readable summary, `draft_id`, `total_cents` and `card_last4`.
+1. `draft_gift_order` — validates fields, stores a short-lived draft (TTL ~10 minutes), returns a human-readable summary, `draft_id`, `total_cents` and `card_last4`. Takes an optional `promo_code`.
 2. `confirm_gift_order` — only accepts a valid, unexpired, unused `draft_id` for this access token’s user, with the total and card from that draft. It refuses if the price or saved card changed since. Then it calls existing `POST /gift-orders` and places the order.
 
 A connection made with an API key (`cak_`) works the same way.

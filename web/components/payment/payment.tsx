@@ -1,5 +1,6 @@
 "use client";
 
+import { CreditCard } from "lucide-react";
 import { FormEvent, useState } from "react";
 import {
   CardError,
@@ -38,17 +39,19 @@ export function Payment(props: PaymentProps) {
 
   return (
     <>
-      <h2 className="mb-4 font-display text-xl text-espresso">Card</h2>
+      <h2 className="mb-2 text-sm font-medium text-espresso">Payment method</h2>
       {saved.card_label && !useOtherCard ? (
         <SubmitForm {...props} onSubmitCard={() => submitCard({})}>
-          <p className="text-sm">
-            <span className="mr-3 font-medium text-espresso">{saved.card_label}</span>
+          <p className="flex items-center gap-3 rounded-xl border border-stone-300 bg-white px-3 py-3 text-sm">
+            <CreditCard className="h-5 w-5 shrink-0 text-stone-500" aria-hidden />
+            <span className="min-w-0 flex-1 text-espresso">{saved.card_label}</span>
             <button
               type="button"
+              aria-label="Use a different card"
               className="font-medium text-wood-dark hover:underline"
               onClick={() => setUseOtherCard(true)}
             >
-              Use a different card
+              Change
             </button>
           </p>
         </SubmitForm>
@@ -116,7 +119,7 @@ function SubmitForm({
     <form onSubmit={onSubmit}>
       {children}
       {error ? <CardError message={error} /> : null}
-      <Button type="submit" className="mt-5" disabled={submitting}>
+      <Button type="submit" className="mt-5 w-full py-3" disabled={submitting}>
         {submitting ? action.working : action.label}
       </Button>
     </form>

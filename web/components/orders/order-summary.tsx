@@ -6,19 +6,40 @@ export const ORDER_PANEL = "rounded-2xl border border-stone-200/90 bg-white/90 s
 
 export function OrderSummary({
   totalCents,
+  discountCents = 0,
+  promo,
   children,
 }: {
   /** Null until the price is known. */
   totalCents: number | null;
+  /** What a promo code took off. The total already includes it. */
+  discountCents?: number;
+  /** The promo code box, while a code can still be used. */
+  promo?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
-    <aside className={`space-y-4 p-6 text-sm ${ORDER_PANEL}`}>
-      <p className="flex items-baseline justify-between font-medium text-espresso">
-        <span>Total</span>
-        <span>{totalCents === null ? "—" : formatMoney(totalCents)}</span>
+    <aside className={`p-6 text-sm ${ORDER_PANEL}`}>
+      <div className="space-y-3">
+        {totalCents !== null && promo ? (
+          <p className="flex items-baseline justify-between text-stone-600">
+            <span>Subtotal</span>
+            <span>{formatMoney(totalCents + discountCents)}</span>
+          </p>
+        ) : null}
+        {promo}
+      </div>
+      <p
+        className={`flex items-baseline justify-between text-espresso ${
+          promo ? "mt-4 border-t border-stone-200 pt-4" : ""
+        }`}
+      >
+        <span className="text-base font-medium">Total</span>
+        <span className="text-2xl font-semibold tracking-tight">
+          {totalCents === null ? "—" : formatMoney(totalCents)}
+        </span>
       </p>
-      <div className="border-t border-stone-100 pt-4">{children}</div>
+      <div className="mt-6">{children}</div>
     </aside>
   );
 }

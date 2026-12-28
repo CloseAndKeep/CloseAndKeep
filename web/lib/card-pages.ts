@@ -29,7 +29,8 @@ export function cardPageSecurityPolicy(pathname: string, nonce: string): string 
     // `next dev` evaluates code to hot reload.
     `script-src 'self' 'nonce-${nonce}' ${stripeScripts} ${googleScript}${isDev ? " 'unsafe-eval'" : ""}`,
     `frame-src ${stripeScripts} https://hooks.stripe.com`,
-    `connect-src 'self' https://api.stripe.com ${googleApi} ${apiOrigin}${isDev ? " ws:" : ""}`.trim(),
+    // Stripe reads the font for its card form from Google Fonts.
+    `connect-src 'self' https://api.stripe.com https://fonts.googleapis.com ${googleApi} ${apiOrigin}${isDev ? " ws:" : ""}`.trim(),
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https://*.stripe.com",
     "font-src 'self' data:",
