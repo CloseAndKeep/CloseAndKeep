@@ -35,6 +35,7 @@ export default function ProspectsPage() {
   const [prospects, setProspects] = useState<Prospect[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -89,14 +90,16 @@ export default function ProspectsPage() {
   async function onCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
+    setNotice(null);
     setCreating(true);
     try {
-      await apiFetch("/prospects", {
+      const saved = await apiFetch<Prospect & { reused: boolean }>("/prospects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...form, deal_status: "open" }),
         errorMessage: "Unable to create prospect.",
       });
+      setNotice(saved.reused ? `${saved.name} (${saved.email}) is already in your prospects.` : null);
       setForm({ name: "", email: "" });
       setProspects(await loadProspects());
     } catch (createError) {
@@ -201,6 +204,11 @@ export default function ProspectsPage() {
         <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
           {error}
         </div>
+      ) : null}
+      {notice ? (
+        <p role="status" className="mb-4 rounded-xl bg-wood/10 px-3 py-2 text-sm text-wood-dark">
+          {notice}
+        </p>
       ) : null}
 
       <div className="overflow-x-auto rounded-2xl border border-stone-200/90 bg-white/90 shadow-sm">
