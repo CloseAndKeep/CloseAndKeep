@@ -17,7 +17,7 @@ from google.oauth2 import id_token as google_id_token
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .accounts import user_for_verified_email
+from .accounts import connect_by_verified_email
 from .config import settings
 from .models import UserModel
 from .oidc import (
@@ -43,6 +43,10 @@ class GoogleIdentity:
     # True only when Google controls the address (Gmail or Google Workspace).
     # Other addresses may have changed hands since Google checked them.
     email_is_authoritative: bool
+
+    @property
+    def email_is_verified(self) -> bool:
+        return self.email_is_authoritative
 
 
 def is_configured() -> bool:
@@ -136,8 +140,8 @@ def verify_identity(raw_id_token: str, *, nonce: str) -> GoogleIdentity:
 # --- Matching a Google user to an account ------------------------------------
 
 
-def user_for_identity(db: Session, identity: GoogleIdentity) -> UserModel:
-    """Find or create the account for a Google user. The caller commits.
+def user_for_identity(db: Session, identity: GoogleIdentity) -> UserModel | None:
+    """Find the account for a Google user, or None if they are new. The caller commits.
 
     Accounts are keyed by Google's ``sub``. Email is only used to find an
     existing account the first time, and only when Google controls the address.
@@ -153,13 +157,9 @@ def user_for_identity(db: Session, identity: GoogleIdentity) -> UserModel:
         return user
 
     if identity.email_is_authoritative:
-        return user_for_verified_email(
-            db, provider=NAME, sub=identity.sub, email=identity.email, name=identity.name
+        return connect_by_verified_email(
+            db, provider=NAME, sub=identity.sub, email=identity.email
         )
     if db.scalar(select(UserModel.id).where(UserModel.email == identity.email)) is not None:
         raise SignInError("google_use_email")
-    user = UserModel(
-        email=identity.email, google_sub=identity.sub, name=identity.name, role="user"
-    )
-    db.add(user)
-    return user
+    return None

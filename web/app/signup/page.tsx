@@ -1,19 +1,15 @@
-"use client";
-
-import { useState } from "react";
-import Link from "next/link";
-import { MagicLinkForm } from "@/components/auth/magic-link-form";
-import { ProviderSignInSection } from "@/components/auth/provider-sign-in-buttons";
+import { SignupDetailsForm } from "@/components/auth/signup-details-form";
+import { SignupForm } from "@/components/auth/signup-form";
 import { BrandLogo } from "@/components/brand-logo";
 import { safeInternalPath } from "@/lib/utils";
 
-/** Read on click, not while rendering, so this page can stay static for search engines. */
-function getNextPath() {
-  return safeInternalPath(new URLSearchParams(window.location.search).get("next"));
-}
-
-export default function SignupPage() {
-  const [error, setError] = useState<string | null>(null);
+/** Reads the address on the server, so the right form shows from the start. */
+export default function SignupPage({
+  searchParams,
+}: {
+  searchParams: { step?: string | string[]; next?: string | string[] };
+}) {
+  const next = Array.isArray(searchParams.next) ? searchParams.next[0] : searchParams.next;
 
   return (
     <main className="bg-cream px-4 py-16">
@@ -22,20 +18,11 @@ export default function SignupPage() {
           <BrandLogo priority />
         </div>
         <h1 className="font-display text-3xl text-espresso">Create account</h1>
-        <p className="mt-2 text-sm text-stone-600">
-          Start tracking prospects and gift follow-ups in one place.
-        </p>
-
-        <MagicLinkForm isSignup getNextPath={getNextPath} error={error} onError={setError} />
-
-        <ProviderSignInSection getNextPath={getNextPath} />
-
-        <p className="mt-4 text-sm text-stone-600">
-          Already have an account?{" "}
-          <Link className="font-medium text-wood-dark hover:underline" href="/login">
-            Sign in
-          </Link>
-        </p>
+        {searchParams.step === "details" ? (
+          <SignupDetailsForm />
+        ) : (
+          <SignupForm nextPath={safeInternalPath(next)} />
+        )}
       </div>
     </main>
   );

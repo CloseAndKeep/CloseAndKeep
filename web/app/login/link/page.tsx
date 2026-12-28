@@ -3,14 +3,17 @@
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AccountDetailsFields } from "@/components/auth/account-details-fields";
 import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
 import { ApiError, apiFetch, fetchErrorMessage } from "@/lib/api";
-import { clearPendingLogin, forgetLoginEmail, rememberedLoginEmail } from "@/lib/magic-link";
+import {
+  clearPendingLogin,
+  forgetLoginEmail,
+  rememberedLoginEmail,
+  SIGNUP_DETAILS_PATH,
+  type LoginResult,
+} from "@/lib/magic-link";
 import { safeInternalPath } from "@/lib/utils";
-
-type ConfirmResponse = { status: "ok"; next_path: string } | { status: "details_required" };
 
 /**
  * Where the emailed link opens. The link is used only when the button is clicked, because
@@ -22,9 +25,6 @@ export default function LoginLinkPage() {
   const [email, setEmail] = useState("");
   const [askEmail, setAskEmail] = useState(false);
   const [isSignup, setIsSignup] = useState(false);
-  const [name, setName] = useState("");
-  const [company, setCompany] = useState("");
-  const [needsDetails, setNeedsDetails] = useState(false);
   const [expired, setExpired] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -47,24 +47,17 @@ export default function LoginLinkPage() {
     setError(null);
     setLoading(true);
     try {
-      const result = await apiFetch<ConfirmResponse>("/auth/magic-link/confirm", {
+      const result = await apiFetch<LoginResult>("/auth/magic-link/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, email, ...(needsDetails ? { name, company } : {}) }),
+        body: JSON.stringify({ token, email }),
         errorMessage: "Could not log in.",
       });
-      if (result.status === "ok") {
-        forgetLoginEmail();
-        clearPendingLogin();
-        router.replace(safeInternalPath(result.next_path));
-        return;
-      }
-      if (needsDetails) {
-        setError("Enter your name and company.");
-      }
-      setNeedsDetails(true);
-      setAskEmail(false);
-      setLoading(false);
+      forgetLoginEmail();
+      clearPendingLogin();
+      router.replace(
+        result.status === "ok" ? safeInternalPath(result.next_path) : SIGNUP_DETAILS_PATH,
+      );
     } catch (submitError) {
       if (submitError instanceof ApiError && submitError.status === 400) {
         setExpired(true);
@@ -87,20 +80,18 @@ export default function LoginLinkPage() {
           <BrandLogo priority />
         </div>
         <h1 className="font-display text-3xl text-espresso">
-          {expired ? "Link expired" : needsDetails ? "Finish your account" : isSignup ? "Verify your email" : "Log in"}
+          {expired ? "Link expired" : isSignup ? "Verify your email" : "Log in"}
         </h1>
         <p className="mt-2 text-sm text-stone-600">
           {expired
             ? "This link has expired or was already used."
-            : needsDetails
-              ? "Your email is confirmed. Tell us who you are to create your account."
-              : askEmail
-                ? "Enter the email this link was sent to."
-                : token
-                  ? isSignup
-                    ? `Click below to verify ${email} and open your account.`
-                    : `Click below to finish logging in as ${email}.`
-                  : "Open the link in your email to log in."}
+            : askEmail
+              ? "Enter the email this link was sent to."
+              : token
+                ? isSignup
+                  ? `Click below to verify ${email} and open your account.`
+                  : `Click below to finish logging in as ${email}.`
+                : "Open the link in your email to log in."}
         </p>
 
         {expired || !token ? (
@@ -128,21 +119,13 @@ export default function LoginLinkPage() {
                 />
               </div>
             ) : null}
-            {needsDetails ? (
-              <AccountDetailsFields
-                name={name}
-                company={company}
-                onNameChange={setName}
-                onCompanyChange={setCompany}
-              />
-            ) : null}
             {error ? (
               <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
                 {error}
               </p>
             ) : null}
             <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? "One moment..." : needsDetails ? "Create account" : isSignup ? "Verify email" : "Log in"}
+              {loading ? "One moment..." : isSignup ? "Verify email" : "Log in"}
             </Button>
           </form>
         )}

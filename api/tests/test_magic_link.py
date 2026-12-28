@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from conftest import create_unverified_user, signup
+from conftest import create_unverified_user, finish_signup, signup
 from sqlalchemy import func, select, update
 
 from app import magic_link
@@ -36,10 +36,8 @@ def _request(client, outbox, email="rep@acme.com", **extra) -> str:
     return parse_qs(url.fragment)["token"][0]
 
 
-def _confirm(client, token: str, email="rep@acme.com", **details):
-    return client.post(
-        "/auth/magic-link/confirm", json={"token": token, "email": email, **details}
-    )
+def _confirm(client, token: str, email="rep@acme.com"):
+    return client.post("/auth/magic-link/confirm", json={"token": token, "email": email})
 
 
 def _user_count() -> int:
@@ -61,13 +59,11 @@ def test_signup_creates_the_account_only_when_the_link_is_used(client, outbox):
 
 
 def test_new_email_on_login_is_asked_for_details_first(client, outbox):
-    token = _request(client, outbox)
+    token = _request(client, outbox, next="/orders")
     assert _confirm(client, token).json() == {"status": "details_required"}
-    assert _confirm(client, token, name="Riley", company="  ").json()["status"] == "details_required"
     assert client.get("/auth/me").status_code == 401
     assert _user_count() == 0
-    # Asking for details does not use up the link.
-    assert _confirm(client, token, **DETAILS).json()["status"] == "ok"
+    assert finish_signup(client) == "/orders"
     assert client.get("/auth/me").json()["company"] == "Acme"
 
 
@@ -187,7 +183,7 @@ def test_unverified_account_goes_to_the_real_owner(client, outbox):
     user_id = create_unverified_user("rep@acme.com", name="Attacker")
     token = _request(client, outbox)
     assert _confirm(client, token).json()["status"] == "details_required"
-    assert _confirm(client, token, **DETAILS).json()["status"] == "ok"
+    finish_signup(client)
     me = client.get("/auth/me").json()
     assert me["user_id"] == user_id
     assert (me["name"], me["company"]) == ("Riley Rep", "Acme")
@@ -203,10 +199,8 @@ def _request_code(client, outbox, email="rep@acme.com", **extra) -> tuple[str, s
     return resp.json()["request_id"], outbox[-1]["code"]
 
 
-def _enter(client, request_id: str, code: str, **details):
-    return client.post(
-        "/auth/magic-link/code", json={"request_id": request_id, "code": code, **details}
-    )
+def _enter(client, request_id: str, code: str):
+    return client.post("/auth/magic-link/code", json={"request_id": request_id, "code": code})
 
 
 def _wrong(code: str) -> str:
@@ -236,11 +230,11 @@ def test_code_for_a_new_email_asks_for_details_first(client, outbox):
     request_id, code = _request_code(client, outbox)
     for _ in range(4):
         assert _enter(client, request_id, _wrong(code)).status_code == 400
-    # A right code does not run out of tries while the details are filled in.
     assert _enter(client, request_id, code).json() == {"status": "details_required"}
-    assert _enter(client, request_id, code, name="Riley").json()["status"] == "details_required"
     assert _user_count() == 0
-    assert _enter(client, request_id, code, **DETAILS).json()["status"] == "ok"
+    # The code is used up, but the sign-up can still be finished.
+    assert _enter(client, request_id, code).status_code == 400
+    assert finish_signup(client) == "/dashboard"
 
 
 def test_code_works_only_in_the_browser_that_asked(client, outbox, make_client):

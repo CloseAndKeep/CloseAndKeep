@@ -416,3 +416,13 @@ def make_order_payload(prospect_id: int, gift_id: str = "cookies-4") -> dict:
         "shipping_address": "123 Main St\nSpringfield, IL 62704",
         "note": "Thanks for the great meeting!",
     }
+
+
+SIGNUP_DETAILS_PAGE = "http://localhost:3000/signup?step=details"
+
+
+def finish_signup(client, name="Riley Rep", company="Acme") -> str:
+    """Fill in the signup page after confirming an email. Returns the page to open next."""
+    resp = client.post("/auth/signup/details", json={"name": name, "company": company})
+    assert resp.status_code == 200, resp.text
+    return resp.json()["next_path"]
