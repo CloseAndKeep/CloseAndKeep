@@ -1,0 +1,84 @@
+USER_GUIDE.md
+  s_47a5a650069fc8::t_d9a68e9507ce94 25,27
+web/app/(dashboard)/review/[orders]/review-order.tsx
+  s_47a5a650069fc8::t_d5285417997e62 135
+  s_47a5a650069fc8::t_0d0dc512ec8158 3-5,7-14,26,28,36,42,48-49,58,61-75,78,86,95,97-98,108,122-125,130-134,137-158,195,197-211,215,217-220
+  s_47a5a650069fc8::t_9ce47fd1a39cce 136
+docs/ai-helper-order-cookies.md
+  s_47a5a650069fc8::t_020340f4225991 29,50
+web/components/orders/order-summary.tsx
+  s_47a5a650069fc8::t_7c77ee4a812372 1-24
+api/app/orders.py
+  s_47a5a650069fc8::t_0ef1586df44dd9 13,29-31,123-149
+web/components/payment/card-form.tsx
+  s_47a5a650069fc8::t_e9c7674c3b1a57 76-83,92
+DECISIONS.md
+  s_47a5a650069fc8::t_902b1a17be45f9 112,117
+api/app/config.py
+  s_47a5a650069fc8::t_423c38f07379ef 75-76
+api/app/main.py
+  s_47a5a650069fc8::t_7c7867f5a2eed0 124,481,510-525,2129-2139,2160,2191-2197,2206,2245-2285
+web/components/orders/order-placed.tsx
+  s_47a5a650069fc8::t_6e4b32f719418a 1-22
+web/app/(dashboard)/orders/page.tsx
+  s_47a5a650069fc8::t_6b3fbf5a79f6ca 218
+  s_47a5a650069fc8::t_96642ae544cf65 4,6-7,11,22,39-47,101,105,110-114,164,185,189
+api/.env.example
+  s_47a5a650069fc8::t_d9cba407fe6c0f 37-38
+.cursor/rules/web.mdc
+  s_47a5a650069fc8::t_c52875b836cdad 16
+web/app/(dashboard)/analytics/page.tsx
+  s_47a5a650069fc8::t_e833cd19c8ab60 5,128,132
+web/middleware.ts
+  s_47a5a650069fc8::t_a89666305a8648 30
+web/app/(dashboard)/prospects/[id]/page.tsx
+  s_47a5a650069fc8::t_ee11329279dcc7 6,93-94,98
+web/components/orders/gift-order-form.tsx
+  s_47a5a650069fc8::t_cb3fcee6696b75 3,5-15,18,34-36,53-58,61,63-67,100-124,127-129,131-133,135-147,150-164,166-170,174-175,177-182,185,272-282,303,305-320
+SoftwareRequirements.MD
+  s_47a5a650069fc8::t_d4baf53dd9eb06 275
+Architecture.MD
+  s_47a5a650069fc8::t_6767960baf33a6 516-517
+Test.MD
+  s_47a5a650069fc8::t_8837b4cde4ff03 148,250
+TaskList.MD
+  s_47a5a650069fc8::t_22eb7115eac7cb 178
+api/tests/test_order_form.py
+  s_47a5a650069fc8::t_e75bfd397caad4 1-223
+api/tests/test_review.py
+  s_47a5a650069fc8::t_7ff226a24fc690 72
+web/app/(dashboard)/orders/[id]/page.tsx
+  s_47a5a650069fc8::t_e90f7cd7fc29ee 6,118-119,206-208
+web/lib/card-pages.ts
+  s_47a5a650069fc8::t_4ce0c39d7d3580 1-2,5-6,13,17,21-25,30,32
+web/components/orders/new-order-link.tsx
+  s_47a5a650069fc8::t_1345ac669b3fb7 1-19
+web/app/(dashboard)/profile/card/profile-card-form.tsx
+  s_47a5a650069fc8::t_b3e0c1853af3ac 58
+web/app/(dashboard)/prospects/page.tsx
+  s_47a5a650069fc8::t_719785e2aa4f02 5,122,126,238,242
+api/README.md
+  s_47a5a650069fc8::t_41557c50839565 76-77
+web/app/(dashboard)/dashboard/page.tsx
+  s_47a5a650069fc8::t_a964e5ed60133a 8,69,73,97,101,162,164
+web/components/payment/payment.tsx
+  s_47a5a650069fc8::t_17c5e3e72163e2 1-128
+web/app/(dashboard)/orders/new/page.tsx
+  s_47a5a650069fc8::t_e2c9e4ba3997fd 6-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ad224bf8d0cc75826817d2b795bc93f123702157",
+  "prompts": {},
+  "sessions": {
+    "s_47a5a650069fc8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "83e99829-56ee-4258-a383-03e12a2f4d3e",
+        "model": "unknown"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
