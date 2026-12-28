@@ -1,0 +1,31 @@
+api/README.md
+  s_a8dfc8313bdfbc::t_55c65eade5941e 61
+api/app/main.py
+  s_a8dfc8313bdfbc::t_e41b2a8d6a6cad 241-245,1871,1873,1880,1894,1899
+api/tests/test_prospects.py
+  s_a8dfc8313bdfbc::t_ea006a7f1b8014 13,18,209
+web/app/(dashboard)/prospects/page.tsx
+  s_a8dfc8313bdfbc::t_4ed1dfaed31942 38,93,96,102,208-212
+web/components/orders/gift-order-form.tsx
+  s_a8dfc8313bdfbc::t_c14aa3ec893ae2 3,35,62-63,197-203
+web/components/orders/recipient-search.tsx
+  s_a8dfc8313bdfbc::t_56152943cbf304 25-26,35-41,47-48,69,73-74,76-79,84,87,95-96,101-102,104,108,193-197
+web/lib/use-list-combobox.ts
+  s_a8dfc8313bdfbc::t_f040d40bdc5820 8-12,71-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3841ce566e851fdb8bdddac1dd59d9c0ca58eb61",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

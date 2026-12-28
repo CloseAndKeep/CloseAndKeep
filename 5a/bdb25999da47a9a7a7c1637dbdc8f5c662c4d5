@@ -1,0 +1,37 @@
+web/components/orders/recipient-search.tsx
+  s_a8dfc8313bdfbc::t_c70b6fabaabd35 13-19,31-33,35,37-41,43-44,46,49,54,67,80-81,83,86,93,96-98,102-103,105-159,163-166,168-173
+USER_GUIDE.md
+  s_a8dfc8313bdfbc::t_67885009ee97f3 25,222
+api/README.md
+  s_a8dfc8313bdfbc::t_0a9ddf52d79362 61
+api/app/main.py
+  s_a8dfc8313bdfbc::t_8a8650b073c3f0 242,1838-1842,1851,1853-1855,1857-1863,1881,1889
+api/tests/test_csv_import.py
+  s_a8dfc8313bdfbc::t_37ac74be70c0e6 188-200,209
+api/tests/test_prospects.py
+  s_a8dfc8313bdfbc::t_5aeade428aef80 200,203,206,214-236
+docs/ai-helper-order-cookies.md
+  s_a8dfc8313bdfbc::t_52f1d2bf9745fc 50
+docs/headless-ai-orders.md
+  s_a8dfc8313bdfbc::t_a9c54efbf7b05e 59
+web/app/(dashboard)/prospects/page.tsx
+  s_a8dfc8313bdfbc::t_5ac3214a1ffe45 102
+web/components/orders/gift-order-form.tsx
+  s_a8dfc8313bdfbc::t_0bf3c0f46b678c 27-30,60,69-70,84-91,96,99,253,256
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5abdb25999da47a9a7a7c1637dbdc8f5c662c4d5",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

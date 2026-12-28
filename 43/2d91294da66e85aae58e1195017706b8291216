@@ -1,0 +1,31 @@
+README.md
+  s_393795defe41ad::t_201e5e3148a7e7 82-83
+docs/google-sign-in.md
+  s_393795defe41ad::t_646a9f3c2a942d 30
+docs/microsoft-sign-in.md
+  s_393795defe41ad::t_cd1abe4a0c6a75 31
+web/app/(dashboard)/profile/page.tsx
+  s_393795defe41ad::t_9ca3e4c646fde7 352-368
+web/components/auth/provider-account-row.tsx
+  s_393795defe41ad::t_ce421afe773dba 8,28
+web/components/auth/provider-sign-in-buttons.tsx
+  s_393795defe41ad::t_271ef705bc71bb 90
+web/lib/provider-sign-in.ts
+  s_393795defe41ad::t_364760e3b97e81 5-9,43,46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "432d91294da66e85aae58e1195017706b8291216",
+  "prompts": {},
+  "sessions": {
+    "s_393795defe41ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e36b360-80ae-4a62-9aac-5e1fbcda339e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
