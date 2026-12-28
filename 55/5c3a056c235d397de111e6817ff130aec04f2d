@@ -1,0 +1,24 @@
+web/app/(dashboard)/orders/[id]/page.tsx
+  s_47a5a650069fc8::t_e0859057b31d0b 35,208-209
+  s_47a5a650069fc8::t_7cc02a4f63058c 210
+api/tests/test_order_form.py
+  s_47a5a650069fc8::t_e0859057b31d0b 107-115
+api/app/main.py
+  s_47a5a650069fc8::t_e0859057b31d0b 442-443,2792-2796
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "555c3a056c235d397de111e6817ff130aec04f2d",
+  "prompts": {},
+  "sessions": {
+    "s_47a5a650069fc8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "83e99829-56ee-4258-a383-03e12a2f4d3e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
