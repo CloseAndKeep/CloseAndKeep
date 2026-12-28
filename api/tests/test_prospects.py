@@ -10,11 +10,12 @@ def test_create_persists_with_owner_and_fields(auth_client):
     assert body["name"] == "Pat Client"
     assert body["email"] == "pat@example.com"
     assert body["deal_status"] == "open"
+    assert body["reused"] is False
 
     # Round-trips through detail read.
     detail = auth_client.get(f"/prospects/{body['id']}")
     assert detail.status_code == 200
-    assert detail.json() == body
+    assert detail.json() == {k: v for k, v in body.items() if k != "reused"}
 
 
 def test_create_requires_authentication(client):
@@ -194,3 +195,89 @@ def test_update_rejects_invalid_deal_status(auth_client):
         json={"deal_status": "maybe"},
     )
     assert resp.status_code == 422
+
+
+def test_create_with_same_name_and_email_returns_that_prospect(auth_client):
+    first = create_prospect(auth_client, name="Pat Client", email="pat@example.com")
+
+    # Case and extra spaces in the name, and case in the email, don't make a new person.
+    resp = auth_client.post(
+        "/prospects",
+        json={"name": "  pat   CLIENT ", "email": "PAT@Example.com", "deal_status": "won"},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json() == {**first, "reused": True}
+    assert len(auth_client.get("/prospects").json()) == 1
+
+
+def test_create_with_same_email_but_different_name_adds_a_prospect(auth_client):
+    first = create_prospect(auth_client, name="Pat Client", email="pat@example.com")
+
+    second = create_prospect(auth_client, name="Pat C.", email="pat@example.com")
+
+    assert second["id"] != first["id"]
+    assert second["reused"] is False
+    names = sorted(r["name"] for r in auth_client.get("/prospects", params={"q": "pat@"}).json())
+    assert names == ["Pat C.", "Pat Client"]
+
+
+def test_create_matches_older_mixed_case_emails(auth_client):
+    from app.db import SessionLocal
+    from app.models import ProspectModel
+
+    first = create_prospect(auth_client, name="Pat Client", email="pat@example.com")
+    with SessionLocal() as db:
+        db.get(ProspectModel, first["id"]).email = "Pat@Example.com"
+        db.commit()
+
+    resp = auth_client.post(
+        "/prospects", json={"name": "Pat Client", "email": "pat@example.com", "deal_status": "open"}
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["id"] == first["id"]
+
+
+def test_create_reuses_the_matching_one_among_shared_emails(auth_client):
+    create_prospect(auth_client, name="Pat Client", email="pat@example.com")
+    pat_c = create_prospect(auth_client, name="Pat C.", email="pat@example.com")
+
+    resp = auth_client.post(
+        "/prospects", json={"name": "pat c.", "email": "pat@example.com", "deal_status": "open"}
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["id"] == pat_c["id"]
+
+
+def test_create_reuse_is_scoped_to_owner(make_client):
+    owner = signup(make_client(), "owner@example.com")
+    other = signup(make_client(), "other@example.com")
+    mine = create_prospect(owner, email="shared@example.com")
+
+    theirs = create_prospect(other, email="shared@example.com")
+
+    assert theirs["id"] != mine["id"]
+
+
+def test_list_search_is_a_contains_match(auth_client):
+    create_prospect(auth_client, name="Alex Rivera", email="alex@acme.com")
+    create_prospect(auth_client, name="Pat Client", email="pat@example.com")
+
+    assert [r["name"] for r in auth_client.get("/prospects", params={"q": "ive"}).json()] == ["Alex Rivera"]
+    assert [r["name"] for r in auth_client.get("/prospects", params={"q": "cme.c"}).json()] == ["Alex Rivera"]
+
+
+def test_list_limit_caps_rows_newest_first(auth_client):
+    for i in range(3):
+        create_prospect(auth_client, name=f"Alex {i}", email=f"alex{i}@acme.com")
+
+    rows = auth_client.get("/prospects", params={"q": "alex", "limit": 2}).json()
+
+    assert [r["name"] for r in rows] == ["Alex 2", "Alex 1"]
+
+
+def test_list_rejects_out_of_range_limit(auth_client):
+    assert auth_client.get("/prospects", params={"limit": 0}).status_code == 422
+    assert auth_client.get("/prospects", params={"limit": 101}).status_code == 422

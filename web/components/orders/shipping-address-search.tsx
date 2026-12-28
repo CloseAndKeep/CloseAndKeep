@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { KeyboardEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   EMPTY_SHIPPING_ADDRESS,
   formatShippingAddress,
@@ -10,6 +10,7 @@ import {
   type ShippingAddressValue,
 } from "@/components/orders/shipping-address-fields";
 import { fetchShippingAddress, googlePlacesEnabled, loadPlacesLibrary } from "@/lib/google-places";
+import { useListCombobox } from "@/lib/use-list-combobox";
 
 /** One-line form of the address for the search box, e.g. "415 Mission St, San Francisco, CA 94105". */
 function addressLine(address: ShippingAddressValue): string {
@@ -42,13 +43,15 @@ export function ShippingAddressSearch({ value, onChange, idPrefix }: ShippingAdd
   );
   const [query, setQuery] = useState(() => addressLine(value));
   const [suggestions, setSuggestions] = useState<google.maps.places.PlacePrediction[]>([]);
-  const [open, setOpen] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(-1);
   const newestRequestId = useRef(0);
   const sessionToken = useRef<google.maps.places.AutocompleteSessionToken | null>(null);
   const [googleFailed, setGoogleFailed] = useState(false);
   const focusAfterSwitch = useRef<string | null>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const { open, setOpen, activeIndex, setActiveIndex, close, containerRef, onKeyDown } = useListCombobox({
+    count: suggestions.length,
+    onSelect: (index) => void select(suggestions[index]),
+    onEscapeWhenClosed: () => void search(""),
+  });
   const inputId = `${idPrefix}-search`;
   const listboxId = `${idPrefix}-suggestions`;
 
@@ -63,11 +66,6 @@ export function ShippingAddressSearch({ value, onChange, idPrefix }: ShippingAdd
     setShowFields(false);
   }
 
-  function close() {
-    setOpen(false);
-    setActiveIndex(-1);
-  }
-
   useEffect(() => {
     if (!focusAfterSwitch.current) return;
     document.getElementById(focusAfterSwitch.current)?.focus();
@@ -76,16 +74,6 @@ export function ShippingAddressSearch({ value, onChange, idPrefix }: ShippingAdd
 
   // Ignore responses that arrive after unmount.
   useEffect(() => () => void ++newestRequestId.current, []);
-
-  // APG: a pointer click outside the combobox closes the list.
-  useEffect(() => {
-    if (!open) return;
-    const onPointerUp = (event: PointerEvent) => {
-      if (!containerRef.current?.contains(event.target as Node)) close();
-    };
-    document.addEventListener("pointerup", onPointerUp);
-    return () => document.removeEventListener("pointerup", onPointerUp);
-  }, [open]);
 
   async function search(text: string) {
     setQuery(text);
@@ -138,48 +126,6 @@ export function ShippingAddressSearch({ value, onChange, idPrefix }: ShippingAdd
       if (requestId !== newestRequestId.current) return;
       setGoogleFailed(true);
       revealFields(`${idPrefix}-street`);
-    }
-  }
-
-  // Keyboard interaction from the APG "Editable Combobox With List Autocomplete" example.
-  function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.ctrlKey || event.shiftKey) return;
-    const count = suggestions.length;
-    switch (event.key) {
-      case "ArrowDown":
-        if (!count) return;
-        event.preventDefault();
-        setOpen(true);
-        if (!event.altKey) setActiveIndex(open ? (activeIndex + 1) % count : 0);
-        return;
-      case "ArrowUp":
-        if (!count) return;
-        event.preventDefault();
-        setOpen(true);
-        if (!event.altKey || activeIndex >= 0) {
-          setActiveIndex(open && activeIndex > 0 ? activeIndex - 1 : count - 1);
-        }
-        return;
-      case "Enter":
-        if (!open) return;
-        event.preventDefault();
-        if (activeIndex >= 0) void select(suggestions[activeIndex]);
-        else close();
-        return;
-      case "Escape":
-        event.preventDefault();
-        if (open) close();
-        else void search("");
-        return;
-      case "Tab":
-        if (open && activeIndex >= 0) void select(suggestions[activeIndex]);
-        else close();
-        return;
-      case "ArrowLeft":
-      case "ArrowRight":
-      case "Home":
-      case "End":
-        setActiveIndex(-1);
     }
   }
 
