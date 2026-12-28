@@ -1,7 +1,7 @@
 """Sign in with Microsoft: users.microsoft_sub
 
-Revision ID: 0036_microsoft_sign_in
-Revises: 0035_drop_password_hash
+Revision ID: 0035_microsoft_sign_in
+Revises: 0034_login_codes
 Create Date: 2026-12-27
 """
 
@@ -11,8 +11,8 @@ from alembic import op
 import sqlalchemy as sa
 
 
-revision: str = "0036_microsoft_sign_in"
-down_revision: Union[str, None] = "0035_drop_password_hash"
+revision: str = "0035_microsoft_sign_in"
+down_revision: Union[str, None] = "0034_login_codes"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
