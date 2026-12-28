@@ -1,16 +1,17 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
-import {
-  CardError,
-  CardFields,
-  CardForm,
-  SAVE_CARD_LABEL,
-  useConfirmCard,
-  useFullPageLoad,
-} from "@/components/payment/card-form";
+import { useCallback, useEffect, useState } from "react";
+import { ordersPath } from "@/components/orders/order-placed";
+import { ORDER_LAYOUT, ORDER_PANEL, OrderSummary } from "@/components/orders/order-summary";
 import { PlacingNote } from "@/components/orders/placing-note";
-import { Button } from "@/components/ui/button";
+import { CardError, useFullPageLoad } from "@/components/payment/card-form";
+import {
+  Payment,
+  PLACE_ORDER,
+  USE_CARD,
+  type CardChoice,
+  type SavedCard,
+} from "@/components/payment/payment";
 import { PageHeader } from "@/components/ui/page-header";
 import { ApiError, apiFetch } from "@/lib/api";
 import { labelForGiftId } from "@/lib/gift-catalog";
@@ -22,7 +23,9 @@ type ReviewGift = {
   id: number;
   gift_id: string;
   recipient_name: string;
+  /** Set when we ask the recipient for their address. */
   recipient_email: string | null;
+  prospect_email: string | null;
   shipping_address: string | null;
   note: string;
   status: string;
@@ -30,21 +33,19 @@ type ReviewGift = {
   needs_approval: boolean;
 };
 
-type Review = {
+type Review = SavedCard & {
   state: "draft" | "needs_card" | "placed" | "canceled";
   gifts: ReviewGift[];
   total_cents: number;
-  card_label: string | null;
 };
 
-type CardChoice = { setup_intent_id?: string; save_card?: boolean };
-
-const TITLES: Record<Review["state"], string> = {
+const TITLES = {
   draft: "Review your order",
   needs_card: "Your order needs a card",
-  placed: "Order placed",
   canceled: "This order was canceled",
 };
+
+type ShownReview = Review & { state: keyof typeof TITLES };
 
 /** True when no card failed: the bank only wants the seller's approval. */
 function onlyNeedsApproval(review: Review): boolean {
@@ -54,12 +55,27 @@ function onlyNeedsApproval(review: Review): boolean {
 
 export function ReviewOrder({ orders }: { orders: string }) {
   const pageReady = useFullPageLoad();
-  const [review, setReview] = useState<Review | null>(null);
+  const [review, setReview] = useState<ShownReview | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  /** Show the order, or open its own page once there's nothing left to do here. */
+  const show = useCallback((next: Review, { justPlaced = false } = {}) => {
+    if (next.state === "placed") {
+      // A full page load, so this page's security policy doesn't follow the seller.
+      window.location.replace(
+        ordersPath(
+          next.gifts.map((gift) => gift.id),
+          { justPlaced },
+        ),
+      );
+      return;
+    }
+    setReview({ ...next, state: next.state });
+  }, []);
 
   const load = useCallback(async () => {
     try {
-      setReview(
+      show(
         await apiFetch<Review>(`/reviews/${orders}`, {
           errorMessage: "Unable to load this order.",
         }),
@@ -67,7 +83,7 @@ export function ReviewOrder({ orders }: { orders: string }) {
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Unable to load this order.");
     }
-  }, [orders]);
+  }, [orders, show]);
 
   useEffect(() => {
     if (pageReady) void load();
@@ -76,10 +92,10 @@ export function ReviewOrder({ orders }: { orders: string }) {
   /** Place the order or, if its card didn't work, use another. Neither charges anything. */
   async function submitCard(card: CardChoice) {
     if (!review) return;
-    const action = review.state === "draft" ? "place" : "card";
+    const isDraft = review.state === "draft";
     try {
-      setReview(
-        await apiFetch<Review>(`/reviews/${orders}/${action}`, {
+      show(
+        await apiFetch<Review>(`/reviews/${orders}/${isDraft ? "place" : "card"}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -89,6 +105,7 @@ export function ReviewOrder({ orders }: { orders: string }) {
           }),
           errorMessage: "That didn't work. Please try again.",
         }),
+        { justPlaced: isDraft },
       );
       window.scrollTo(0, 0);
     } catch (submitError) {
@@ -102,47 +119,43 @@ export function ReviewOrder({ orders }: { orders: string }) {
   if (!review) return <p className="text-sm text-stone-500">Loading order…</p>;
 
   return (
-    <div className="max-w-2xl">
-      <PageHeader title={onlyNeedsApproval(review) ? "Your bank needs your approval" : TITLES[review.state]} />
-      {review.state === "placed" ? <PlacedNotice review={review} /> : null}
+    <>
+      <PageHeader
+        title={onlyNeedsApproval(review) ? "Your bank needs your approval" : TITLES[review.state]}
+      />
       {review.state === "needs_card" ? (
         <NeedsCardNotice review={review} onApproved={load} />
       ) : null}
 
-      <GiftList review={review} />
+      <div className={ORDER_LAYOUT}>
+        <ul className={`divide-y divide-stone-100 ${ORDER_PANEL}`}>
+          {review.gifts.map((gift) => (
+            <GiftDetails key={gift.id} gift={gift} />
+          ))}
+        </ul>
 
-      {review.state === "draft" || review.state === "needs_card" ? (
-        <Payment review={review} submitCard={submitCard} />
-      ) : (
-        // A full page load, so this page's security policy doesn't follow the seller.
-        // eslint-disable-next-line @next/next/no-html-link-for-pages
-        <a
-          href="/orders"
-          className="mt-6 inline-flex rounded-full bg-wood px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-wood-dark"
-        >
-          View orders
-        </a>
-      )}
-    </div>
-  );
-}
-
-const UNPAID = ["no_address", "ready"];
-
-function PlacedNotice({ review }: { review: Review }) {
-  const unpaid = review.gifts.filter((gift) => UNPAID.includes(gift.status));
-  if (unpaid.length === 0) return null;
-  return (
-    <p className="mb-6 rounded-2xl border border-emerald-200/80 bg-emerald-50/60 p-5 text-sm text-stone-700">
-      {unpaid.length === review.gifts.length ? (
-        <>
-          <span className="font-medium text-espresso">You haven&apos;t been charged yet.</span>{" "}
-          Each gift is charged when we send it.
-        </>
-      ) : (
-        "Each remaining gift is charged when we send it."
-      )}
-    </p>
+        <OrderSummary totalCents={review.total_cents}>
+          {review.state === "canceled" ? (
+            // A full page load, so this page's security policy doesn't follow the seller.
+            // eslint-disable-next-line @next/next/no-html-link-for-pages
+            <a
+              href="/orders"
+              className="inline-flex rounded-full bg-wood px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-wood-dark"
+            >
+              View orders
+            </a>
+          ) : (
+            <Payment
+              saved={review}
+              action={review.state === "draft" ? PLACE_ORDER : USE_CARD}
+              submitCard={submitCard}
+            />
+          )}
+          {review.state === "draft" ? <PlacingNote /> : null}
+          {review.state === "needs_card" ? <NoChargeNote /> : null}
+        </OrderSummary>
+      </div>
+    </>
   );
 }
 
@@ -179,146 +192,32 @@ function NeedsCardNotice({
   );
 }
 
-function GiftList({ review }: { review: Review }) {
+function GiftDetails({ gift }: { gift: ReviewGift }) {
   return (
-    <section className="rounded-2xl border border-stone-200/90 bg-white/90 shadow-sm">
-      <ul className="max-h-[32rem] divide-y divide-stone-100 overflow-y-auto">
-        {review.gifts.map((gift) => (
-          <li key={gift.id} className="flex justify-between gap-4 px-6 py-4 text-sm">
-            <div className="min-w-0">
-              <p className="font-medium text-espresso">
-                {labelForGiftId(gift.gift_id)} for {gift.recipient_name}
-              </p>
-              <p className="mt-1 text-stone-600">{destination(gift)}</p>
-              <p className="mt-1 text-stone-500">“{gift.note}”</p>
-              {review.state !== "draft" ? (
-                <p className="mt-1 text-xs font-medium text-stone-500">
-                  {gift.needs_approval
-                    ? "Waiting for your approval"
-                    : orderStatusLabel(gift.status)}
-                </p>
-              ) : null}
-            </div>
-            <p className="font-medium text-espresso">
-              {formatMoney(gift.price_cents)}
-            </p>
-          </li>
-        ))}
-      </ul>
-      <p className="flex justify-between border-t border-stone-200 px-6 py-4 font-medium text-espresso">
-        <span>Total</span>
-        <span>{formatMoney(review.total_cents)}</span>
-      </p>
-    </section>
+    <li className="p-6">
+      <h2 className="break-words text-sm font-medium text-espresso">{gift.recipient_name}</h2>
+      <dl className="mt-3 space-y-2 pl-4 text-sm">
+        <Row label="Gift">{labelForGiftId(gift.gift_id)}</Row>
+        <Row label="Price">{formatMoney(gift.price_cents)}</Row>
+        <Row label="Email">{gift.recipient_email ?? gift.prospect_email ?? "—"}</Row>
+        <Row label="Ship to">{gift.shipping_address?.replace(/\s*\n\s*/g, ", ") || "—"}</Row>
+        <Row label="Note">{gift.note}</Row>
+        {gift.status !== "draft" ? (
+          <Row label="Status">
+            {gift.needs_approval ? "Waiting for your approval" : orderStatusLabel(gift.status)}
+          </Row>
+        ) : null}
+      </dl>
+    </li>
   );
 }
 
-function destination(gift: ReviewGift): string {
-  if (gift.shipping_address) return `Ship to ${gift.shipping_address.replace(/\n/g, ", ")}`;
-  if (gift.recipient_email) return `We'll ask ${gift.recipient_email} for the address`;
-  return "You'll get a code to share so they can enter their address";
-}
-
-type SubmitCard = (card: CardChoice) => Promise<void>;
-
-function Payment({ review, submitCard }: { review: Review; submitCard: SubmitCard }) {
-  const [useOtherCard, setUseOtherCard] = useState(false);
-  const useSavedCard = Boolean(review.card_label) && !useOtherCard;
-
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <section className="mt-6 rounded-2xl border border-stone-200/90 bg-white/90 p-6 shadow-sm">
-      <h2 className="mb-4 font-display text-xl text-espresso">Card</h2>
-      {useSavedCard ? (
-        <>
-          <p className="text-sm">
-            <span className="font-medium text-espresso">{review.card_label}</span>{" "}
-            <button
-              type="button"
-              className="ml-2 font-medium text-wood-dark hover:underline"
-              onClick={() => setUseOtherCard(true)}
-            >
-              Use a different card
-            </button>
-          </p>
-          <SubmitForm review={review} onSubmitCard={() => submitCard({})} />
-        </>
-      ) : (
-        <CardForm>
-          <NewCard review={review} submitCard={submitCard} />
-        </CardForm>
-      )}
-    </section>
-  );
-}
-
-function NewCard({ review, submitCard }: { review: Review; submitCard: SubmitCard }) {
-  const { accepted, confirmCard } = useConfirmCard();
-  const [saveCard, setSaveCard] = useState(false);
-
-  return (
-    <SubmitForm
-      review={review}
-      onSubmitCard={async () =>
-        submitCard({
-          setup_intent_id: await confirmCard(),
-          save_card: saveCard,
-        })
-      }
-    >
-      <CardFields accepted={accepted} />
-      <label className="mt-5 flex items-start gap-3 text-sm text-stone-700">
-        <input
-          type="checkbox"
-          className="mt-0.5 h-4 w-4 rounded border-stone-300 text-wood focus:ring-wood"
-          checked={saveCard}
-          onChange={(event) => setSaveCard(event.target.checked)}
-        />
-        <span>{SAVE_CARD_LABEL}</span>
-      </label>
-    </SubmitForm>
-  );
-}
-
-function SubmitForm({
-  review,
-  onSubmitCard,
-  children,
-}: {
-  review: Review;
-  onSubmitCard: () => Promise<void>;
-  children?: React.ReactNode;
-}) {
-  const isDraft = review.state === "draft";
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSubmitting(true);
-    setError(null);
-    try {
-      await onSubmitCard();
-    } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : "Please try again.");
-      setSubmitting(false);
-    }
-  }
-
-  return (
-    <form onSubmit={onSubmit}>
-      {children}
-      {isDraft ? <PlacingNote /> : <NoChargeNote />}
-      {error ? <CardError message={error} /> : null}
-      <Button type="submit" className="mt-5" disabled={submitting}>
-        {isDraft
-          ? submitting
-            ? "Placing order…"
-            : "Place order"
-          : submitting
-            ? "Saving…"
-            : "Use this card"}
-      </Button>
-    </form>
+    <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-4">
+      <dt className="text-stone-500">{label}</dt>
+      <dd className="whitespace-pre-line break-words text-espresso">{children}</dd>
+    </div>
   );
 }
 

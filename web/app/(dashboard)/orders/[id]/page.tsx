@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import { OrderPlacedNotice } from "@/components/orders/order-placed";
 import { PageHeader } from "@/components/ui/page-header";
 import { apiFetch } from "@/lib/api";
 import { labelForGiftId } from "@/lib/gift-catalog";
@@ -114,6 +115,8 @@ export default function OrderDetailPage() {
         description={`Created ${new Date(order.requested_at).toLocaleString()}`}
       />
 
+      <OrderPlacedNotice />
+
       {error ? (
         <p className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           {error}
@@ -199,6 +202,9 @@ export default function OrderDetailPage() {
                 ? `Charged ${priceLabel} to ${order.card_label ?? "your card"} on ${new Date(order.paid_at).toLocaleDateString()}. Your statement shows ORDER ${order.id}.`
                 : `Price: ${priceLabel}`}
             </p>
+          ) : null}
+          {order.card_label && !order.paid_at ? (
+            <p className="mt-1 text-sm text-stone-600">Card: {order.card_label}</p>
           ) : null}
           <p className="mt-1 text-sm text-stone-600">Recipient: {order.recipient_name}</p>
           {order.tracking_number ? (

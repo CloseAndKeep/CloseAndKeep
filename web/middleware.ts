@@ -27,7 +27,7 @@ function redirectToLogin(request: NextRequest): NextResponse | null {
 /** Pages with a card form run no scripts but ours and Stripe's; the browser enforces it. */
 function withCardPagePolicy(request: NextRequest): NextResponse {
   const nonce = btoa(crypto.randomUUID());
-  const policy = cardPageSecurityPolicy(nonce);
+  const policy = cardPageSecurityPolicy(request.nextUrl.pathname, nonce);
   const headers = new Headers(request.headers);
   // Next.js reads the nonce from this request header and adds it to its own scripts.
   headers.set("Content-Security-Policy", policy);

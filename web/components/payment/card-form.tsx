@@ -73,7 +73,14 @@ export function CardForm({ children }: { children: React.ReactNode }) {
 }
 
 /** The card fields, until Stripe accepts the card. */
-export function CardFields({ accepted }: { accepted: boolean }) {
+export function CardFields({
+  accepted,
+  onStartOver,
+}: {
+  accepted: boolean;
+  /** Opens a new form, for a different card. */
+  onStartOver: () => void;
+}) {
   const [error, setError] = useState<string | null>(null);
   if (accepted) {
     return (
@@ -82,7 +89,7 @@ export function CardFields({ accepted }: { accepted: boolean }) {
         <button
           type="button"
           className="font-medium text-wood-dark hover:underline"
-          onClick={() => window.location.reload()}
+          onClick={onStartOver}
         >
           Use a different card
         </button>

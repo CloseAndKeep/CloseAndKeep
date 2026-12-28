@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { NewOrderLink } from "@/components/orders/new-order-link";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api";
@@ -118,12 +119,11 @@ export default function ProspectsPage() {
         description="People and companies you're actively working."
         action={
           prospects.length > 0 || hasActiveFilters ? (
-            <Link
-              href="/orders/new"
+            <NewOrderLink
               className="inline-flex items-center rounded-full bg-wood px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-wood-dark"
             >
               Send a gift
-            </Link>
+            </NewOrderLink>
           ) : undefined
         }
       />
@@ -235,12 +235,11 @@ export default function ProspectsPage() {
                   <p className="mt-1 text-sm text-stone-500">
                     Add someone above, then send cookies after your next pitch.
                   </p>
-                  <Link
-                    href="/orders/new"
+                  <NewOrderLink
                     className="mt-4 inline-flex text-sm font-medium text-wood-dark hover:underline"
                   >
                     Or start a gift order →
-                  </Link>
+                  </NewOrderLink>
                 </td>
               </tr>
             ) : null}
