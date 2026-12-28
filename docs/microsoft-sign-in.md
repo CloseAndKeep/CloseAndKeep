@@ -38,7 +38,7 @@ Set `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET` in `api/.env` or on Rend
 
 | First Microsoft sign-in | Email verified | Email not verified |
 |-------------------------|----------------|--------------------|
-| No account | Created and signed in | Refused: use Google or email, then connect Microsoft from Profile |
+| No account | Asked for name and company, then created and signed in | Refused: use Google or email, then connect Microsoft from Profile |
 | Account with that email | Connected and signed in, and the user is emailed about it | Refused, with the same message |
 | Account connected to another Microsoft user | Refused | Refused, with the same message |
 

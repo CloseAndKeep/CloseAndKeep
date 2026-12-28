@@ -93,6 +93,27 @@ class MagicLinkModel(Base):
     )
 
 
+class PendingSignupModel(Base):
+    """Someone new who confirmed their email but has not given a name and company yet."""
+
+    __tablename__ = "pending_signups"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    # Hash of the token in the browser's cookie.
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    email: Mapped[str] = mapped_column(String(320), index=True, nullable=False)
+    # False when Google does not control the address. We then verify it by email.
+    email_verified: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    # From Google or Microsoft, to fill in the form.
+    name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    google_sub: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    microsoft_sub: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    next_path: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), index=True, nullable=False
+    )
+
+
 class ApiKeyModel(Base):
     """Hashed API keys for machine clients (never store the raw secret)."""
 

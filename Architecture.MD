@@ -504,6 +504,8 @@ Example endpoints (illustrative historical sketch — **as-built routes have no 
 POST   /auth/magic-link
 POST   /auth/magic-link/confirm
 POST   /auth/magic-link/code
+GET    /auth/signup/details
+POST   /auth/signup/details
 GET    /auth/me
 
 GET    /dashboard/summary

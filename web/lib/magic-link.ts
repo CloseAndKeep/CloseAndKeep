@@ -60,3 +60,9 @@ export function clearPendingLogin() {
     // Nothing was stored.
   }
 }
+
+/** What the API answers to a login code or link. New people still owe a name and company. */
+export type LoginResult = { status: "ok"; next_path: string } | { status: "details_required" };
+
+/** The signup page asks only for the name and company when opened with this step. */
+export const SIGNUP_DETAILS_PATH = "/signup?step=details";

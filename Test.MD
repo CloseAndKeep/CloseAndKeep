@@ -142,6 +142,15 @@ See `api/tests/test_magic_link.py`.
 - [x] (I) Code is stored hashed and salted
 - [ ] (E) User receives a real email and logs in
 
+### 1.6 Finishing a sign-up
+
+See `api/tests/test_pending_signup.py`.
+
+- [x] (I) No account and no login until the name and company are filled in
+- [x] (I) Works once, expires, and only in the browser that confirmed the email
+- [x] (I) Does not open an account someone made in the meantime
+- [x] (I) An email nobody proved cannot take over an account
+
 ---
 
 ## 2. Authorization and tenancy

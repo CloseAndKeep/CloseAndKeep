@@ -19,7 +19,7 @@ from email_validator import EmailNotValidError, validate_email
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .accounts import user_for_verified_email
+from .accounts import connect_by_verified_email
 from .config import settings
 from .models import UserModel
 from .oidc import (
@@ -186,8 +186,8 @@ def verify_identity(raw_id_token: str, *, nonce: str) -> MicrosoftIdentity:
 # --- Matching a Microsoft user to an account ----------------------------------
 
 
-def user_for_identity(db: Session, identity: MicrosoftIdentity) -> UserModel:
-    """Find or create the account for a Microsoft user. The caller commits.
+def user_for_identity(db: Session, identity: MicrosoftIdentity) -> UserModel | None:
+    """Find the account for a Microsoft user, or None if they are new. The caller commits.
 
     Accounts are keyed by Microsoft's ``sub``. The email is used only the first time,
     and only when Microsoft verified it.
@@ -200,6 +200,6 @@ def user_for_identity(db: Session, identity: MicrosoftIdentity) -> UserModel:
     if not identity.email_is_verified:
         # The same answer whether or not an account exists, so it reveals nothing.
         raise SignInError("microsoft_unverified_email")
-    return user_for_verified_email(
-        db, provider=NAME, sub=identity.sub, email=identity.email, name=identity.name
+    return connect_by_verified_email(
+        db, provider=NAME, sub=identity.sub, email=identity.email
     )
