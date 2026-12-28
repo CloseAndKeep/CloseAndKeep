@@ -10,11 +10,12 @@ def test_create_persists_with_owner_and_fields(auth_client):
     assert body["name"] == "Pat Client"
     assert body["email"] == "pat@example.com"
     assert body["deal_status"] == "open"
+    assert body["reused"] is False
 
     # Round-trips through detail read.
     detail = auth_client.get(f"/prospects/{body['id']}")
     assert detail.status_code == 200
-    assert detail.json() == body
+    assert detail.json() == {k: v for k, v in body.items() if k != "reused"}
 
 
 def test_create_requires_authentication(client):
@@ -205,7 +206,7 @@ def test_create_with_existing_email_returns_that_prospect(auth_client):
     )
 
     assert resp.status_code == 200
-    assert resp.json() == first
+    assert resp.json() == {**first, "reused": True}
     assert len(auth_client.get("/prospects").json()) == 1
 
 

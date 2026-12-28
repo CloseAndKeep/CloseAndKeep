@@ -22,6 +22,8 @@ const MAX_RESULTS = 8;
 type RecipientSearchProps = {
   value: Recipient;
   onChange: (next: Recipient) => void;
+  /** Called on every keystroke in the search box. */
+  onType?: () => void;
   idPrefix: string;
 };
 
@@ -30,15 +32,20 @@ type RecipientSearchProps = {
  * (WAI-ARIA APG "list autocomplete") over the seller's prospects, with a last option to add
  * someone new by name and email.
  */
-export function RecipientSearch({ value, onChange, idPrefix }: RecipientSearchProps) {
-  const [query, setQuery] = useState(value?.kind === "prospect" ? value.prospect.name : "");
-  const [results, setResults] = useState<Prospect[]>([]);
-  const [searching, setSearching] = useState(false);
+export function RecipientSearch({ value, onChange, onType, idPrefix }: RecipientSearchProps) {
+  const initialProspect = value?.kind === "prospect" ? value.prospect : null;
+  const [query, setQuery] = useState(initialProspect?.name ?? "");
+  // Results are kept with the text they answer, so rows for older text are never shown or picked.
+  const [found, setFound] = useState<{ text: string; rows: Prospect[] }>(
+    initialProspect ? { text: initialProspect.name.trim(), rows: [initialProspect] } : { text: "", rows: [] },
+  );
   const newestRequestId = useRef(0);
   const focusAfterSwitch = useRef<string | null>(null);
   const inputId = `${idPrefix}-search`;
   const listboxId = `${idPrefix}-suggestions`;
   const typed = query.trim();
+  const searching = Boolean(typed) && found.text !== typed;
+  const results = searching ? [] : found.rows;
   // The last option adds the typed text as a new person.
   const optionCount = typed ? results.length + 1 : 0;
   const { open, setOpen, activeIndex, setActiveIndex, close, containerRef, onKeyDown } = useListCombobox({
@@ -58,34 +65,26 @@ export function RecipientSearch({ value, onChange, idPrefix }: RecipientSearchPr
 
   // Search the seller's prospects a moment after typing stops; drop superseded responses.
   useEffect(() => {
-    if (value?.kind === "prospect" && value.prospect.name === query) return;
     const requestId = ++newestRequestId.current;
-    if (!typed) {
-      setResults([]);
-      setSearching(false);
-      return;
-    }
-    setSearching(true);
+    if (!typed || found.text === typed) return;
     const timer = window.setTimeout(() => {
       const params = new URLSearchParams({ q: typed, limit: String(MAX_RESULTS) });
       apiFetch<Prospect[]>(`/prospects?${params}`, { errorMessage: "Unable to search prospects." })
+        // Search only helps pick a saved person; adding someone new still works.
+        .catch(() => [] as Prospect[])
         .then((rows) => {
-          if (requestId === newestRequestId.current) setResults(rows);
-        })
-        .catch(() => {
-          // Search only helps pick a saved person; adding someone new still works.
-          if (requestId === newestRequestId.current) setResults([]);
-        })
-        .finally(() => {
-          if (requestId === newestRequestId.current) setSearching(false);
+          if (requestId !== newestRequestId.current) return;
+          setFound({ text: typed, rows });
+          // The highlighted row may now be a different person, so start over.
+          setActiveIndex(-1);
         });
     }, SEARCH_DELAY_MS);
     return () => window.clearTimeout(timer);
-    // `value` only matters for skipping the search right after a pick.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query]);
+  }, [typed]);
 
   function edit(text: string) {
+    onType?.();
     setQuery(text);
     setActiveIndex(-1);
     setOpen(Boolean(text.trim()));
@@ -93,21 +92,24 @@ export function RecipientSearch({ value, onChange, idPrefix }: RecipientSearchPr
     if (value?.kind === "prospect") onChange(null);
   }
 
-  function choose(index: number) {
+  /** Returns true when it moves focus to the new-recipient email field. */
+  function choose(index: number): boolean {
     close();
     const prospect = results[index];
     if (prospect) {
       setQuery(prospect.name);
+      // The picked name is its own answer, so it doesn't search again.
+      setFound({ text: prospect.name.trim(), rows: [prospect] });
       onChange({ kind: "prospect", prospect });
-      return;
+      return false;
     }
     focusAfterSwitch.current = `${idPrefix}-email`;
     onChange({ kind: "new", name: typed, email: "" });
+    return true;
   }
 
   function searchAgain() {
     setQuery("");
-    setResults([]);
     focusAfterSwitch.current = inputId;
     onChange(null);
   }
@@ -188,6 +190,11 @@ export function RecipientSearch({ value, onChange, idPrefix }: RecipientSearchPr
           hidden={!open}
           className="absolute z-20 mt-1 w-full overflow-hidden rounded-xl border border-stone-200 bg-white shadow-lg"
         >
+          {searching ? (
+            <p className="px-3 pt-2 text-sm text-stone-500" aria-live="polite">
+              Searching…
+            </p>
+          ) : null}
           <ul id={listboxId} role="listbox" aria-label="Recipients" aria-busy={searching}>
             {results.map((prospect, i) => (
               <li
@@ -202,11 +209,6 @@ export function RecipientSearch({ value, onChange, idPrefix }: RecipientSearchPr
                 <span className="max-w-[55%] shrink-0 truncate text-stone-500">{prospect.email}</span>
               </li>
             ))}
-            {searching && results.length === 0 ? (
-              <li role="presentation" className="px-3 py-2 text-sm text-stone-500">
-                Searching…
-              </li>
-            ) : null}
             <li
               id={`${listboxId}-${results.length}`}
               role="option"

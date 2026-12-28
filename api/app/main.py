@@ -238,6 +238,11 @@ class ProspectResponse(BaseModel):
     deal_status: str
 
 
+class ProspectCreateResponse(ProspectResponse):
+    # True when the seller already had a prospect with this email; it is returned unchanged.
+    reused: bool
+
+
 class DashboardSummaryResponse(BaseModel):
     open_deals: int
     won: int
@@ -1863,16 +1868,16 @@ def _find_or_create_prospect(
 
 @app.post(
     "/prospects",
-    response_model=ProspectResponse,
+    response_model=ProspectCreateResponse,
     status_code=201,
-    responses={200: {"model": ProspectResponse, "description": "A prospect with this email already existed"}},
+    responses={200: {"model": ProspectCreateResponse, "description": "A prospect with this email already existed"}},
 )
 def create_prospect(
     payload: ProspectCreateRequest,
     response: Response,
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> ProspectResponse:
+) -> ProspectCreateResponse:
     """Add a prospect. An email the seller already has returns that prospect unchanged (200)."""
     prospect, created = _find_or_create_prospect(
         owner=current_user,
@@ -1886,11 +1891,12 @@ def create_prospect(
         db.refresh(prospect)
     else:
         response.status_code = 200
-    return ProspectResponse(
+    return ProspectCreateResponse(
         id=prospect.id,
         name=prospect.name,
         email=prospect.email,
         deal_status=prospect.deal_status,
+        reused=not created,
     )
 
 

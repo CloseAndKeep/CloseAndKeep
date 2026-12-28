@@ -5,8 +5,11 @@ import { KeyboardEvent, useEffect, useRef, useState } from "react";
 type ListComboboxOptions = {
   /** How many options the list shows right now. */
   count: number;
-  /** Called when an option is chosen with Enter, Tab or a click. */
-  onSelect: (index: number) => void;
+  /**
+   * Called when an option is chosen with Enter, Tab or a click. Return true when it moves focus
+   * itself, so Tab doesn't move it again.
+   */
+  onSelect: (index: number) => boolean | void;
   /** Escape on a closed list. The APG example clears the text. */
   onEscapeWhenClosed: () => void;
 };
@@ -65,8 +68,9 @@ export function useListCombobox({ count, onSelect, onEscapeWhenClosed }: ListCom
         else onEscapeWhenClosed();
         return;
       case "Tab":
-        if (open && activeIndex >= 0) onSelect(activeIndex);
-        else close();
+        if (open && activeIndex >= 0) {
+          if (onSelect(activeIndex) === true) event.preventDefault();
+        } else close();
         return;
       case "ArrowLeft":
       case "ArrowRight":

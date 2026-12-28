@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -32,6 +32,7 @@ export function GiftOrderForm() {
   );
   // Remounts the search once a `?prospect_id=` prospect loads, so it shows that name.
   const [recipientKey, setRecipientKey] = useState(0);
+  const recipientTouched = useRef(false);
   const [giftId, setGiftId] = useState(linkPrefill.giftId);
   const [addressMode, setAddressMode] = useState<AddressMode>(
     linkPrefill.name || linkPrefill.email ? linkPrefill.addressMode : "known",
@@ -58,7 +59,8 @@ export function GiftOrderForm() {
       ]);
       if (!active) return;
       setIsGuest(me ? me.role === "guest" || me.is_guest === true : false);
-      if (prospect) {
+      // Only fill an untouched form; a slow load must not replace what the seller chose.
+      if (prospect && !recipientTouched.current) {
         setRecipient({ kind: "prospect", prospect });
         setRecipientKey((key) => key + 1);
       }
@@ -192,7 +194,13 @@ export function GiftOrderForm() {
           key={recipientKey}
           idPrefix="order-recipient"
           value={recipient}
-          onChange={setRecipient}
+          onChange={(next) => {
+            recipientTouched.current = true;
+            setRecipient(next);
+          }}
+          onType={() => {
+            recipientTouched.current = true;
+          }}
         />
 
         {!isGuest ? (
