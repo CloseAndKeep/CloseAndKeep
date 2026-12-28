@@ -197,17 +197,41 @@ def test_update_rejects_invalid_deal_status(auth_client):
     assert resp.status_code == 422
 
 
-def test_create_with_existing_email_returns_that_prospect(auth_client):
+def test_create_with_same_name_and_email_returns_that_prospect(auth_client):
     first = create_prospect(auth_client, name="Pat Client", email="pat@example.com")
 
+    # Case and extra spaces in the name, and case in the email, don't make a new person.
     resp = auth_client.post(
         "/prospects",
-        json={"name": "Patricia C", "email": "PAT@Example.com", "deal_status": "won"},
+        json={"name": "  pat   CLIENT ", "email": "PAT@Example.com", "deal_status": "won"},
     )
 
     assert resp.status_code == 200
     assert resp.json() == {**first, "reused": True}
     assert len(auth_client.get("/prospects").json()) == 1
+
+
+def test_create_with_same_email_but_different_name_adds_a_prospect(auth_client):
+    first = create_prospect(auth_client, name="Pat Client", email="pat@example.com")
+
+    second = create_prospect(auth_client, name="Pat C.", email="pat@example.com")
+
+    assert second["id"] != first["id"]
+    assert second["reused"] is False
+    names = sorted(r["name"] for r in auth_client.get("/prospects", params={"q": "pat@"}).json())
+    assert names == ["Pat C.", "Pat Client"]
+
+
+def test_create_reuses_the_matching_one_among_shared_emails(auth_client):
+    create_prospect(auth_client, name="Pat Client", email="pat@example.com")
+    pat_c = create_prospect(auth_client, name="Pat C.", email="pat@example.com")
+
+    resp = auth_client.post(
+        "/prospects", json={"name": "pat c.", "email": "pat@example.com", "deal_status": "open"}
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["id"] == pat_c["id"]
 
 
 def test_create_reuse_is_scoped_to_owner(make_client):

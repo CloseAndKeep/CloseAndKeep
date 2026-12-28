@@ -24,14 +24,10 @@ export function GiftOrderForm() {
   const searchParams = useSearchParams();
   const linkPrefill = useMemo(() => parseOrderPrefill(searchParams), [searchParams]);
   const prefillProspectId = searchParams.get("prospect_id");
-  // A link with a name or email starts as a new person; submitting reuses a prospect with that email.
-  const [recipient, setRecipient] = useState<Recipient>(
-    linkPrefill.name || linkPrefill.email
-      ? { kind: "new", name: linkPrefill.name, email: linkPrefill.email }
-      : null,
-  );
-  // Remounts the search once a `?prospect_id=` prospect loads, so it shows that name.
-  const [recipientKey, setRecipientKey] = useState(0);
+  const [recipient, setRecipient] = useState<Recipient>({
+    name: linkPrefill.name,
+    email: linkPrefill.email,
+  });
   const recipientTouched = useRef(false);
   const [giftId, setGiftId] = useState(linkPrefill.giftId);
   const [addressMode, setAddressMode] = useState<AddressMode>(
@@ -61,8 +57,7 @@ export function GiftOrderForm() {
       setIsGuest(me ? me.role === "guest" || me.is_guest === true : false);
       // Only fill an untouched form; a slow load must not replace what the seller chose.
       if (prospect && !recipientTouched.current) {
-        setRecipient({ kind: "prospect", prospect });
-        setRecipientKey((key) => key + 1);
+        setRecipient({ name: prospect.name, email: prospect.email });
       }
     }
     void load();
@@ -71,20 +66,13 @@ export function GiftOrderForm() {
     };
   }, [prefillProspectId]);
 
-  const recipientName =
-    recipient?.kind === "prospect" ? recipient.prospect.name : (recipient?.name ?? "");
-  const recipientEmail =
-    recipient?.kind === "prospect" ? recipient.prospect.email : (recipient?.email ?? "");
+  const recipientName = recipient.name.trim();
+  const recipientEmail = recipient.email.trim();
   const selectedPriceLabel = formatGiftPrice(priceById.get(giftId));
   const requestAddress = !isGuest && addressMode === "request";
 
   async function submitOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!recipient) {
-      setError("Pick a recipient from the list, or add a new one.");
-      document.getElementById("order-recipient-search")?.focus();
-      return;
-    }
     // Before an address is picked, only the search box shows, so native `required` can't catch it.
     if (!requestAddress && !isCompleteShippingAddress(address)) {
       setError("Enter the shipping address.");
@@ -93,28 +81,22 @@ export function GiftOrderForm() {
     setSubmitting(true);
     setError(null);
     try {
-      // The API returns the existing prospect when the seller already has this email.
-      const prospect =
-        recipient.kind === "prospect"
-          ? recipient.prospect
-          : await apiFetch<Prospect>("/prospects", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                name: recipientName.trim(),
-                email: recipientEmail.trim(),
-                deal_status: "open",
-              }),
-              errorMessage: "Unable to add the recipient.",
-            });
+      // The form only supplies the name and email. The API reuses the seller's prospect with the
+      // same name and email, or adds a new one.
+      const prospect = await apiFetch<Prospect>("/prospects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: recipientName, email: recipientEmail, deal_status: "open" }),
+        errorMessage: "Unable to add the recipient.",
+      });
 
       const body = {
         prospect_id: prospect.id,
         gift_id: giftId,
-        recipient_name: recipientName.trim(),
+        recipient_name: recipientName,
         note: note.trim(),
         ...(requestAddress
-          ? { request_recipient_address: true, recipient_email: recipientEmail.trim() }
+          ? { request_recipient_address: true, recipient_email: recipientEmail }
           : shippingAddressPayload(address)),
       };
       const data = await apiFetch<{ id: number; checkout_url?: string | null }>("/gift-orders", {
@@ -191,15 +173,11 @@ export function GiftOrderForm() {
         </div>
 
         <RecipientSearch
-          key={recipientKey}
           idPrefix="order-recipient"
           value={recipient}
           onChange={(next) => {
             recipientTouched.current = true;
             setRecipient(next);
-          }}
-          onType={() => {
-            recipientTouched.current = true;
           }}
         />
 
@@ -272,10 +250,10 @@ export function GiftOrderForm() {
         </div>
         <div>
           <p className="text-xs font-semibold uppercase text-stone-500">Ship to</p>
-          <p className="mt-1 font-medium text-espresso">{recipientName.trim() || "—"}</p>
+          <p className="mt-1 font-medium text-espresso">{recipientName || "—"}</p>
           {requestAddress ? (
             <p className="text-stone-600">
-              We&apos;ll email {recipientEmail.trim() || "them"} for their address.
+              We&apos;ll email {recipientEmail || "them"} for their address.
             </p>
           ) : (
             <p className="whitespace-pre-line text-stone-600">{formatShippingAddress(address)}</p>

@@ -99,7 +99,7 @@ export default function ProspectsPage() {
         body: JSON.stringify({ ...form, deal_status: "open" }),
         errorMessage: "Unable to create prospect.",
       });
-      setNotice(saved.reused ? `${saved.email} is already in your prospects as ${saved.name}.` : null);
+      setNotice(saved.reused ? `${saved.name} (${saved.email}) is already in your prospects.` : null);
       setForm({ name: "", email: "" });
       setProspects(await loadProspects());
     } catch (createError) {

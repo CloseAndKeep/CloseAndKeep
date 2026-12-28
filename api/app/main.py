@@ -239,7 +239,7 @@ class ProspectResponse(BaseModel):
 
 
 class ProspectCreateResponse(ProspectResponse):
-    # True when the seller already had a prospect with this email; it is returned unchanged.
+    # True when the seller already had a prospect with this name and email; it is returned unchanged.
     reused: bool
 
 
@@ -1835,6 +1835,11 @@ def list_prospects(
     ]
 
 
+def _prospect_name_key(name: str) -> str:
+    """A name as compared for matching: case and extra spaces ignored."""
+    return " ".join(name.split()).casefold()
+
+
 def _find_or_create_prospect(
     *,
     owner: UserModel,
@@ -1843,16 +1848,19 @@ def _find_or_create_prospect(
     db: Session,
     deal_status: str = "open",
 ) -> tuple[ProspectModel, bool]:
-    """Reuse the owner's prospect with this email, otherwise add one. Returns (prospect, created).
+    """Reuse the owner's prospect with this name and email, otherwise add one.
 
-    Flushes but does not commit, so callers keep control of the transaction.
+    Both must match (name ignoring case and extra spaces); a different name with a known email
+    is a new prospect. Returns (prospect, created). Flushes but does not commit, so callers keep
+    control of the transaction.
     """
-    existing = db.scalar(
-        select(ProspectModel).where(
-            ProspectModel.owner_user_id == owner.id,
-            ProspectModel.email == email,
-        )
-    )
+    name_key = _prospect_name_key(name)
+    same_email = db.scalars(
+        select(ProspectModel)
+        .where(ProspectModel.owner_user_id == owner.id, ProspectModel.email == email)
+        .order_by(ProspectModel.id)
+    ).all()
+    existing = next((p for p in same_email if _prospect_name_key(p.name) == name_key), None)
     if existing:
         return existing, False
     prospect = ProspectModel(
@@ -1870,7 +1878,7 @@ def _find_or_create_prospect(
     "/prospects",
     response_model=ProspectCreateResponse,
     status_code=201,
-    responses={200: {"model": ProspectCreateResponse, "description": "A prospect with this email already existed"}},
+    responses={200: {"model": ProspectCreateResponse, "description": "A prospect with this name and email already existed"}},
 )
 def create_prospect(
     payload: ProspectCreateRequest,
@@ -1878,7 +1886,7 @@ def create_prospect(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ProspectCreateResponse:
-    """Add a prospect. An email the seller already has returns that prospect unchanged (200)."""
+    """Add a prospect. A name and email the seller already has return that prospect unchanged (200)."""
     prospect, created = _find_or_create_prospect(
         owner=current_user,
         name=payload.name.strip(),

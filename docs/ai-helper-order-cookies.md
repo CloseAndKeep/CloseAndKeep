@@ -47,7 +47,7 @@ Equivalent: `https://www.closeandkeep.com/orders/new` (`/send` redirects here, q
 | `company`, `street2` | Optional | With known address |
 | `prospect_id` | Existing | Keep for dashboard deep links |
 
-`/orders/new` is a single form; every param above prefills it. A `name`/`email` link starts the form with those as a new recipient; on submit, `POST /prospects` returns the seller's existing prospect with that email (case-insensitive) or creates one. Nothing is created on page load.
+`/orders/new` is a single form; every param above prefills it. A `name`/`email` link fills in the recipient; on submit, `POST /prospects` returns the seller's prospect with that same name and email (ignoring case and extra spaces) or creates one. Nothing is created on page load.
 
 ## Website copy changes
 
