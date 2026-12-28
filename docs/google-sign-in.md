@@ -1,6 +1,6 @@
 # Sign in with Google
 
-OpenID Connect server flow, added to the existing app-managed sessions. Code: `api/app/google_auth.py` and the `/auth/google/*` routes in `api/app/main.py`.
+OpenID Connect server flow, added to the existing app-managed sessions. Code: `api/app/google_auth.py`, with the steps shared with Microsoft in `api/app/oidc.py` and the `/auth/{provider}/*` routes in `api/app/main.py`. Microsoft: `docs/microsoft-sign-in.md`.
 
 Google's docs: [OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect) · [web server flow](https://developers.google.com/identity/protocols/oauth2/web-server) · [button branding](https://developers.google.com/identity/branding-guidelines) · [OAuth policies](https://developers.google.com/identity/protocols/oauth2/policies)
 

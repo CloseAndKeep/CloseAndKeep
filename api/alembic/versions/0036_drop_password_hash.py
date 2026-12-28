@@ -1,10 +1,10 @@
 """drop password_hash
 
-People log in with an emailed link or Google. Nothing reads passwords any more.
+People log in with an emailed code or link, Google, or Microsoft. Nothing reads passwords any more.
 Deploy only after the version that stopped reading this column is live.
 
-Revision ID: 0035_drop_password_hash
-Revises: 0034_login_codes
+Revision ID: 0036_drop_password_hash
+Revises: 0035_microsoft_sign_in
 Create Date: 2026-12-24
 """
 
@@ -14,8 +14,8 @@ from alembic import op
 import sqlalchemy as sa
 
 
-revision: str = "0035_drop_password_hash"
-down_revision: Union[str, None] = "0034_login_codes"
+revision: str = "0036_drop_password_hash"
+down_revision: Union[str, None] = "0035_microsoft_sign_in"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

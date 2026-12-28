@@ -2,10 +2,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { GoogleSignInSection } from "@/components/auth/google-sign-in-button";
 import { MagicLinkForm } from "@/components/auth/magic-link-form";
+import { ProviderSignInSection } from "@/components/auth/provider-sign-in-buttons";
 import { BrandLogo } from "@/components/brand-logo";
-import { startGoogleSignIn } from "@/lib/google-sign-in";
 import { safeInternalPath } from "@/lib/utils";
 
 /** Read on click, not while rendering, so this page can stay static for search engines. */
@@ -27,9 +26,9 @@ export default function SignupPage() {
           Start tracking prospects and gift follow-ups in one place.
         </p>
 
-        <GoogleSignInSection onClick={() => startGoogleSignIn(getNextPath())} />
-
         <MagicLinkForm isSignup getNextPath={getNextPath} error={error} onError={setError} />
+
+        <ProviderSignInSection getNextPath={getNextPath} />
 
         <p className="mt-4 text-sm text-stone-600">
           Already have an account?{" "}

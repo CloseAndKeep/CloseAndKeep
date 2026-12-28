@@ -3,12 +3,12 @@
 import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { GoogleSignInSection } from "@/components/auth/google-sign-in-button";
 import { MagicLinkForm } from "@/components/auth/magic-link-form";
+import { ProviderSignInSection } from "@/components/auth/provider-sign-in-buttons";
 import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
 import { apiFetch, fetchErrorMessage } from "@/lib/api";
-import { googleErrorMessage, startGoogleSignIn } from "@/lib/google-sign-in";
+import { signInErrorMessage } from "@/lib/provider-sign-in";
 import { safeInternalPath } from "@/lib/utils";
 
 // Only in `next dev`: signs in as the dev user that scripts/setup.sh creates, through
@@ -27,7 +27,7 @@ function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [error, setError] = useState<string | null>(
-    googleErrorMessage(searchParams.get("error")),
+    signInErrorMessage(searchParams.get("error")),
   );
   const [localLoading, setLocalLoading] = useState(false);
   const nextPath = safeInternalPath(searchParams.get("next"));
@@ -56,9 +56,9 @@ function LoginForm() {
         </div>
         <h1 className="font-display text-3xl text-espresso">Login</h1>
 
-        <GoogleSignInSection onClick={() => startGoogleSignIn(nextPath)} />
-
         <MagicLinkForm getNextPath={() => nextPath} error={error} onError={setError} />
+
+        <ProviderSignInSection getNextPath={() => nextPath} />
 
         {localLoginEnabled ? (
           <Button

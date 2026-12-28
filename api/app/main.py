@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from secrets import compare_digest, randbelow, token_urlsafe
 from urllib.parse import urlencode
+from typing import Literal
 import logging
 import re
 
@@ -23,11 +24,11 @@ from .api_keys import (
     list_api_keys,
     revoke_api_key,
 )
-from .accounts import claim_unverified_account
+from .accounts import claim_unverified_account, link_identity
 from .auth_email import (
     send_email_verification,
-    send_google_sign_in_notice,
     send_magic_link,
+    send_sign_in_notice,
 )
 from .config import is_known_gift, settings
 from .analytics import record_address_open, record_address_outcome, summarize_analytics
@@ -42,7 +43,8 @@ from .csv_import import (
 )
 from .gift_notes import GIFT_NOTE_MAX_LENGTH
 from .db import SessionLocal, database_url
-from . import dev_seed, google_auth, magic_link
+from . import dev_seed, google_auth, magic_link, microsoft_auth, oidc
+from .oidc import SignInError
 from .integrations import hubspot as hs
 from .integrations import salesforce as sf
 from .integrations.reminders import (
@@ -178,7 +180,11 @@ class LoginCodeConfirmRequest(BaseModel):
     company: str | None = Field(default=None, max_length=255)
 
 
-class GoogleLinkRequest(BaseModel):
+SignInProvider = Literal["google", "microsoft"]
+SIGN_IN_PROVIDERS = {"google": google_auth, "microsoft": microsoft_auth}
+
+
+class ProviderLinkRequest(BaseModel):
     origin: str | None = None
 
 
@@ -1239,13 +1245,7 @@ def _start_user_session(
     _set_session_cookie(response, session.session_id)
 
 
-@app.post("/auth/magic-link")
-def request_magic_link(
-    payload: MagicLinkRequest, request: Request, db: Session = Depends(get_db)
-) -> dict[str, str]:
-    """Email a login link and code. Answers the same way whether or not an account exists."""
-    email = _normalize_email(payload.email)
-    _enforce_auth_rate_limit(request)
+def _enforce_login_email_limits(request: Request, email: str) -> None:
     # The first limit stops one person from using up someone else's links. The
     # second still protects the inbox from many senders.
     for key, limit in (
@@ -1255,6 +1255,16 @@ def request_magic_link(
         limiter.check(
             key, limit=limit, window_seconds=settings.rate_limit_magic_link_email_window_seconds
         )
+
+
+@app.post("/auth/magic-link")
+def request_magic_link(
+    payload: MagicLinkRequest, request: Request, db: Session = Depends(get_db)
+) -> dict[str, str]:
+    """Email a login link and code. Answers the same way whether or not an account exists."""
+    email = _normalize_email(payload.email)
+    _enforce_auth_rate_limit(request)
+    _enforce_login_email_limits(request, email)
     name = (payload.name or "").strip() or None
     company = (payload.company or "").strip() or None
     # Only the signup page sends these. Whether an account exists must not matter here.
@@ -1381,139 +1391,150 @@ def dev_login(request: Request, response: Response, db: Session = Depends(get_db
     return {"status": "ok"}
 
 
-def _google_redirect(origin: str, path: str, **params: str) -> RedirectResponse:
+def _sign_in_redirect(origin: str, path: str, **params: str) -> RedirectResponse:
     query = f"?{urlencode(params)}" if params else ""
     return RedirectResponse(
         f"{origin}{path}{query}", status_code=303, headers={"Cache-Control": "no-store"}
     )
 
 
-def _google_error_code(exc: Exception) -> str:
+def _sign_in_error_code(provider: str, exc: Exception) -> str:
     """Log why sign-in stopped and return the code the web app explains to the user."""
-    if isinstance(exc, google_auth.GoogleSignInError):
+    if isinstance(exc, SignInError):
         # %r escapes line breaks: the detail can hold text from the request.
-        logger.warning("Google sign-in stopped: %s (%r)", exc.code, str(exc)[:300])
+        logger.warning("%s sign-in stopped: %s (%r)", provider, exc.code, str(exc)[:300])
         return exc.code
-    # The only HTTPException here is the auth rate limit. An IntegrityError means
-    # two callbacks raced for the same account; its text holds user data.
-    logger.warning("Google sign-in stopped: %s", type(exc).__name__)
-    return "google_rate_limited" if isinstance(exc, HTTPException) else "google_failed"
+    # The only HTTPException here is a rate limit. An IntegrityError means two
+    # callbacks raced for the same account; its text holds user data.
+    logger.warning("%s sign-in stopped: %s", provider, type(exc).__name__)
+    return f"{provider}_{'rate_limited' if isinstance(exc, HTTPException) else 'failed'}"
 
 
-def _set_google_state_cookie(response: Response, pending: google_auth.PendingSignIn) -> None:
+def _set_state_cookie(response: Response, provider: str, pending: oidc.PendingSignIn) -> None:
     response.set_cookie(
-        key=google_auth.state_cookie_name(),
-        value=google_auth.encode_pending(pending),
-        max_age=google_auth.STATE_TTL_SECONDS,
+        key=oidc.state_cookie_name(provider),
+        value=oidc.encode_pending(pending),
+        max_age=oidc.STATE_TTL_SECONDS,
         httponly=True,
         secure=settings.session_cookie_secure,
         samesite="lax",
     )
 
 
-@app.get("/auth/google/start")
-def google_sign_in_start(
+@app.get("/auth/{provider}/start")
+def provider_sign_in_start(
+    provider: SignInProvider,
     request: Request,
     origin: str | None = None,
     next: str | None = None,
 ) -> RedirectResponse:
-    """Send the browser to Google. ``origin`` is the web host the user is on."""
-    pending = google_auth.new_pending_sign_in(origin=origin, next_path=next)
+    """Send the browser to Google or Microsoft. ``origin`` is the web host the user is on."""
+    auth = SIGN_IN_PROVIDERS[provider]
+    pending = oidc.new_pending_sign_in(origin=origin, next_path=next)
     try:
-        if not google_auth.is_configured():
-            raise google_auth.GoogleSignInError("google_unavailable")
+        if not auth.is_configured():
+            raise SignInError(f"{provider}_unavailable")
         _enforce_auth_rate_limit(request)
-        url = google_auth.authorization_url(pending)
-    except (google_auth.GoogleSignInError, HTTPException) as exc:
-        return _google_redirect(
-            pending.origin, "/login", error=_google_error_code(exc), next=pending.next_path
+        url = auth.authorization_url(pending)
+    except (SignInError, HTTPException) as exc:
+        return _sign_in_redirect(
+            pending.origin,
+            "/login",
+            error=_sign_in_error_code(provider, exc),
+            next=pending.next_path,
         )
     response = RedirectResponse(url, status_code=303, headers={"Cache-Control": "no-store"})
-    _set_google_state_cookie(response, pending)
+    _set_state_cookie(response, provider, pending)
     return response
 
 
-@app.post("/auth/google/link")
-def google_link_start(
-    payload: GoogleLinkRequest,
+@app.post("/auth/{provider}/link")
+def provider_link_start(
+    provider: SignInProvider,
+    payload: ProviderLinkRequest,
     request: Request,
     response: Response,
     current_user: UserModel = Depends(get_current_user),
 ) -> dict[str, str]:
-    """Start connecting Google to the signed-in account. Returns the Google URL."""
+    """Start connecting a provider to the signed-in account. Returns the provider's URL."""
+    label = provider.title()
     if request.state.auth_method != "session":
-        raise HTTPException(status_code=403, detail="Log in to connect Google.")
-    if current_user.google_sub is not None:
-        raise HTTPException(status_code=409, detail="Google is already connected.")
+        raise HTTPException(status_code=403, detail=f"Log in to connect {label}.")
+    if getattr(current_user, f"{provider}_sub") is not None:
+        raise HTTPException(status_code=409, detail=f"{label} is already connected.")
     _require_recent_login(request)
-    if not google_auth.is_configured():
-        raise HTTPException(status_code=503, detail="Google sign-in is not available.")
+    auth = SIGN_IN_PROVIDERS[provider]
+    if not auth.is_configured():
+        raise HTTPException(status_code=503, detail=f"{label} sign-in is not available.")
     _enforce_auth_rate_limit(request)
-    pending = google_auth.new_pending_sign_in(
+    pending = oidc.new_pending_sign_in(
         origin=payload.origin, next_path="/profile", link_user_id=current_user.id
     )
     try:
-        url = google_auth.authorization_url(pending)
-    except google_auth.GoogleSignInError as exc:
-        logger.warning("Google connect could not start: %s", exc)
+        url = auth.authorization_url(pending)
+    except SignInError as exc:
+        logger.warning("%s connect could not start: %s", provider, exc)
         raise HTTPException(
-            status_code=502, detail="Could not reach Google. Try again."
+            status_code=502, detail=f"Could not reach {label}. Try again."
         ) from exc
-    _set_google_state_cookie(response, pending)
+    _set_state_cookie(response, provider, pending)
     return {"url": url}
 
 
-@app.post("/auth/google/disconnect")
-def google_disconnect(
+@app.post("/auth/{provider}/disconnect")
+def provider_disconnect(
+    provider: SignInProvider,
     request: Request,
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
-    """Remove Google from the signed-in account. Email links always still work."""
+    """Remove a provider from the signed-in account. Email login always still works."""
+    label = provider.title()
     if request.state.auth_method != "session":
-        raise HTTPException(status_code=403, detail="Log in to disconnect Google.")
-    if current_user.google_sub is None:
-        raise HTTPException(status_code=409, detail="Google is not connected.")
+        raise HTTPException(status_code=403, detail=f"Log in to disconnect {label}.")
+    if getattr(current_user, f"{provider}_sub") is None:
+        raise HTTPException(status_code=409, detail=f"{label} is not connected.")
     _require_recent_login(request)
-    current_user.google_sub = None
+    setattr(current_user, f"{provider}_sub", None)
     db.commit()
-    _notify_google_changed(current_user, added=False)
-    return {"message": "Google disconnected."}
+    _notify_sign_in_changed(current_user, provider, added=False)
+    return {"message": f"{label} disconnected."}
 
 
-@app.get(google_auth.CALLBACK_PATH)
-def google_sign_in_callback(
+@app.get("/auth/{provider}/callback")
+def provider_sign_in_callback(
+    provider: SignInProvider,
     request: Request,
     code: str | None = None,
     state: str | None = None,
     error: str | None = None,
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
-    """Google sends the browser back here. Always answers with a redirect to the web app."""
-    pending = google_auth.decode_pending(request.cookies.get(google_auth.state_cookie_name()))
+    """The provider sends the browser back here. Always answers with a redirect to the web app."""
+    cookie_name = oidc.state_cookie_name(provider)
+    pending = oidc.decode_pending(request.cookies.get(cookie_name))
     try:
         # State ties this response to the browser that started sign-in.
-        if pending is None or not google_auth.matches(pending.state, state):
-            raise google_auth.GoogleSignInError("google_expired")
+        if pending is None or not oidc.matches(pending.state, state):
+            raise SignInError(f"{provider}_expired")
         if error:
-            raise google_auth.GoogleSignInError(
-                "google_cancelled" if error == "access_denied" else "google_failed", error
-            )
+            reason = "cancelled" if error == "access_denied" else "failed"
+            raise SignInError(f"{provider}_{reason}", error)
         if not code:
-            raise google_auth.GoogleSignInError("google_failed", "callback has no code")
+            raise SignInError(f"{provider}_failed", "callback has no code")
         _enforce_auth_rate_limit(request)
-        identity = google_auth.fetch_identity(code=code, pending=pending)
+        identity = SIGN_IN_PROVIDERS[provider].fetch_identity(code=code, pending=pending)
         if pending.link_user_id is not None:
-            response = _finish_google_link(identity, pending, request, db)
+            response = _finish_provider_link(provider, identity.sub, pending, request, db)
         else:
-            response = _finish_google_sign_in(identity, pending, request, db)
-    except (google_auth.GoogleSignInError, HTTPException, IntegrityError) as exc:
+            response = _finish_provider_sign_in(provider, identity, pending, request, db)
+    except (SignInError, HTTPException, IntegrityError) as exc:
         db.rollback()
-        error_code = _google_error_code(exc)
+        error_code = _sign_in_error_code(provider, exc)
         if pending is not None and pending.link_user_id is not None:
-            response = _google_redirect(pending.origin, "/profile", error=error_code)
+            response = _sign_in_redirect(pending.origin, "/profile", error=error_code)
         else:
-            response = _google_redirect(
+            response = _sign_in_redirect(
                 pending.origin if pending else web_origin(None),
                 "/login",
                 error=error_code,
@@ -1521,7 +1542,7 @@ def google_sign_in_callback(
             )
     # State is single use.
     response.delete_cookie(
-        google_auth.state_cookie_name(),
+        cookie_name,
         httponly=True,
         secure=settings.session_cookie_secure,
         samesite="lax",
@@ -1529,51 +1550,57 @@ def google_sign_in_callback(
     return response
 
 
-def _notify_google_changed(user: UserModel, *, added: bool) -> None:
-    contact_url = f"{settings.web_base_url.rstrip('/')}/contact"
-    if not send_google_sign_in_notice(to_email=user.email, added=added, contact_url=contact_url):
-        logger.error("Google sign-in notice was not sent for user_id=%s", user.id)
+def _notify_sign_in_changed(user: UserModel, provider: str, *, added: bool) -> None:
+    if not send_sign_in_notice(
+        to_email=user.email,
+        provider=provider.title(),
+        added=added,
+        contact_url=f"{settings.web_base_url.rstrip('/')}/contact",
+    ):
+        logger.error("%s sign-in notice was not sent for user_id=%s", provider, user.id)
 
 
-def _finish_google_sign_in(
-    identity: google_auth.GoogleIdentity,
-    pending: google_auth.PendingSignIn,
+def _finish_provider_sign_in(
+    provider: str,
+    identity: google_auth.GoogleIdentity | microsoft_auth.MicrosoftIdentity,
+    pending: oidc.PendingSignIn,
     request: Request,
     db: Session,
 ) -> RedirectResponse:
-    user = google_auth.user_for_identity(db, identity)
+    user = SIGN_IN_PROVIDERS[provider].user_for_identity(db, identity)
     is_new = user.id is None
-    google_added = not is_new and inspect(user).attrs.google_sub.history.has_changes()
+    added = not is_new and inspect(user).attrs[f"{provider}_sub"].history.has_changes()
     db.commit()
     db.refresh(user)
-    if google_added:
-        _notify_google_changed(user, added=True)
+    if added:
+        _notify_sign_in_changed(user, provider, added=True)
     if not _user_email_verified(user):
         params = {"email": user.email}
         if is_new and not _issue_email_verification(user, db):
             params["sendFailed"] = "1"
-        return _google_redirect(pending.origin, "/check-email", **params)
-    response = _google_redirect(pending.origin, pending.next_path)
+        return _sign_in_redirect(pending.origin, "/check-email", **params)
+    response = _sign_in_redirect(pending.origin, pending.next_path)
     _start_user_session(user, request, response, db)
     return response
 
 
-def _finish_google_link(
-    identity: google_auth.GoogleIdentity,
-    pending: google_auth.PendingSignIn,
+def _finish_provider_link(
+    provider: str,
+    sub: str,
+    pending: oidc.PendingSignIn,
     request: Request,
     db: Session,
 ) -> RedirectResponse:
     session = get_session(request.cookies.get(settings.session_cookie_name))
     if session is None or session.user_id != pending.link_user_id:
-        raise google_auth.GoogleSignInError("google_expired")
+        raise SignInError(f"{provider}_expired")
     user = db.get(UserModel, session.user_id)
     if user is None:
-        raise google_auth.GoogleSignInError("google_expired")
-    google_auth.link_identity(db, user, identity)
+        raise SignInError(f"{provider}_expired")
+    link_identity(db, user, provider=provider, sub=sub)
     db.commit()
-    _notify_google_changed(user, added=True)
-    return _google_redirect(pending.origin, "/profile", google="connected")
+    _notify_sign_in_changed(user, provider, added=True)
+    return _sign_in_redirect(pending.origin, "/profile", **{provider: "connected"})
 
 
 INVALID_VERIFICATION_LINK = "This link is invalid. Please resend and try again."
@@ -1697,6 +1724,7 @@ def _me_response(
         "role": user.role,
         "email_verified": _user_email_verified(user),
         "google_connected": user.google_sub is not None,
+        "microsoft_connected": user.microsoft_sub is not None,
         "has_avatar": bool(user.avatar_data),
         "billing_mode": user.billing_mode or BILLING_MODE_PER_ORDER,
         "auto_order_enabled": bool(user.auto_order_enabled),
