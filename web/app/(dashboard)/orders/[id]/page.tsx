@@ -6,7 +6,8 @@ import { useParams } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { apiFetch } from "@/lib/api";
 import { labelForGiftId } from "@/lib/gift-catalog";
-import { formatGiftPrice, useGiftPrices } from "@/lib/gifts";
+import { formatGiftPrice, formatMoney, useGiftPrices } from "@/lib/gifts";
+import { orderStatusLabel } from "@/lib/order-status";
 
 type GiftOrder = {
   id: number;
@@ -27,6 +28,8 @@ type GiftOrder = {
   address_link_last_opened_at?: string | null;
   address_submitted_at?: string | null;
   address_declined_at?: string | null;
+  price_cents: number | null;
+  review_url: string | null;
 };
 
 type Prospect = {
@@ -95,20 +98,39 @@ export default function OrderDetailPage() {
     );
   }
 
-  const priceLabel = formatGiftPrice(priceById.get(order.gift_id));
+  // The price is locked when the order is placed; until then it's today's price.
+  const priceLabel =
+    order.price_cents != null
+      ? formatMoney(order.price_cents)
+      : formatGiftPrice(priceById.get(order.gift_id));
   const awaitingAddress = order.status === "no_address";
 
   return (
     <>
       <PageHeader
         title={`Order #${order.id}`}
-        description={`Submitted ${new Date(order.requested_at).toLocaleString()}`}
+        description={`Created ${new Date(order.requested_at).toLocaleString()}`}
       />
 
       {error ? (
         <p className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           {error}
         </p>
+      ) : null}
+
+      {order.review_url ? (
+        <div className="mb-6 rounded-2xl border border-amber-200/90 bg-amber-50/60 p-6">
+          <h2 className="font-medium text-espresso">This order isn&apos;t placed yet</h2>
+          <p className="mt-2 text-sm text-stone-600">
+            Check the gift and the total, then place the order.
+          </p>
+          <a
+            href={order.review_url}
+            className="mt-4 inline-flex rounded-full bg-wood px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-wood-dark"
+          >
+            Review order
+          </a>
+        </div>
       ) : null}
 
       {awaitingAddress ? (
@@ -151,8 +173,8 @@ export default function OrderDetailPage() {
             Status
           </h2>
           <p className="mt-2 flex flex-wrap gap-2">
-            <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-700 capitalize">
-              {order.status.replace("_", " ")}
+            <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-700">
+              {orderStatusLabel(order.status)}
             </span>
             <span
               className={`rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${
@@ -166,7 +188,7 @@ export default function OrderDetailPage() {
           </p>
           <p className="mt-4 text-sm text-stone-600">Cookies: {labelForGiftId(order.gift_id)}</p>
           {priceLabel ? (
-            <p className="mt-1 text-xs text-stone-500">Order total: {priceLabel}</p>
+            <p className="mt-1 text-xs text-stone-500">Price: {priceLabel}</p>
           ) : null}
           <p className="mt-1 text-sm text-stone-600">Recipient: {order.recipient_name}</p>
           {order.tracking_number ? (

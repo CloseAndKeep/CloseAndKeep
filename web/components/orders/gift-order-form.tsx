@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { hasCardPagePolicy } from "@/lib/card-pages";
 import { cookieCountLabel, cookiePack } from "@/lib/gift-catalog";
@@ -26,7 +26,6 @@ import {
 import { parseOrderPrefill, type AddressMode } from "@/lib/order-prefill";
 
 export function GiftOrderForm() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const linkPrefill = useMemo(() => parseOrderPrefill(searchParams), [searchParams]);
   const prefillProspectId = searchParams.get("prospect_id");
@@ -100,17 +99,17 @@ export function GiftOrderForm() {
           ? { request_recipient_address: true, recipient_email: recipientEmail }
           : shippingAddressPayload(address)),
       };
-      const data = await apiFetch<{ id: number }>("/gift-orders", {
+      const data = await apiFetch<{ review_url: string }>("/gift-orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
-        errorMessage: "Unable to submit order.",
+        errorMessage: "Unable to save this order.",
       });
-      router.push(`/orders/${data.id}`);
-      router.refresh();
+      // A full page load, because the review page can hold a card form.
+      window.location.assign(data.review_url);
     } catch (submitError) {
       const message =
-        submitError instanceof Error ? submitError.message : "Unable to submit order.";
+        submitError instanceof Error ? submitError.message : "Unable to save this order.";
       setError(message);
     } finally {
       setSubmitting(false);
@@ -130,7 +129,7 @@ export function GiftOrderForm() {
         ) : null}
         {linkPrefill.email ? (
           <p className="rounded-xl bg-wood/10 px-3 py-2 text-sm text-wood-dark">
-            Prefilled from your link — check the details, then submit.
+            Prefilled from your link — check the details, then review your order.
           </p>
         ) : null}
 
@@ -224,13 +223,12 @@ export function GiftOrderForm() {
             <span>Total</span>
             <span>{selectedPriceLabel ?? "Shown before you order"}</span>
           </p>
+          <p className="mt-2 text-xs text-stone-500">
+            Nothing is sent or charged yet. Next, you review the order and place it.
+          </p>
         </div>
         <Button type="submit" className="w-full" disabled={submitting}>
-          {submitting
-            ? "Saving..."
-            : requestAddress
-              ? "Request address"
-              : "Submit order"}
+          {submitting ? "Saving..." : "Review order"}
         </Button>
         <Link href="/orders" className="block text-center text-sm text-stone-600 hover:text-espresso">
           Cancel

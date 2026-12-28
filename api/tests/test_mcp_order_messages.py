@@ -56,24 +56,12 @@ def _place(call, prospect_id: int, **details) -> tuple[str, dict]:
 
 
 ASK = {"request_recipient_address": True}
-SHIP = {
-    "shipping_street": "123 Main St",
-    "shipping_city": "Springfield",
-    "shipping_state": "IL",
-    "shipping_postal_code": "62704",
-}
 
 
-def test_address_request_message(call, prospect_id, address_emails):
-    _summary, placed = _place(call, prospect_id, **ASK)
+def test_confirming_returns_the_review_link_and_emails_nobody(call, prospect_id, address_emails):
+    _summary, saved = _place(call, prospect_id, **ASK)
 
-    assert placed["message"] == "The recipient has not been emailed yet."
+    assert "/review/" in saved["review_url"]
+    assert "Not placed yet" in saved["message"]
+    assert saved["order"]["status"] == "draft"
     assert address_emails == []
-
-
-def test_full_address_message(call, prospect_id):
-    _summary, placed = _place(call, prospect_id, **SHIP)
-
-    assert placed["message"] == (
-        "The gift is not paid for yet. The seller finishes the order on the CloseAndKeep website."
-    )

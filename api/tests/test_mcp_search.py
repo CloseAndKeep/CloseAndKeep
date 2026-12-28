@@ -174,9 +174,10 @@ def test_orders_with_null_recipient_email(call_tool):
             "gift_id": "cookies-4",
             "recipient_name": "Nora Null",
             "note": "Thanks!",
-            "status": "pending_payment",
+            "status": "draft",
             "payment_status": "pending",
             "recipient_email": None,
+            "review_url": f"http://localhost:3000/review/{ids[0]}",
         }
     ]
     assert _ids(call_tool("list_gift_orders", q="dana@"), "orders") == [ids[1]]

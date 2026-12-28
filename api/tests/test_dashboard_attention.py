@@ -1,4 +1,4 @@
-"""Dashboard “needs you today” buckets: unpaid, no-address, just shipped."""
+"""Dashboard “needs you today” buckets: not placed, no-address, just shipped."""
 
 from __future__ import annotations
 
@@ -61,7 +61,7 @@ def _item(order_id: int, recipient_name: str, status: str) -> dict:
 def test_needs_attention_empty_for_new_user(auth_client):
     resp = auth_client.get("/dashboard/needs-attention")
     assert resp.status_code == 200
-    assert resp.json() == {"unpaid": [], "no_address": [], "just_shipped": []}
+    assert resp.json() == {"drafts": [], "no_address": [], "just_shipped": []}
 
 
 def test_needs_attention_requires_auth(client):
@@ -72,11 +72,11 @@ def test_needs_attention_buckets(auth_client, prospect_id):
     owner_id = _user_id("seller@example.com")
     now = datetime.now(UTC)
 
-    unpaid_id = _insert_order(
+    draft_id = _insert_order(
         owner_user_id=owner_id,
         prospect_id=prospect_id,
-        recipient_name="Unpaid Dana",
-        status="pending_payment",
+        recipient_name="Draft Dana",
+        status="draft",
         payment_status="pending",
         requested_at=now - timedelta(minutes=2),
     )
@@ -129,11 +129,11 @@ def test_needs_attention_buckets(auth_client, prospect_id):
     )
 
     body = auth_client.get("/dashboard/needs-attention").json()
-    assert body["unpaid"] == [_item(unpaid_id, "Unpaid Dana", "pending_payment")]
+    assert body["drafts"] == [_item(draft_id, "Draft Dana", "draft")]
     assert body["no_address"] == [_item(waiting_id, "Waiting Sam", "no_address")]
     assert body["just_shipped"] == [_item(shipped_id, "Shipped Riley", "shipped")]
     assert expired_id not in {item["id"] for item in body["no_address"]}
-    assert expired_id not in {item["id"] for item in body["unpaid"]}
+    assert expired_id not in {item["id"] for item in body["drafts"]}
 
 
 def test_needs_attention_is_owner_scoped(make_client):
@@ -146,7 +146,7 @@ def test_needs_attention_is_owner_scoped(make_client):
         owner_user_id=_user_id("owner-attn@example.com"),
         prospect_id=owner_prospect["id"],
         recipient_name="Owner Gift",
-        status="pending_payment",
+        status="draft",
         payment_status="pending",
     )
     other_order = _insert_order(
@@ -160,10 +160,10 @@ def test_needs_attention_is_owner_scoped(make_client):
     owner_body = owner.get("/dashboard/needs-attention").json()
     other_body = other.get("/dashboard/needs-attention").json()
 
-    assert [item["id"] for item in owner_body["unpaid"]] == [owner_order]
+    assert [item["id"] for item in owner_body["drafts"]] == [owner_order]
     assert owner_body["just_shipped"] == []
     assert [item["id"] for item in other_body["just_shipped"]] == [other_order]
-    assert other_body["unpaid"] == []
+    assert other_body["drafts"] == []
 
 
 def test_needs_attention_caps_each_list(auth_client, prospect_id):
@@ -173,8 +173,8 @@ def test_needs_attention_caps_each_list(auth_client, prospect_id):
         _insert_order(
             owner_user_id=owner_id,
             prospect_id=prospect_id,
-            recipient_name=f"Unpaid {index}",
-            status="pending_payment",
+            recipient_name=f"Draft {index}",
+            status="draft",
             payment_status="pending",
             requested_at=base + timedelta(minutes=index),
         )
@@ -198,9 +198,9 @@ def test_needs_attention_caps_each_list(auth_client, prospect_id):
         )
 
     body = auth_client.get("/dashboard/needs-attention").json()
-    assert len(body["unpaid"]) == 8
+    assert len(body["drafts"]) == 8
     assert len(body["no_address"]) == 8
     assert len(body["just_shipped"]) == 8
-    assert body["unpaid"][0]["recipient_name"] == "Unpaid 8"
+    assert body["drafts"][0]["recipient_name"] == "Draft 8"
     assert body["no_address"][0]["recipient_name"] == "Waiting 8"
     assert body["just_shipped"][0]["recipient_name"] == "Ship 8"

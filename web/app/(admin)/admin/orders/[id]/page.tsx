@@ -14,6 +14,7 @@ import {
 } from "@/components/orders/shipping-address-fields";
 import { apiFetch } from "@/lib/api";
 import { labelForGiftId } from "@/lib/gift-catalog";
+import { teamStatusLabel } from "@/lib/order-status";
 
 type AdminGiftOrder = {
   id: number;
@@ -47,15 +48,12 @@ type AdminGiftOrder = {
   address_declined_at?: string | null;
 };
 
-const STATUS_OPTIONS = [
-  "no_address",
-  "pending_payment",
-  "queued",
-  "ordered",
-  "shipped",
-  "delivered",
-  "canceled",
-];
+/** Unpaid orders move on by themselves, so the team can only cancel them. */
+function statusOptions(order: AdminGiftOrder): string[] {
+  return order.payment_status === "paid"
+    ? ["queued", "ordered", "shipped", "delivered", "canceled"]
+    : Array.from(new Set([order.status, "canceled"]));
+}
 
 function addressFromOrder(order: AdminGiftOrder): ShippingAddressValue {
   return {
@@ -253,8 +251,8 @@ export default function AdminOrderDetailPage() {
           ) : null}
           <p className="mt-4 text-sm text-stone-600">
             Status:{" "}
-            <span className="rounded-full bg-stone-100 px-2 py-0.5 text-xs font-medium capitalize text-stone-700">
-              {order.status.replace("_", " ")}
+            <span className="rounded-full bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-700">
+              {teamStatusLabel(order.status)}
             </span>
           </p>
           <p className="mt-4 text-sm text-stone-600">Cookies: {labelForGiftId(order.gift_id)}</p>
@@ -302,9 +300,9 @@ export default function AdminOrderDetailPage() {
               value={status}
               onChange={(event) => setStatus(event.target.value)}
             >
-              {STATUS_OPTIONS.map((option) => (
-                <option key={option} value={option} className="capitalize">
-                  {option}
+              {statusOptions(order).map((option) => (
+                <option key={option} value={option}>
+                  {teamStatusLabel(option)}
                 </option>
               ))}
             </select>

@@ -1,6 +1,6 @@
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
-from secrets import compare_digest, randbelow, token_urlsafe
+from secrets import compare_digest, token_urlsafe
 from urllib.parse import urlencode
 from typing import Literal
 import logging
@@ -8,7 +8,17 @@ import re
 
 logger = logging.getLogger(__name__)
 
-from fastapi import Depends, FastAPI, File, HTTPException, Query, Response, Request, UploadFile
+from fastapi import (
+    BackgroundTasks,
+    Depends,
+    FastAPI,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, RedirectResponse
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
@@ -62,7 +72,10 @@ from .integrations.reminders import (
     retry_failed_auto_order,
 )
 from .cards import (
+    Card,
     confirm_card,
+    count_unpaid_orders,
+    delete_card_if_unneeded,
     remove_saved_card,
     save_card,
     saved_card,
@@ -98,7 +111,16 @@ from .shipping_address import (
     parts_from_shipping_payload,
     shipping_address_values,
 )
+from .orders import (
+    next_step_url,
+    orders_to_review,
+    place_orders,
+    receive_address,
+    review_url,
+    send_address_requests,
+)
 from .stripe_payments import (
+    gift_price,
     _gift_label,
     ensure_stripe_webhook_configured,
     list_gift_prices,
@@ -212,7 +234,7 @@ class DashboardAttentionItem(BaseModel):
 
 
 class DashboardNeedsAttentionResponse(BaseModel):
-    unpaid: list[DashboardAttentionItem]
+    drafts: list[DashboardAttentionItem]
     no_address: list[DashboardAttentionItem]
     just_shipped: list[DashboardAttentionItem]
 
@@ -350,6 +372,10 @@ class GiftOrderResponse(BaseModel):
     address_link_last_opened_at: datetime | None = None
     address_submitted_at: datetime | None = None
     address_declined_at: datetime | None = None
+    # Locked when the order is placed; empty until then.
+    price_cents: int | None = None
+    # Where the seller finishes this order, when it needs them.
+    review_url: str | None = None
 
 
 class GiftOrderImportRowError(BaseModel):
@@ -359,6 +385,8 @@ class GiftOrderImportRowError(BaseModel):
 
 class GiftOrderImportResponse(BaseModel):
     created: list[GiftOrderResponse]
+    # One page to place every order in the file.
+    review_url: str
     errors: list[GiftOrderImportRowError] = []
 
 
@@ -368,6 +396,39 @@ class BillingPrefsUpdateRequest(BaseModel):
 
 class SavedCardResponse(BaseModel):
     label: str | None = None
+    # Gifts already ordered with this card and not charged yet.
+    gifts_waiting: int = 0
+
+
+class ReviewGift(BaseModel):
+    id: int
+    gift_id: str
+    recipient_name: str
+    recipient_email: str | None = None
+    # Empty when we ask the recipient for it.
+    shipping_address: str | None = None
+    note: str
+    status: str
+    price_cents: int
+
+
+class ReviewResponse(BaseModel):
+    # draft | placed | canceled
+    state: str
+    gifts: list[ReviewGift]
+    total_cents: int
+    # The seller's saved card, if they still have to place the order.
+    card_label: str | None = None
+
+
+class PlaceOrderRequest(BaseModel):
+    # The total the seller saw; the order isn't placed if it changed.
+    total_cents: int = Field(ge=0)
+    # The saved card they saw. Refused if they've changed it since.
+    card_label: str | None = Field(default=None, max_length=100)
+    # A finished card form. Leave out to use the saved card.
+    setup_intent_id: str | None = Field(default=None, min_length=1, max_length=255)
+    save_card: bool = False
 
 
 class CardSetupResponse(BaseModel):
@@ -498,7 +559,7 @@ _ADMIN_SHIPPING_FIELDS = frozenset(
 class AdminOrderUpdateRequest(BaseModel):
     status: str | None = Field(
         default=None,
-        pattern="^(no_address|pending_payment|queued|ordered|shipped|delivered|canceled)$",
+        pattern="^(draft|no_address|ready|queued|ordered|shipped|delivered|canceled)$",
     )
     tracking_number: str | None = Field(default=None, max_length=255)
     admin_notes: str | None = Field(default=None, max_length=2000)
@@ -749,26 +810,6 @@ def _clear_session_cookie(response: Response) -> None:
     response.delete_cookie(key=settings.session_cookie_name)
 
 
-def _address_request_expiry() -> datetime:
-    return datetime.now(UTC) + timedelta(days=settings.address_request_ttl_days)
-
-
-def _mint_address_request_token() -> tuple[str, datetime]:
-    return token_urlsafe(32), _address_request_expiry()
-
-
-def _mint_redeem_code(db: Session) -> str:
-    """Allocate a short human redeem code like CK-48291."""
-    for _ in range(40):
-        code = f"CK-{randbelow(100_000):05d}"
-        exists = db.scalar(
-            select(GiftOrderModel.id).where(GiftOrderModel.redeem_code == code).limit(1)
-        )
-        if exists is None:
-            return code
-    raise HTTPException(status_code=500, detail="Unable to allocate a redeem code.")
-
-
 def _normalize_redeem_code(raw: str) -> str:
     return re.sub(r"\s+", "", (raw or "").strip()).upper()
 
@@ -874,6 +915,8 @@ def _gift_order_response(
         ),
         address_submitted_at=order.address_submitted_at if include_analytics else None,
         address_declined_at=order.address_declined_at if include_analytics else None,
+        price_cents=order.price_cents,
+        review_url=next_step_url(order),
     )
 
 
@@ -915,6 +958,8 @@ def _admin_gift_order_response(
         ),
         address_submitted_at=order.address_submitted_at if include_analytics else None,
         address_declined_at=order.address_declined_at if include_analytics else None,
+        price_cents=order.price_cents,
+        review_url=next_step_url(order),
         owner_user_id=order.owner_user_id,
         owner_email=owner.email if owner else "",
         owner_name=owner.name if owner else None,
@@ -1640,9 +1685,12 @@ def update_billing_prefs(
 @app.get("/auth/me/card", response_model=SavedCardResponse)
 def get_my_card(
     current_user: UserModel = Depends(get_browser_user),
+    db: Session = Depends(get_db),
 ) -> SavedCardResponse:
     card = saved_card(current_user)
-    return SavedCardResponse(label=card.label if card else None)
+    if card is None:
+        return SavedCardResponse()
+    return SavedCardResponse(label=card.label, gifts_waiting=count_unpaid_orders(card, db))
 
 
 @app.post("/auth/me/card/setup", response_model=CardSetupResponse)
@@ -2065,6 +2113,7 @@ def create_gift_order(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> GiftOrderResponse:
+    """Create a draft gift. The seller places it at its ``review_url``."""
     _enforce_order_create_rate_limit(request, current_user)
 
     prospect = db.get(ProspectModel, payload.prospect_id)
@@ -2072,52 +2121,112 @@ def create_gift_order(
         raise HTTPException(status_code=404, detail="Prospect not found.")
 
     if payload.request_recipient_address:
-        token, expires_at = _mint_address_request_token()
-        redeem_code = _mint_redeem_code(db)
-        order = GiftOrderModel(
-            owner_user_id=current_user.id,
-            prospect_id=payload.prospect_id,
-            gift_id=GIFT_ID,
-            recipient_name=payload.recipient_name.strip(),
-            **empty_shipping_address_values(),
-            recipient_email=(
-                str(payload.recipient_email).strip().lower()
-                if payload.recipient_email
-                else None
-            ),
-            note=payload.note.strip(),
-            status="no_address",
-            payment_status="pending",
-            address_request_token=token,
-            redeem_code=redeem_code,
-            address_request_expires_at=expires_at,
-            address_request_sent_at=None,
-            address_requested=True,
+        address_values = empty_shipping_address_values()
+    else:
+        address_values = shipping_address_values(
+            parts=parts_from_shipping_payload(payload),
+            blob=payload.shipping_address,
         )
-        db.add(order)
-        db.commit()
-        db.refresh(order)
-        return _gift_order_response(order, include_analytics=True)
 
-    address_values = shipping_address_values(
-        parts=parts_from_shipping_payload(payload),
-        blob=payload.shipping_address,
-    )
     order = GiftOrderModel(
         owner_user_id=current_user.id,
         prospect_id=payload.prospect_id,
         gift_id=GIFT_ID,
         recipient_name=payload.recipient_name.strip(),
         **address_values,
+        recipient_email=(
+            str(payload.recipient_email).strip().lower()
+            if payload.request_recipient_address and payload.recipient_email
+            else None
+        ),
         note=payload.note.strip(),
-        status="pending_payment",
-        payment_status="pending",
+        address_requested=payload.request_recipient_address,
     )
     db.add(order)
     db.commit()
     db.refresh(order)
-
     return _gift_order_response(order, include_analytics=True)
+
+
+def _review_response(
+    orders: list[GiftOrderModel], user: UserModel, db: Session
+) -> ReviewResponse:
+    drafts = [order for order in orders if order.status == "draft"]
+    if drafts:
+        state, orders = "draft", drafts
+        prices = [gift_price(order.gift_id) for order in orders]
+    else:
+        state = "canceled" if all(o.status == "canceled" for o in orders) else "placed"
+        prices = [order.price_cents or 0 for order in orders]
+    card = saved_card(user) if state == "draft" else None
+    return ReviewResponse(
+        state=state,
+        gifts=[
+            ReviewGift(
+                id=order.id,
+                gift_id=order.gift_id,
+                recipient_name=order.recipient_name,
+                recipient_email=order.recipient_email,
+                shipping_address=order.shipping_address,
+                note=order.note,
+                status=order.status,
+                price_cents=price,
+            )
+            for order, price in zip(orders, prices, strict=True)
+        ],
+        total_cents=sum(prices),
+        card_label=card.label if card else None,
+    )
+
+
+def _chosen_card(payload: PlaceOrderRequest, user: UserModel) -> Card:
+    """The card the seller typed in or, if they didn't, the saved one they were shown."""
+    if payload.setup_intent_id:
+        return confirm_card(user, payload.setup_intent_id)
+    card = saved_card(user)
+    if card is None:
+        raise HTTPException(status_code=400, detail="Please add a card first.")
+    if card.label != payload.card_label:
+        raise HTTPException(
+            status_code=409,
+            detail="Your saved card changed since you opened this page. Please check it again.",
+        )
+    return card
+
+
+def _save_chosen_card(
+    payload: PlaceOrderRequest, card: Card, user: UserModel, db: Session
+) -> None:
+    if payload.setup_intent_id and payload.save_card:
+        save_card(user, card, db)
+
+
+@app.get("/reviews/{numbers}", response_model=ReviewResponse)
+def get_review(
+    numbers: str,
+    current_user: UserModel = Depends(get_browser_user),
+    db: Session = Depends(get_db),
+) -> ReviewResponse:
+    """The orders in a review link: one number, or several separated by commas."""
+    return _review_response(orders_to_review(numbers, current_user, db), current_user, db)
+
+
+@app.post("/reviews/{numbers}/place", response_model=ReviewResponse)
+def place_reviewed_orders(
+    numbers: str,
+    payload: PlaceOrderRequest,
+    background: BackgroundTasks,
+    current_user: UserModel = Depends(get_browser_user),
+    db: Session = Depends(get_db),
+) -> ReviewResponse:
+    """Place the orders. Makes no charge: each gift is charged when we send it."""
+    orders = orders_to_review(numbers, current_user, db)
+    card = _chosen_card(payload, current_user)
+    placed = place_orders(orders, card=card, expected_total_cents=payload.total_cents, db=db)
+    if placed:
+        _save_chosen_card(payload, card, current_user, db)
+        background.add_task(send_address_requests, placed)
+    return _review_response(orders, current_user, db)
 
 
 @app.get("/gift-orders/import/template")
@@ -2200,45 +2309,29 @@ async def import_gift_orders_csv(
             or f"import-{token_urlsafe(8).lower()}@{IMPORT_NO_EMAIL_DOMAIN}",
             db=db,
         )
-        if row.request_recipient_address:
-            token, expires_at = _mint_address_request_token()
-            order = GiftOrderModel(
+        address_values = (
+            empty_shipping_address_values()
+            if row.request_recipient_address
+            else shipping_address_values(parts=row.address_parts, blob=row.shipping_address)
+        )
+        staged_orders.append(
+            GiftOrderModel(
                 owner_user_id=current_user.id,
                 prospect_id=prospect.id,
                 gift_id=row.gift_id,
                 recipient_name=row.recipient_name,
-                **empty_shipping_address_values(),
+                **address_values,
                 recipient_email=row.recipient_email,
                 note=row.note,
-                status="no_address",
-                payment_status="pending",
-                address_request_token=token,
-                redeem_code=_mint_redeem_code(db),
-                address_request_expires_at=expires_at,
-                address_request_sent_at=None,
-                address_requested=True,
+                address_requested=row.request_recipient_address,
             )
-        else:
-            order = GiftOrderModel(
-                owner_user_id=current_user.id,
-                prospect_id=prospect.id,
-                gift_id=row.gift_id,
-                recipient_name=row.recipient_name,
-                **shipping_address_values(
-                    parts=row.address_parts,
-                    blob=row.shipping_address,
-                ),
-                recipient_email=row.recipient_email,
-                note=row.note,
-                status="pending_payment",
-                payment_status="pending",
-            )
-        db.add(order)
-        staged_orders.append(order)
+        )
+    db.add_all(staged_orders)
     db.commit()
 
     return GiftOrderImportResponse(
-        created=[_gift_order_response(order, include_analytics=True) for order in staged_orders]
+        created=[_gift_order_response(order, include_analytics=True) for order in staged_orders],
+        review_url=review_url(staged_orders),
     )
 
 
@@ -2261,7 +2354,7 @@ def _submit_shipping_for_order(
         parts=parts_from_shipping_payload(payload),
         blob=payload.shipping_address,
     )
-    values: dict[str, str | None] = {**address_values, "status": "pending_payment"}
+    values: dict[str, str | None] = {**address_values}
     if payload.recipient_name:
         values["recipient_name"] = payload.recipient_name.strip()
 
@@ -2278,8 +2371,8 @@ def _submit_shipping_for_order(
         )
         .values(**values)
     )
-    db.commit()
     if result.rowcount == 0:
+        db.rollback()
         db.refresh(order)
         return AddressRequestPublicResponse(
             recipient_name=order.recipient_name,
@@ -2290,6 +2383,7 @@ def _submit_shipping_for_order(
 
     db.refresh(order)
 
+    receive_address(order, db)
     # One-time link: clear token/code so PII is not re-fetchable.
     record_address_outcome(order, "submit", channel, db)
     _clear_address_request_token(order)
@@ -2325,6 +2419,7 @@ def _decline_gift_order(
 
     owner = db.get(UserModel, order.owner_user_id)
     if owner:
+        delete_card_if_unneeded(owner, order.stripe_payment_method_id, db)
         send_orderer_gift_declined(
             order_id=order.id,
             orderer_email=owner.email,
@@ -2559,7 +2654,7 @@ def _admin_apply_shipping_address(
     payload: AdminOrderUpdateRequest,
     db: Session,
 ) -> GiftOrderModel:
-    """Set or correct ship-to. An order waiting on its address moves to pending_payment."""
+    """Set or correct ship-to. An order waiting on its address moves on."""
     if order.status == "canceled":
         raise HTTPException(
             status_code=400,
@@ -2576,7 +2671,7 @@ def _admin_apply_shipping_address(
     was_waiting = order.status == "no_address" and not (order.shipping_address or "").strip()
     apply_shipping_address(order, values)
     if was_waiting:
-        order.status = "pending_payment"
+        receive_address(order, db)
         _clear_address_request_token(order)
     db.add(order)
     db.commit()
@@ -2601,17 +2696,16 @@ def admin_update_gift_order(
     if _admin_shipping_provided(payload):
         order = _admin_apply_shipping_address(order, payload, db)
 
-    if payload.status is not None:
-        # Unpaid orders stay in pre-pay statuses (or can be canceled). Paid
-        # orders move through fulfillment statuses.
-        unpaid_allowed = {"no_address", "pending_payment", "canceled"}
-        fulfillment_ok = order.payment_status == "paid"
-        if not fulfillment_ok and payload.status not in unpaid_allowed:
+    # The admin form always sends a status, so one that wasn't changed isn't a request.
+    if payload.status is not None and payload.status != previous_status:
+        # Unpaid orders move on by themselves; an admin can only cancel them.
+        is_paid = order.payment_status == "paid"
+        if not is_paid and payload.status != "canceled":
             raise HTTPException(
                 status_code=400,
                 detail="Order must be paid before it can move through fulfillment.",
             )
-        if fulfillment_ok and payload.status in {"no_address", "pending_payment"}:
+        if is_paid and payload.status in {"draft", "no_address", "ready"}:
             raise HTTPException(
                 status_code=400,
                 detail="Paid orders cannot return to a pre-payment status.",
@@ -2632,6 +2726,8 @@ def admin_update_gift_order(
     owner = db.get(UserModel, order.owner_user_id)
     prospect = db.get(ProspectModel, order.prospect_id)
     if owner is not None:
+        if order.status == "canceled":
+            delete_card_if_unneeded(owner, order.stripe_payment_method_id, db)
         notify_seller_status_change(
             previous_status=previous_status,
             new_status=order.status,

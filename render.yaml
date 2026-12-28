@@ -121,6 +121,9 @@ services:
         sync: false
       - key: RESEND_FROM
         sync: false
+      # Deletes the card a seller chose not to save, once its order is canceled.
+      - key: STRIPE_SECRET_KEY
+        sync: false
       - key: ADDRESS_REQUEST_FOLLOWUP_HOURS
         value: "72"
 

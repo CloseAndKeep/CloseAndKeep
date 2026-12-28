@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
-from conftest import create_order, create_prospect, mark_order_paid_db, signup
+from conftest import (
+    create_order,
+    create_prospect,
+    mark_order_paid_db,
+    order_with_unknown_address,
+    signup,
+)
 
 
 def _paid_order(make_client):
@@ -135,7 +141,7 @@ def test_paid_order_cannot_return_to_prepayment_status(
 ):
     _, order = _paid_order(make_client)
     resp = admin_client.patch(
-        f"/admin/gift-orders/{order['id']}", json={"status": "pending_payment"}
+        f"/admin/gift-orders/{order['id']}", json={"status": "ready"}
     )
     assert resp.status_code == 400
     assert "pre-payment" in resp.json()["detail"].lower() or "paid" in resp.json()["detail"].lower()
@@ -246,7 +252,7 @@ def test_admin_cannot_set_shipping_on_canceled_order(admin_client, make_client, 
     assert "canceled" in resp.json()["detail"].lower()
 
 
-def test_admin_adding_address_to_waiting_order_moves_it_to_pending_payment(
+def test_admin_adding_address_to_waiting_order_makes_it_ready(
     admin_client, make_client, stripe_stub
 ):
     from app.db import SessionLocal
@@ -254,28 +260,18 @@ def test_admin_adding_address_to_waiting_order_moves_it_to_pending_payment(
 
     owner = signup(make_client(), "owner-addr@example.com")
     prospect = create_prospect(owner, email="wait@example.com")
-    created = owner.post(
-        "/gift-orders",
-        json={
-            "prospect_id": prospect["id"],
-            "recipient_name": "Wait For Address",
-            "note": "Thanks!",
-            "request_recipient_address": True,
-            "recipient_email": "wait@example.com",
-        },
-    )
-    assert created.status_code == 201, created.text
-    order = created.json()
+    order = order_with_unknown_address(owner, stripe_stub, prospect["id"])
     assert order["status"] == "no_address"
 
     resp = admin_client.patch(
         f"/admin/gift-orders/{order['id']}",
-        json=_shipping_payload(),
+        # The admin form sends the status it was showing.
+        json=_shipping_payload(status="no_address"),
     )
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["shipping_street"] == "456 Oak Ave"
-    assert body["status"] == "pending_payment"
+    assert body["status"] == "ready"
     assert body["payment_status"] == "pending"
 
     with SessionLocal() as db:

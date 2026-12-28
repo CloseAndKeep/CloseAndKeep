@@ -251,13 +251,19 @@ class GiftOrderModel(Base):
     shipping_address: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     recipient_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     note: Mapped[str] = mapped_column(String(1000), nullable=False)
-    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending_payment")
+    # draft (not placed) | no_address | ready (to fulfill, not charged) |
+    # queued (paid, OK to order) | ordered | shipped | delivered | canceled
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
     # pending | paid | canceled
     payment_status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
     tracking_number: Mapped[str | None] = mapped_column(String(255), nullable=True)
     admin_notes: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     stripe_checkout_session_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     stripe_payment_intent_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    # Set when the seller places the order: when, the price they saw, and the card to charge.
+    placed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    price_cents: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    stripe_payment_method_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     stripe_price_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     address_request_token: Mapped[str | None] = mapped_column(
         String(64), nullable=True, unique=True, index=True

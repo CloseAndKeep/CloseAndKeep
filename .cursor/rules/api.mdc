@@ -12,8 +12,8 @@ alwaysApply: false
 
 - Gift ids: `app/config.py` `GIFT_CATALOG`. Routes: `app/main.py`. Payments: `app/stripe_payments.py`.
 - Sessions are DB-backed (`sessions` table), HttpOnly cookie. Admin role from `ADMIN_EMAILS` allowlist only (no domain catch-all).
-- Cards: `app/cards.py`. Entered in our own form (Setup Intents), charged only at fulfillment. We store only Stripe's id for a card (`users.stripe_default_payment_method_id`) and ask Stripe for its brand and last 4.
-- Deferred address: `no_address` → `/public/address-requests/{token}` → `pending_payment`; an expired link cancels the order.
+- Cards: `app/cards.py`. Entered in our own form (Setup Intents), charged only at fulfillment. We store only Stripe's id for a card (`users.stripe_default_payment_method_id` when saved, `gift_orders.stripe_payment_method_id` on an order) and ask Stripe for its brand and last 4.
+- Orders: `app/orders.py`. One order is one gift to one person. Every channel creates a `draft`; the review link lists order numbers (`/review/12`, or `/review/12,13` for a CSV; owner only). Place order locks the price and card, charges nothing, and moves each order to `ready`, or to `no_address` until the recipient sends one.
 - Pointers: `api/README.md`, `api/.env.example`, `DECISIONS.md`.
 
 ## Preferences

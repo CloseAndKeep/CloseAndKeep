@@ -3,11 +3,11 @@
  * that allows no outside scripts except Stripe's (set in `middleware.ts`).
  *
  * The browser only applies a policy when it loads a page from scratch, so open
- * these with a plain `<a>` or `window.location`, not `next/link`. `CardForm`
+ * these with a plain `<a>` or `window.location`, not `next/link`. `useFullPageLoad`
  * reloads the page if it was reached any other way.
  */
 export function isCardPage(pathname: string): boolean {
-  return pathname === "/profile/card";
+  return pathname === "/profile/card" || pathname.startsWith("/review/");
 }
 
 /**
