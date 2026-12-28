@@ -1,0 +1,27 @@
+README.md
+  s_393795defe41ad::t_de27166d7dbc8a 82
+docs/google-sign-in.md
+  s_393795defe41ad::t_3ef062b9ebff04 30
+web/app/(dashboard)/profile/page.tsx
+  s_393795defe41ad::t_9039f30c6372c4 579
+web/app/login/page.tsx
+  s_393795defe41ad::t_23fb4ee43a7731 11,59
+web/app/signup/page.tsx
+  s_393795defe41ad::t_672d44a87c63b1 8,30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ae3517e92d9b0baf54fd025eed747f4e38d14601",
+  "prompts": {},
+  "sessions": {
+    "s_393795defe41ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e36b360-80ae-4a62-9aac-5e1fbcda339e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
