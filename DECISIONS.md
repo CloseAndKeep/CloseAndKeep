@@ -106,7 +106,7 @@ Locked behaviors after medium-severity review:
 
 ## Monthly billing removed (2026-12)
 
-- **Removed:** monthly billing (`owed` orders charged to a saved card at month end), the max spending limit, the setup-mode card save on Profile, the `/billing` page, and the month-end Render cron. Nothing reads or writes `users.billing_mode`, `users.max_spending_cents`, `users.spending_limit_notified_at` or `gift_orders.billing_period` any more. The columns are dropped in a separate, later deploy, because migrations run while the old code is still live.
+- **Removed:** monthly billing (`owed` orders charged to a saved card at month end), the max spending limit, the setup-mode card save on Profile, the `/billing` page, and the month-end Render cron. Their columns (`users.billing_mode`, `users.max_spending_cents`, `users.spending_limit_notified_at` and `gift_orders.billing_period`) were dropped in a later deploy, because migrations run while the old code is still live.
 - **Why:** gifts shipped before the month-end charge, so a failed charge left us unable to collect. The spending limit only capped that monthly balance.
 - **Next:** done, see [Cards charged at fulfillment](#cards-charged-at-fulfillment-2026-12).
 

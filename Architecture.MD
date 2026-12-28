@@ -10,7 +10,7 @@ This section reflects what is shipped today. Speculative options below remain us
 |-------|--------|
 | Frontend | Next.js 14 (App Router) on Vercel; same-origin `/__cak_api` proxy to Render |
 | Backend | FastAPI on Render (`api/`), single uvicorn worker by default |
-| Database | Neon Postgres + Alembic (through `0039_promo_codes`) |
+| Database | Neon Postgres + Alembic (through `0040_drop_monthly_billing`) |
 | Auth | App-managed sessions (HttpOnly cookie); emailed code or link, Google, or Microsoft sign-in, no passwords; `ADMIN_EMAILS` → admin role |
 | Billing | **One charge per gift, when we send it.** Cards are entered in our own form (Stripe Setup Intents). No subscriptions or monthly billing. |
 | Catalog | API `GIFT_CATALOG` + `GET /gifts`; web labels in `web/lib/gift-catalog.ts` |
