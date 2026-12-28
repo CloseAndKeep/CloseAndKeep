@@ -1,0 +1,23 @@
+api/app/hold_resend.py
+  s_a8dfc8313bdfbc::t_1b2b42dee6ee7b 20,109-110
+api/app/stripe_payments.py
+  s_a8dfc8313bdfbc::t_6381db193b6038 1078
+api/tests/test_hold_resend.py
+  s_a8dfc8313bdfbc::t_3222cf4832de37 263-289
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "49abecf4b9f5fdb97e29952fbc857c5726e302fd",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
