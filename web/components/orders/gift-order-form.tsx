@@ -170,7 +170,7 @@ export function GiftOrderForm() {
               <span>
                 <span className="font-medium text-espresso">Ask recipient for address</span>
                 <span className="mt-0.5 block text-xs text-stone-500">
-                  We email them a link. You&apos;re charged only after they submit it.
+                  We email them a link.
                 </span>
               </span>
             </label>
@@ -222,17 +222,17 @@ export function GiftOrderForm() {
             <span>Total</span>
             <span>{selectedPriceLabel ?? "Shown at checkout"}</span>
           </p>
-          <p className="mt-2 text-xs text-stone-500">
-            {requestAddress
-              ? "You authorize payment at checkout. We charge only after the recipient submits their address."
-              : "You pay once at Stripe checkout. Fulfillment starts after payment."}
-          </p>
+          {requestAddress ? null : (
+            <p className="mt-2 text-xs text-stone-500">
+              You pay once at Stripe checkout. Fulfillment starts after payment.
+            </p>
+          )}
         </div>
         <Button type="submit" className="w-full" disabled={submitting}>
           {submitting
             ? "Redirecting to payment..."
             : requestAddress
-              ? "Authorize & request address"
+              ? "Request address"
               : "Pay & submit order"}
         </Button>
         <Link href="/orders" className="block text-center text-sm text-stone-600 hover:text-espresso">

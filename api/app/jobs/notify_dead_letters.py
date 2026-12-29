@@ -19,9 +19,9 @@ from ..db import SessionLocal
 from ..models import GiftOrderModel, NotifyDeadLetterModel, ProspectModel, UserModel
 from ..notify_dead_letter import (
     MAX_NOTIFY_ATTEMPTS,
-    MONEY_PAYMENT_STATUSES,
     OPS_NEW_ORDER_CONTEXT,
     ops_new_order_kwargs,
+    order_has_fulfillable_money,
 )
 from ..order_email import send_new_order_notification
 
@@ -84,7 +84,7 @@ def retry_notify_dead_letters(
             order = db.get(GiftOrderModel, row.order_id)
             if order is None:
                 error = "Order is missing"
-            elif (order.payment_status or "").strip().lower() not in MONEY_PAYMENT_STATUSES:
+            elif not order_has_fulfillable_money(order):
                 error = f"Order payment_status is {order.payment_status!r}"
             else:
                 prospect = db.get(ProspectModel, order.prospect_id)

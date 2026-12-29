@@ -662,7 +662,7 @@ def send_auto_order_checkout(
     subject = f"Complete payment — cookies for {prospect_name}"
     text_body = (
         f"We automatically started a cookie order for {prospect_name} ({gift_label}).\n\n"
-        f"Complete payment to send the address request: {checkout_url}\n"
+        f"Complete payment: {checkout_url}\n"
         f"View order: {order_url}\n"
     )
     esc = html.escape
@@ -670,7 +670,6 @@ def send_auto_order_checkout(
         "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px;line-height:1.5'>"
         f"<p>We automatically started a cookie order for <strong>{esc(prospect_name)}</strong> "
         f"({esc(gift_label)}).</p>"
-        "<p>Complete payment to send the address request to the recipient.</p>"
         f"<p><a href='{esc(checkout_url)}' style='display:inline-block;padding:10px 16px;"
         "background:#8B5E3C;color:#fff;text-decoration:none;border-radius:8px'>"
         "Complete payment</a></p>"
@@ -892,7 +891,7 @@ def send_seller_address_hold_expired(
     gift_label: str,
     order_url: str,
 ) -> None:
-    """Notify the AE that the /ship/[token] address hold expired (~7 days)."""
+    """Notify the AE that the /ship/[token] address link expired (~7 days)."""
     to = seller_email.strip().lower()
     if not to:
         logger.warning("Seller email empty; skipping address-hold-expired notice.")
@@ -900,7 +899,7 @@ def send_seller_address_hold_expired(
 
     subject = f"Address link expired — order #{order_id}"
     text_body = (
-        f"The shipping link and card hold for order #{order_id} have expired.\n\n"
+        f"The shipping link for order #{order_id} has expired.\n\n"
         f"The cookie gift for {recipient_name} ({gift_label}) was canceled because "
         "the recipient did not share a delivery address in time.\n\n"
         "If you still want to send cookies, you can place a new order.\n"
@@ -909,7 +908,7 @@ def send_seller_address_hold_expired(
     esc = html.escape
     html_body = (
         "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px;line-height:1.5'>"
-        f"<p>The shipping link and card hold for order <strong>#{order_id}</strong> have expired.</p>"
+        f"<p>The shipping link for order <strong>#{order_id}</strong> has expired.</p>"
         f"<p>The cookie gift for <strong>{esc(recipient_name)}</strong> "
         f"({esc(gift_label)}) was canceled because the recipient did not share a "
         "delivery address in time.</p>"

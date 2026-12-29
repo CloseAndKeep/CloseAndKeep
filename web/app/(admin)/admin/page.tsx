@@ -191,7 +191,7 @@ export default function AdminQueuePage() {
                   </span>
                   {order.payment_status !== "paid" ? (
                     <span className="ml-1 rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-500">
-                      {order.payment_status === "authorized" ? "authorized" : "unpaid"}
+                      unpaid
                     </span>
                   ) : null}
                 </td>
