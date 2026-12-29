@@ -1,0 +1,99 @@
+.cursor/rules/api.mdc
+  s_393795defe41ad::t_978cc0e3f07ce1 44
+USER_GUIDE.md
+  s_393795defe41ad::t_db6fa0882ce355 28,72,77-79,88,118,130,203,222
+ai-helper-order-cookies/INSTRUCTIONS.md
+  s_393795defe41ad::t_7a467475a2a84b 21,42
+api/.env.example
+  s_393795defe41ad::t_36d06e5891162f 68
+api/README.md
+  s_393795defe41ad::t_937b96f95bc7b6 127,129
+api/app/config.py
+  s_393795defe41ad::t_184088ec1b5bb1 196,198-199,206-210
+api/app/csv_import.py
+  s_393795defe41ad::t_e4c9ac9e3c7a94 13,18,40,44,49-52,264-265,268,277-278,289,299,301,312,467,474
+api/app/integrations/reminders.py
+  s_393795defe41ad::t_471c21f0df00c6 16,155,157-159,183,200,208,220,231,233,235-237,370,383,440,557
+api/app/main.py
+  s_393795defe41ad::t_7ffda5f5356aab 32,389-390,2201,2260,2343,3029-3030,3075,3188,3200
+api/app/mcp_tools.py
+  s_393795defe41ad::t_0c64410fb66535 18,140,319,640-646
+api/app/models.py
+  s_393795defe41ad::t_7e96fb23fda5cd 25
+api/app/stripe_payments.py
+  s_393795defe41ad::t_05b7ea4ec5744f 15,143-146
+api/tests/conftest.py
+  s_393795defe41ad::t_73c368c4c602d2 356-357,410
+api/tests/test_checkout.py
+  s_393795defe41ad::t_40dcec39929e54 15-16,29
+api/tests/test_csv_import.py
+  s_393795defe41ad::t_98597bbb22c764 27,31,42,53,78,106,157,160,163,165-166,229,317,361-362
+api/tests/test_csv_parse.py
+  s_393795defe41ad::t_adb5d46fe3cb3a 17,22,39,41,46,49,52-58,61-62,153-154,157,164,173,181,193,204,208,215,248,278,305-312
+api/tests/test_gift_orders.py
+  s_393795defe41ad::t_4a4d204cd7ceb2 71
+api/tests/test_health_gifts.py
+  s_393795defe41ad::t_868dcc99f18d48 36,38
+api/tests/test_hold_resend.py
+  s_393795defe41ad::t_85bd5a9b078d52 261
+api/tests/test_mcp_tool_errors.py
+  s_393795defe41ad::t_49b482930cb495 95,115,261-274
+api/tests/test_monthly_billing.py
+  s_393795defe41ad::t_fe304c601a50df 36,84,284,329,364
+api/tests/test_single_pack.py
+  s_393795defe41ad::t_80beac6f8f6cb9 1-41
+api/tests/test_stage_recipes.py
+  s_393795defe41ad::t_051516ce92c373 50,72,74,117,126-128,142,145,159-160,167,173,193,202,231,282,301,369,394,417
+docs/bakery-fulfill-later.md
+  s_393795defe41ad::t_88c146641dbee7 24,48,50,52
+docs/custom-crm-setup.md
+  s_393795defe41ad::t_035a2f0071f16e 113,185,205,210,213-214,267
+docs/headless-ai-orders.md
+  s_393795defe41ad::t_041e8920b32cb5 92,145,159,238,262-263,272
+skills/closeandkeep-orders/SKILL.md
+  s_393795defe41ad::t_42c4964c87c340 28,42,123
+skills/closeandkeep-orders/evals.md
+  s_393795defe41ad::t_192f6c83691d4b 5
+skills/closeandkeep-orders/references/api-cheat-sheet.md
+  s_393795defe41ad::t_acc56fd1ca3ccf 15
+skills/closeandkeep-orders/references/openapi-orders.yaml
+  s_393795defe41ad::t_a2aff53899a893 94
+web/app/(dashboard)/integrations/integrations-client.tsx
+  s_393795defe41ad::t_8a99630f3e17e6 208,233-234
+web/app/(dashboard)/orders/import/page.tsx
+  s_393795defe41ad::t_231fb10c8fad78 183-184,191-192,195-197
+web/app/(dashboard)/orders/new/page.tsx
+  s_393795defe41ad::t_f779ccf663cb13 11
+web/app/(dashboard)/profile/page.tsx
+  s_393795defe41ad::t_360aadb3f95a58 508
+web/app/(marketing)/developers/ai/page.tsx
+  s_393795defe41ad::t_f43dcb8c7eec44 26
+web/app/(marketing)/developers/page.tsx
+  s_393795defe41ad::t_a3b485ea3e7d52 82-83
+web/app/(marketing)/pricing/page.tsx
+  s_393795defe41ad::t_7feadee4d7e58d 31
+web/components/integrations/stage-recipes.tsx
+  s_393795defe41ad::t_39a6946efea7d6 50-51,59,80
+web/components/orders/gift-order-form.tsx
+  s_393795defe41ad::t_9425108e62a795 7,67,207
+web/lib/gift-catalog.ts
+  s_393795defe41ad::t_0efc5470bd0d66 8-11
+web/public/ai-helper-order-cookies/INSTRUCTIONS.txt
+  s_393795defe41ad::t_1283187f34c65e 22,43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7ec669104c13494e12f59e19bfc1063c36957a18",
+  "prompts": {},
+  "sessions": {
+    "s_393795defe41ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e36b360-80ae-4a62-9aac-5e1fbcda339e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

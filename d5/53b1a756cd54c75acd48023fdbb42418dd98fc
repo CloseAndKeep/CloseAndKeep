@@ -1,0 +1,93 @@
+api/app/dashboard.py
+  s_a8dfc8313bdfbc::t_38f4df05ff3033 12,118
+api/app/hold_resend.py
+  s_a8dfc8313bdfbc::t_a798844f3f679f 19,77,80,82
+api/app/integrations/reminders.py
+  s_a8dfc8313bdfbc::t_0da7c2c61ae06b 70
+api/app/jobs/address_request_followups.py
+  s_a8dfc8313bdfbc::t_d55be51d4d046e 44,71,120,127
+api/app/main.py
+  s_a8dfc8313bdfbc::t_eb4e38072573bb 1193,1945,2141-2148,2150-2152,2155,2157,2159-2169,2209,2229,2565,2632,2634,2643
+api/app/mcp_tools.py
+  s_a8dfc8313bdfbc::t_2dfb18a424daea 126,145,197-198,314,330,347,385-386,393-396,436
+api/app/notify_dead_letter.py
+  s_a8dfc8313bdfbc::t_6e9e807cde5e7c 17
+api/app/stripe_payments.py
+  s_a8dfc8313bdfbc::t_8df726c1edcb13 1,190,447,451,732,997
+api/tests/test_auto_order_junk.py
+  s_a8dfc8313bdfbc::t_9dfc5b9ea84116 132
+api/tests/test_cancel_unpaid_checkout.py
+  s_a8dfc8313bdfbc::t_3861c6078263e1 232
+api/tests/test_dashboard_attention.py
+  s_a8dfc8313bdfbc::t_3a2708a0d308a4 146
+api/tests/test_dashboard_close_rates.py
+  s_a8dfc8313bdfbc::t_f97409f3143aff 62,78
+api/tests/test_hold_resend.py
+  s_a8dfc8313bdfbc::t_8408ccc123b161 7,10
+api/tests/test_mcp_email_validation.py
+  s_a8dfc8313bdfbc::t_7283d47d4f79d0 185
+api/tests/test_regift_policy.py
+  s_a8dfc8313bdfbc::t_d1e84acc1348fe 40,80,141,170,251
+api/app/models.py
+  s_a8dfc8313bdfbc::t_883749f59d1a2e 210
+web/app/(dashboard)/profile/page.tsx
+  s_a8dfc8313bdfbc::t_11f227c3779f07 321,323,325
+web/app/(marketing)/developers/ai/page.tsx
+  s_a8dfc8313bdfbc::t_0a189f37a5f7ee 174
+web/app/(marketing)/developers/page.tsx
+  s_a8dfc8313bdfbc::t_a1c884e4cf0f3c 130,139
+web/app/(marketing)/privacy/page.tsx
+  s_a8dfc8313bdfbc::t_3c22e9729eabba 25,294
+web/app/(marketing)/terms/page.tsx
+  s_a8dfc8313bdfbc::t_a6bd08b0680d3e 25,88-89,93
+.cursor/rules/api-integrations.mdc
+  s_a8dfc8313bdfbc::t_33b202fce7e6f5 16
+.cursor/rules/api.mdc
+  s_a8dfc8313bdfbc::t_714eab381ff734 41
+.cursor/rules/user-guide.mdc
+  s_a8dfc8313bdfbc::t_42660b35ba37d7 19
+Architecture.MD
+  s_a8dfc8313bdfbc::t_a9b99b9613d51b 15
+DECISIONS.md
+  s_a8dfc8313bdfbc::t_a032974bb337f8 5,99,101,106-108,110-111
+README.md
+  s_a8dfc8313bdfbc::t_b3e0c45efbbaf3 86
+SoftwareRequirements.MD
+  s_a8dfc8313bdfbc::t_c44870b9d64452 108
+USER_GUIDE.md
+  s_a8dfc8313bdfbc::t_f9b6e85506365b 5,14,27,39,148,212,223,247,275,277
+api/README.md
+  s_a8dfc8313bdfbc::t_1810c5dd40aa5a 71,140
+docs/bakery-fulfill-later.md
+  s_a8dfc8313bdfbc::t_1f78f3e5b0841b 21,35
+docs/custom-crm-setup.md
+  s_a8dfc8313bdfbc::t_809c1ae66d02eb 67,90,98,144,153,157,173,258,260-261,264,280,296-298
+docs/headless-ai-orders.md
+  s_a8dfc8313bdfbc::t_6934f623747c23 15,48,81,206,246-247,287
+docs/mcp-orders.md
+  s_a8dfc8313bdfbc::t_9a25d8622134cf 41,248,276
+skills/closeandkeep-orders/SKILL.md
+  s_a8dfc8313bdfbc::t_db8e9672b3b676 93
+skills/closeandkeep-orders/evals.md
+  s_a8dfc8313bdfbc::t_f7afeed08c21ea 7-9
+skills/closeandkeep-orders/references/api-cheat-sheet.md
+  s_a8dfc8313bdfbc::t_58f629bf8f2322 11
+web/README.md
+  s_a8dfc8313bdfbc::t_a3502f17bd36bb 19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d553b1a756cd54c75acd48023fdbb42418dd98fc",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
