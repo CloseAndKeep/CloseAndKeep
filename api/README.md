@@ -142,7 +142,7 @@ A card is charged when our team presses **Charge card** on a gift, right before 
 
 - Session storage is database-backed (`sessions` table).
 - Gift ids accepted by the API are defined in `app/config.py` (`GIFT_CATALOG`).
-- Alembic migrations live in `alembic/versions/` (through `0039_promo_codes`).
+- Alembic migrations live in `alembic/versions/` (through `0040_drop_monthly_billing`).
 - Rate limits: in-process by default; set `REDIS_URL` when running multiple workers/instances.
 - Ops new-order Resend failures are retried hourly by the Render cron `closeandkeep-notify-dead-letters` (`python -m app.jobs.notify_dead_letters`). You can also `POST /internal/jobs/notify-dead-letters` with `CRON_SECRET`.
 - `REGIFT_WINDOW_DAYS` (default 90) skips a second auto-order to the same person inside that window.
