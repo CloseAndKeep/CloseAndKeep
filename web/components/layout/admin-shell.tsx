@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { PackageCheck, ArrowLeft } from "lucide-react";
+import { PackageCheck, ArrowLeft, TicketPercent } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { apiFetch } from "@/lib/api";
 import { BrandLogo } from "@/components/brand-logo";
 
 const nav = [
   { href: "/admin", label: "Order queue", icon: PackageCheck },
+  { href: "/admin/promo-codes", label: "Promo codes", icon: TicketPercent },
   { href: "/dashboard", label: "Back to app", icon: ArrowLeft },
 ];
 
@@ -35,7 +36,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         </div>
         <nav className="flex-1 space-y-0.5 p-3">
           {nav.map(({ href, label, icon: Icon }) => {
-            const active = href === "/admin" ? pathname.startsWith("/admin") : pathname === href;
+            const active =
+              href === "/admin"
+                ? pathname === "/admin" || pathname.startsWith("/admin/orders")
+                : pathname === href;
             return (
               <Link
                 key={href}

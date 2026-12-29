@@ -24,9 +24,16 @@ from .charges import tell_team_orders_placed
 from .config import GIFT_CATALOG, GIFT_ID, gift_cookie_count, settings
 from .gift_notes import GIFT_NOTE_MAX_LENGTH
 from .mcp_oauth import DRAFT_TTL, McpAuthContext
-from .models import GiftOrderModel, McpOrderDraftModel, ProspectModel, UserModel
+from .models import (
+    GiftOrderModel,
+    McpOrderDraftModel,
+    PromoCodeModel,
+    ProspectModel,
+    UserModel,
+)
 from .money import format_money
 from .orders import next_step_url, place_orders, send_address_requests
+from .promo_codes import discounted, find_promo_code
 from .stripe_payments import gift_price
 
 logger = logging.getLogger(__name__)
@@ -142,6 +149,10 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "shipping_city": {"type": "string"},
             "shipping_state": {"type": "string"},
             "shipping_postal_code": {"type": "string"},
+            "promo_code": {
+                "type": "string",
+                "description": "A promo code, only if the seller gives one.",
+            },
         },
         required=["prospect_id", "recipient_name", "note"],
     ),
@@ -338,6 +349,7 @@ def _draft_summary(
     prospect: ProspectModel,
     total: str,
     card: Card | None,
+    promo: PromoCodeModel | None,
 ) -> str:
     pack = f"{gift_cookie_count(GIFT_ID)}-pack"
     lines = [
@@ -354,6 +366,8 @@ def _draft_summary(
             f"{payload.get('shipping_street')}, {payload.get('shipping_city')}, "
             f"{payload.get('shipping_state')} {payload.get('shipping_postal_code')}."
         )
+    if promo:
+        lines.append(f"Promo code: {promo.code} ({promo.discount_percentage}% off).")
     lines.append(f"Total: {total}.")
     if card:
         lines.append(f"Card: {card.label}. It's charged when we send the gift, not now.")
@@ -377,14 +391,16 @@ def draft_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) ->
     prospect = db.get(ProspectModel, payload["prospect_id"])
     assert prospect is not None
 
-    total_cents = gift_price(GIFT_ID)
+    promo = find_promo_code(args.get("promo_code"), auth.user, db)
+    total_cents = discounted(gift_price(GIFT_ID), promo)
     card = saved_card(auth.user)
-    summary = _draft_summary(payload, prospect, format_money(total_cents), card)
+    summary = _draft_summary(payload, prospect, format_money(total_cents), card, promo)
     # What the seller is asked to agree to. Placing checks that it's still true.
     agreed = {
         "total_cents": total_cents,
         "card_id": card.id if card else None,
         "card_last4": card.short_name if card else None,
+        "promo_code": promo.code if promo else None,
     }
     draft_id = f"drf_{token_urlsafe(18)}"
     record = McpOrderDraftModel(
@@ -448,7 +464,8 @@ def confirm_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) 
     agreed = payload.pop("agreed", None)
     if agreed is None:
         raise HTTPException(status_code=400, detail="Draft expired. Create a new draft.")
-    card = _check_agreement(auth, args, payload, agreed, db)
+    promo = find_promo_code(agreed.get("promo_code"), auth.user, db)
+    card = _check_agreement(auth, args, payload, agreed, promo)
 
     # Atomic claim: a draft is used once, even if two confirms arrive together.
     claimed = db.execute(
@@ -479,11 +496,12 @@ def confirm_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) 
                 "order. Nobody is emailed until then. If other gifts in this request aren't placed "
                 "either, give the seller one link for all of them: add their order numbers to the "
                 "end of review_url, separated by commas."
+                + (f" The seller enters promo code {promo.code} on that page." if promo else "")
             ),
         }
 
     placed = place_orders(
-        [gift], card=card, expected_total_cents=agreed["total_cents"], db=db
+        [gift], card=card, expected_total_cents=agreed["total_cents"], db=db, promo=promo
     )
     send_address_requests(placed)
     tell_team_orders_placed(placed)
@@ -504,7 +522,7 @@ def _check_agreement(
     args: dict[str, Any],
     payload: dict[str, Any],
     agreed: dict[str, Any],
-    db: Session,
+    promo: PromoCodeModel | None,
 ) -> Card | None:
     """Refuse unless the total and card are the ones in the draft, and still true."""
     if int(args["total_cents"]) != agreed["total_cents"]:
@@ -516,7 +534,7 @@ def _check_agreement(
         raise HTTPException(
             status_code=400, detail="The saved card changed since this draft. Create a new draft."
         )
-    if gift_price(GIFT_ID) != agreed["total_cents"]:
+    if discounted(gift_price(GIFT_ID), promo) != agreed["total_cents"]:
         raise HTTPException(
             status_code=400, detail="The price changed since this draft. Create a new draft."
         )

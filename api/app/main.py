@@ -21,7 +21,7 @@ from fastapi import (
 )
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, RedirectResponse
-from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, EmailStr, Field, field_validator, model_validator
 import stripe
 from sqlalchemy import func, inspect, or_, select, update
 from sqlalchemy.exc import IntegrityError
@@ -100,6 +100,7 @@ from .models import (
     GiftOrderModel,
     IntegrationConnectionModel,
     NoteTemplateModel,
+    PromoCodeModel,
     ProspectModel,
     UserModel,
 )
@@ -133,6 +134,7 @@ from .orders import (
     review_url,
     send_address_requests,
 )
+from .promo_codes import discounted, find_promo_code, order_counts
 from .stripe_payments import (
     gift_price,
     _gift_label,
@@ -438,6 +440,9 @@ class ReviewResponse(BaseModel):
     state: str
     gifts: list[ReviewGift]
     total_cents: int
+    # The code in the total, and what it takes off.
+    promo_code: str | None = None
+    discount_cents: int = 0
     # The seller's saved card, if the order needs a card.
     card_label: str | None = None
 
@@ -450,12 +455,15 @@ class PlaceOrderRequest(BaseModel):
     # A finished card form. Leave out to use the saved card.
     setup_intent_id: str | None = Field(default=None, min_length=1, max_length=255)
     save_card: bool = False
+    promo_code: str | None = Field(default=None, max_length=100)
 
 
 class OrderQuoteResponse(BaseModel):
     """What the order form shows beside the card."""
 
     total_cents: int
+    promo_code: str | None = None
+    discount_cents: int = 0
     card_label: str | None = None
 
 
@@ -652,6 +660,30 @@ class AdminGiftOrderResponse(GiftOrderResponse):
     owner_company: str | None = None
     prospect_name: str
     prospect_email: str
+    # The code this order used. Its discount is already in price_cents.
+    promo_code: str | None = None
+    discount_percentage: int | None = None
+
+
+class PromoCodeCreateRequest(BaseModel):
+    code: str = Field(min_length=3, max_length=40, pattern=r"^[A-Za-z0-9-]+$")
+    discount_percentage: int = Field(ge=1, le=99)
+    # Empty if it never ends.
+    expires_at: AwareDatetime | None = None
+
+
+class PromoCodeUpdateRequest(BaseModel):
+    # Now turns the code off. Empty turns it on, with no end date.
+    expires_at: AwareDatetime | None
+
+
+class PromoCodeResponse(BaseModel):
+    id: int
+    code: str
+    discount_percentage: int
+    expires_at: datetime | None
+    is_active: bool
+    order_count: int
 
 
 class ApiKeyCreateRequest(BaseModel):
@@ -975,6 +1007,7 @@ def _admin_gift_order_response(
     *,
     include_analytics: bool = False,
     payment: PaymentDetails = PaymentDetails(),
+    promo: PromoCodeModel | None = None,
 ) -> AdminGiftOrderResponse:
     return AdminGiftOrderResponse(
         id=order.id,
@@ -1018,6 +1051,8 @@ def _admin_gift_order_response(
         owner_company=owner.company if owner else None,
         prospect_name=prospect.name if prospect else "",
         prospect_email=prospect.email if prospect else "",
+        promo_code=promo.code if promo else None,
+        discount_percentage=promo.discount_percentage if promo else None,
     )
 
 
@@ -2209,19 +2244,26 @@ def _new_gift(
 
 
 def _review_response(
-    orders: list[GiftOrderModel], user: UserModel, db: Session
+    orders: list[GiftOrderModel],
+    user: UserModel,
+    db: Session,
+    promo: PromoCodeModel | None = None,
 ) -> ReviewResponse:
     drafts = [order for order in orders if order.status == "draft"]
     if drafts:
         state, orders = "draft", drafts
         prices = [gift_price(order.gift_id) for order in orders]
+        total = sum(discounted(price, promo) for price in prices)
     else:
+        # Placed orders already have their final price.
+        promo = None
         failed = orders_needing_card(orders, db)
         if failed:
             state, orders = "needs_card", failed
         else:
             state = "canceled" if all(o.status == "canceled" for o in orders) else "placed"
         prices = [order.price_cents or 0 for order in orders]
+        total = sum(prices)
     card = saved_card(user) if state in {"draft", "needs_card"} else None
     prospect_emails = dict(
         db.execute(
@@ -2249,7 +2291,9 @@ def _review_response(
             )
             for order, price in zip(orders, prices, strict=True)
         ],
-        total_cents=sum(prices),
+        total_cents=total,
+        promo_code=promo.code if promo else None,
+        discount_cents=sum(prices) - total,
         card_label=card.label if card else None,
     )
 
@@ -2278,12 +2322,19 @@ def _save_chosen_card(
 
 @app.get("/order-quote", response_model=OrderQuoteResponse)
 def quote_order_form(
+    promo_code: str | None = Query(default=None, max_length=100),
     current_user: UserModel = Depends(get_browser_user),
+    db: Session = Depends(get_db),
 ) -> OrderQuoteResponse:
     """The price and saved card for a gift the seller is still filling in. Saves nothing."""
+    promo = find_promo_code(promo_code, current_user, db)
+    price = gift_price(GIFT_ID)
+    total = discounted(price, promo)
     card = saved_card(current_user)
     return OrderQuoteResponse(
-        total_cents=gift_price(GIFT_ID),
+        total_cents=total,
+        promo_code=promo.code if promo else None,
+        discount_cents=price - total,
         card_label=card.label if card else None,
     )
 
@@ -2302,11 +2353,14 @@ def place_gift(
     same = find_same_order(order, db)
     if same:
         return PlaceGiftResponse(order_id=same.id)
+    promo = find_promo_code(payload.promo_code, current_user, db)
     card = _chosen_card(payload, current_user)
     db.add(order)
     db.flush()
     # Saves the order too. If this refuses, nothing is saved.
-    placed = place_orders([order], card=card, expected_total_cents=payload.total_cents, db=db)
+    placed = place_orders(
+        [order], card=card, expected_total_cents=payload.total_cents, db=db, promo=promo
+    )
     _save_chosen_card(payload, card, current_user, db)
     background.add_task(send_address_requests, placed)
     background.add_task(tell_team_orders_placed, placed)
@@ -2316,11 +2370,14 @@ def place_gift(
 @app.get("/reviews/{numbers}", response_model=ReviewResponse)
 def get_review(
     numbers: str,
+    promo_code: str | None = Query(default=None, max_length=100),
     current_user: UserModel = Depends(get_browser_user),
     db: Session = Depends(get_db),
 ) -> ReviewResponse:
     """The orders in a review link: one number, or several separated by commas."""
-    return _review_response(orders_to_review(numbers, current_user, db), current_user, db)
+    orders = orders_to_review(numbers, current_user, db)
+    promo = find_promo_code(promo_code, current_user, db)
+    return _review_response(orders, current_user, db, promo)
 
 
 @app.post("/reviews/{numbers}/place", response_model=ReviewResponse)
@@ -2333,8 +2390,11 @@ def place_reviewed_orders(
 ) -> ReviewResponse:
     """Place the orders. Makes no charge: each gift is charged when we send it."""
     orders = orders_to_review(numbers, current_user, db)
+    promo = find_promo_code(payload.promo_code, current_user, db)
     card = _chosen_card(payload, current_user)
-    placed = place_orders(orders, card=card, expected_total_cents=payload.total_cents, db=db)
+    placed = place_orders(
+        orders, card=card, expected_total_cents=payload.total_cents, db=db, promo=promo
+    )
     if placed:
         _save_chosen_card(payload, card, current_user, db)
         background.add_task(send_address_requests, placed)
@@ -2743,6 +2803,68 @@ def finish_approval(
     check_approval(_get_own_order(order_id, current_user, db), db)
 
 
+def _promo_code_response(promo: PromoCodeModel, order_count: int) -> PromoCodeResponse:
+    expires_at = promo.expires_at
+    if expires_at and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=UTC)
+    return PromoCodeResponse(
+        id=promo.id,
+        code=promo.code,
+        discount_percentage=promo.discount_percentage,
+        expires_at=expires_at,
+        is_active=expires_at is None or expires_at > datetime.now(UTC),
+        order_count=order_count,
+    )
+
+
+@app.get("/admin/promo-codes", response_model=list[PromoCodeResponse])
+def admin_list_promo_codes(
+    _admin: UserModel = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> list[PromoCodeResponse]:
+    counts = order_counts(db)
+    codes = db.scalars(select(PromoCodeModel).order_by(PromoCodeModel.id.desc()))
+    return [_promo_code_response(promo, counts.get(promo.id, 0)) for promo in codes]
+
+
+@app.post("/admin/promo-codes", response_model=PromoCodeResponse, status_code=201)
+def admin_create_promo_code(
+    payload: PromoCodeCreateRequest,
+    _admin: UserModel = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> PromoCodeResponse:
+    promo = PromoCodeModel(
+        code=payload.code.upper(),
+        discount_percentage=payload.discount_percentage,
+        expires_at=payload.expires_at,
+    )
+    db.add(promo)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409, detail=f"{payload.code.upper()} already exists."
+        ) from exc
+    return _promo_code_response(promo, 0)
+
+
+@app.patch("/admin/promo-codes/{promo_code_id}", response_model=PromoCodeResponse)
+def admin_update_promo_code(
+    promo_code_id: int,
+    payload: PromoCodeUpdateRequest,
+    _admin: UserModel = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> PromoCodeResponse:
+    """Change when a code ends. Its percentage can't change, so past orders stay true."""
+    promo = db.get(PromoCodeModel, promo_code_id)
+    if not promo:
+        raise HTTPException(status_code=404, detail="Promo code not found.")
+    promo.expires_at = payload.expires_at
+    db.commit()
+    return _promo_code_response(promo, order_counts(db).get(promo.id, 0))
+
+
 @app.get("/admin/gift-orders", response_model=list[AdminGiftOrderResponse])
 def admin_list_gift_orders(
     status: str | None = None,
@@ -2786,6 +2908,7 @@ def admin_get_gift_order(
         prospect,
         include_analytics=order.owner_user_id == _admin.id,
         payment=payment_details(order, db),
+        promo=db.get(PromoCodeModel, order.promo_code_id) if order.promo_code_id else None,
     )
 
 
@@ -2908,6 +3031,7 @@ def admin_update_gift_order(
         prospect,
         include_analytics=order.owner_user_id == _admin.id,
         payment=payment_details(order, db),
+        promo=db.get(PromoCodeModel, order.promo_code_id) if order.promo_code_id else None,
     )
 
 

@@ -20,8 +20,9 @@ from .address_requests import mint_address_request_token, mint_redeem_code
 from .cards import Card
 from .config import settings
 from .db import SessionLocal
-from .models import GiftOrderModel, UserModel
+from .models import GiftOrderModel, PromoCodeModel, UserModel
 from .money import format_money
+from .promo_codes import discounted
 from .stripe_payments import gift_price, send_address_request_for_order
 
 logger = logging.getLogger(__name__)
@@ -67,7 +68,12 @@ def needs_address(order: GiftOrderModel) -> bool:
 
 
 def place_orders(
-    orders: Sequence[GiftOrderModel], *, card: Card, expected_total_cents: int, db: Session
+    orders: Sequence[GiftOrderModel],
+    *,
+    card: Card,
+    expected_total_cents: int,
+    db: Session,
+    promo: PromoCodeModel | None = None,
 ) -> list[int]:
     """Place every draft in the list, or none. Charges nothing.
 
@@ -79,7 +85,7 @@ def place_orders(
         if any(order.placed_at for order in orders):
             return []
         raise HTTPException(status_code=409, detail="This order was canceled.")
-    prices = [gift_price(order.gift_id) for order in drafts]
+    prices = [discounted(gift_price(order.gift_id), promo) for order in drafts]
     total = sum(prices)
     if total != expected_total_cents:
         raise HTTPException(
@@ -94,6 +100,7 @@ def place_orders(
             "placed_at": now,
             "price_cents": price,
             "stripe_payment_method_id": card.id,
+            "promo_code_id": promo.id if promo else None,
         }
         if needs_address(order):
             token, expires_at = mint_address_request_token()

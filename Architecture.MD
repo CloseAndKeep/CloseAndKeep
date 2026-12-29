@@ -10,7 +10,7 @@ This section reflects what is shipped today. Speculative options below remain us
 |-------|--------|
 | Frontend | Next.js 14 (App Router) on Vercel; same-origin `/__cak_api` proxy to Render |
 | Backend | FastAPI on Render (`api/`), single uvicorn worker by default |
-| Database | Neon Postgres + Alembic (through `0038_order_placing`) |
+| Database | Neon Postgres + Alembic (through `0039_promo_codes`) |
 | Auth | App-managed sessions (HttpOnly cookie); emailed code or link, Google, or Microsoft sign-in, no passwords; `ADMIN_EMAILS` → admin role |
 | Billing | **One charge per gift, when we send it.** Cards are entered in our own form (Stripe Setup Intents). No subscriptions or monthly billing. |
 | Catalog | API `GIFT_CATALOG` + `GET /gifts`; web labels in `web/lib/gift-catalog.ts` |
@@ -458,6 +458,7 @@ Core tables (as-built):
 - sessions
 - prospects (`deal_status`: open / won / lost)
 - gift_orders (payment + fulfillment + address-request fields)
+- promo_codes
 - api_keys
 
 Future / deferred tables:
@@ -531,6 +532,8 @@ DELETE /api-keys/:id
 GET    /admin/gift-orders
 GET|PATCH /admin/gift-orders/:id
 POST   /admin/gift-orders/:id/charge
+GET|POST /admin/promo-codes
+PATCH  /admin/promo-codes/:id
 ```
 
 Not in MVP: customer billing portal, follow-up CRUD, subscription webhooks, admin gift CRUD.

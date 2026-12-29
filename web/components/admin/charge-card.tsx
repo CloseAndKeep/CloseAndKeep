@@ -14,6 +14,8 @@ type ChargeableGift = {
   paid_at: string | null;
   card_label: string | null;
   card_problem: string | null;
+  promo_code: string | null;
+  discount_percentage: number | null;
 };
 
 const PROBLEMS: Record<string, string> = {
@@ -38,6 +40,11 @@ export function ChargeCard<Gift extends ChargeableGift>({
         {gift.payment_status === "charging" ? "Checking the charge" : teamStatusLabel(gift.status)}
       </h2>
       <p className="mt-2 text-sm text-stone-600">{explanation(gift, amount)}</p>
+      {gift.promo_code ? (
+        <p className="mt-1 text-sm text-stone-600">
+          {gift.discount_percentage}% off with promo code {gift.promo_code}.
+        </p>
+      ) : null}
       {canCharge(gift) ? (
         <div className="mt-4">
           <ChargeButton

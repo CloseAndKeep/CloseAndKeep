@@ -1,7 +1,7 @@
 "use client";
 
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
-import { loadStripe, type Stripe } from "@stripe/stripe-js";
+import { loadStripe, type Stripe, type StripeElementsOptionsClientSecret } from "@stripe/stripe-js";
 import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
 
@@ -10,7 +10,29 @@ type CardSetup = {
   publishable_key: string;
 };
 
-export const SAVE_CARD_LABEL = "Save this card for future orders";
+export const SAVE_CARD_LABEL = "Save this payment method for future orders";
+
+/** Makes Stripe's fields look like ours. */
+const CARD_FORM_STYLE: Pick<StripeElementsOptionsClientSecret, "appearance" | "fonts"> = {
+  fonts: [{ cssSrc: "https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&display=swap" }],
+  appearance: {
+    variables: {
+      colorPrimary: "#7c5a3a",
+      colorText: "#1c1917",
+      colorTextSecondary: "#57534e",
+      colorDanger: "#be123c",
+      fontFamily: '"DM Sans", system-ui, sans-serif',
+      fontSizeBase: "14px",
+      borderRadius: "12px",
+    },
+    rules: {
+      ".Input": { borderColor: "#d6d3d1", boxShadow: "none", padding: "10px 12px" },
+      ".Input:focus": { borderColor: "#7c5a3a", boxShadow: "0 0 0 2px rgba(124, 90, 58, 0.4)" },
+      ".Label": { fontWeight: "500", color: "#1c1917" },
+      ".AccordionItem": { borderColor: "#d6d3d1", boxShadow: "none" },
+    },
+  },
+};
 
 type OpenForm = CardSetup & { stripe: Promise<Stripe | null> };
 
@@ -60,12 +82,7 @@ export function CardForm({ children }: { children: React.ReactNode }) {
   return (
     <Elements
       stripe={form.stripe}
-      options={{
-        clientSecret: form.client_secret,
-        appearance: {
-          variables: { colorPrimary: "#8B5E3C", borderRadius: "12px", fontFamily: "sans-serif" },
-        },
-      }}
+      options={{ clientSecret: form.client_secret, ...CARD_FORM_STYLE }}
     >
       {children}
     </Elements>

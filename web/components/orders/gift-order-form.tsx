@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { ordersPath } from "@/components/orders/order-placed";
 import { ORDER_LAYOUT, ORDER_PANEL, OrderSummary } from "@/components/orders/order-summary";
 import { PlacingNote } from "@/components/orders/placing-note";
+import { PromoCode, type AppliedPromo } from "@/components/orders/promo-code";
 import { CardError, useFullPageLoad } from "@/components/payment/card-form";
 import {
   Payment,
@@ -29,8 +30,8 @@ import {
 } from "@/components/orders/recipient-search";
 import { parseOrderPrefill, type AddressMode } from "@/lib/order-prefill";
 
-/** What the gift costs now, and the seller's saved card. */
-type Quote = SavedCard & { total_cents: number };
+/** What the gift costs now, with any promo code, and the seller's saved card. */
+type Quote = SavedCard & AppliedPromo & { total_cents: number };
 
 export function GiftOrderForm() {
   const searchParams = useSearchParams();
@@ -85,19 +86,33 @@ export function GiftOrderForm() {
   const recipientEmail = recipient.email.trim();
   const requestAddress = addressMode === "request";
 
-  const loadQuote = useCallback(async () => {
+  const newestQuote = useRef(0);
+  const appliedCode = useRef<string | null>(null);
+  const fetchQuote = useCallback(async (code: string | null) => {
+    const request = ++newestQuote.current;
+    const query = code ? `?${new URLSearchParams({ promo_code: code })}` : "";
     try {
-      const terms = await apiFetch<Quote>("/order-quote", {
+      const terms = await apiFetch<Quote>(`/order-quote${query}`, {
         // The Back button would otherwise reuse an old answer, without a card saved since.
         cache: "no-store",
         errorMessage: "We couldn't get the price. Please reload the page.",
       });
+      if (newestQuote.current !== request) return;
+      appliedCode.current = terms.promo_code;
       setQuote(terms);
       setQuoteError(null);
     } catch (loadError) {
-      setQuoteError(loadError instanceof Error ? loadError.message : "Please reload the page.");
+      if (newestQuote.current === request) throw loadError;
     }
   }, []);
+
+  const loadQuote = useCallback(async () => {
+    try {
+      await fetchQuote(appliedCode.current);
+    } catch (loadError) {
+      setQuoteError(loadError instanceof Error ? loadError.message : "Please reload the page.");
+    }
+  }, [fetchQuote]);
 
   useEffect(() => {
     if (pageReady) void loadQuote();
@@ -135,6 +150,7 @@ export function GiftOrderForm() {
           ...card,
           card_label: quote.card_label,
           total_cents: quote.total_cents,
+          promo_code: quote.promo_code,
           gift: {
             prospect_id: prospect.id,
             recipient_name: recipientName,
@@ -248,7 +264,13 @@ export function GiftOrderForm() {
         </div>
       </form>
 
-      <OrderSummary totalCents={quote?.total_cents ?? null}>
+      <OrderSummary
+        totalCents={quote?.total_cents ?? null}
+        discountCents={quote?.discount_cents}
+        promo={
+          quote ? <PromoCode applied={quote} onChange={fetchQuote} /> : null
+        }
+      >
         {quoteError ? <CardError message={quoteError} /> : null}
         {quote ? (
           <>

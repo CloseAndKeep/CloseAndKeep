@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ordersPath } from "@/components/orders/order-placed";
 import { ORDER_LAYOUT, ORDER_PANEL, OrderSummary } from "@/components/orders/order-summary";
 import { PlacingNote } from "@/components/orders/placing-note";
+import { PromoCode, type AppliedPromo } from "@/components/orders/promo-code";
 import { CardError, useFullPageLoad } from "@/components/payment/card-form";
 import {
   Payment,
@@ -33,7 +34,7 @@ type ReviewGift = {
   needs_approval: boolean;
 };
 
-type Review = SavedCard & {
+type Review = SavedCard & AppliedPromo & {
   state: "draft" | "needs_card" | "placed" | "canceled";
   gifts: ReviewGift[];
   total_cents: number;
@@ -57,6 +58,7 @@ export function ReviewOrder({ orders }: { orders: string }) {
   const pageReady = useFullPageLoad();
   const [review, setReview] = useState<ShownReview | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const appliedCode = useRef<string | null>(null);
 
   /** Show the order, or open its own page once there's nothing left to do here. */
   const show = useCallback((next: Review, { justPlaced = false } = {}) => {
@@ -70,20 +72,29 @@ export function ReviewOrder({ orders }: { orders: string }) {
       );
       return;
     }
+    appliedCode.current = next.promo_code;
     setReview({ ...next, state: next.state });
   }, []);
 
-  const load = useCallback(async () => {
-    try {
+  const loadWithCode = useCallback(
+    async (code: string | null) => {
+      const query = code ? `?${new URLSearchParams({ promo_code: code })}` : "";
       show(
-        await apiFetch<Review>(`/reviews/${orders}`, {
+        await apiFetch<Review>(`/reviews/${orders}${query}`, {
           errorMessage: "Unable to load this order.",
         }),
       );
+    },
+    [orders, show],
+  );
+
+  const load = useCallback(async () => {
+    try {
+      await loadWithCode(appliedCode.current);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Unable to load this order.");
     }
-  }, [orders, show]);
+  }, [loadWithCode]);
 
   useEffect(() => {
     if (pageReady) void load();
@@ -101,6 +112,7 @@ export function ReviewOrder({ orders }: { orders: string }) {
           body: JSON.stringify({
             total_cents: review.total_cents,
             card_label: review.card_label,
+            promo_code: review.promo_code,
             ...card,
           }),
           errorMessage: "That didn't work. Please try again.",
@@ -134,13 +146,19 @@ export function ReviewOrder({ orders }: { orders: string }) {
           ))}
         </ul>
 
-        <OrderSummary totalCents={review.total_cents}>
+        <OrderSummary
+          totalCents={review.total_cents}
+          discountCents={review.discount_cents}
+          promo={
+            review.state === "draft" ? <PromoCode applied={review} onChange={loadWithCode} /> : null
+          }
+        >
           {review.state === "canceled" ? (
             // A full page load, so this page's security policy doesn't follow the seller.
             // eslint-disable-next-line @next/next/no-html-link-for-pages
             <a
               href="/orders"
-              className="inline-flex rounded-full bg-wood px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-wood-dark"
+              className="flex justify-center rounded-full bg-wood px-5 py-3 text-sm font-medium text-white shadow-sm hover:bg-wood-dark"
             >
               View orders
             </a>
@@ -223,7 +241,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 
 function NoChargeNote() {
   return (
-    <p className="mt-4 text-sm text-stone-600">
+    <p className="mt-3 text-xs leading-relaxed text-stone-500">
       You will not be charged now. Each gift is charged when we send it.
     </p>
   );

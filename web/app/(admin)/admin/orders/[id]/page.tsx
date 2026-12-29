@@ -37,6 +37,8 @@ type AdminGiftOrder = {
   paid_at: string | null;
   card_label: string | null;
   card_problem: string | null;
+  promo_code: string | null;
+  discount_percentage: number | null;
   tracking_number: string | null;
   admin_notes: string | null;
   requested_at: string;

@@ -26,7 +26,7 @@ The Dashboard shows open, won, and lost counts plus your overall win rate. It al
 1. **Prospects** → add someone you’re working. Search by name or email, and filter the list by Open, Won, or Lost.
 2. **Orders** → **Send cookies** (or start from the prospect — name and email are filled in). It's one form: start typing the recipient's name or email and pick them from the list to fill in both, or just type a name and email. When you click **Place order**, we use the prospect with that same name and email, or add a new one to **Prospects** (a different name with the same email counts as a new prospect).
 3. On the same form (every order is a **4-cookie** pack), add a note up to **150 characters** (Crumbl’s gift-note limit), enter shipping (company is optional — use it for office / building delivery) or skip address so we email them for it. If they never reply, that link lasts about **7 days**; if it expires, the order is canceled.
-4. Check the total and the card beside the form, then click **Place order**. Your saved card is already filled in; you can use a different one. If you don’t have one, enter it there, and tick **Save this card for future orders** if you want to skip this step next time.
+4. Check the total and the card beside the form, then click **Place order**. Your saved card is already filled in; you can use a different one. If you don’t have one, enter it there, and tick **Save this payment method for future orders** if you want to skip this step next time.
 
 **You aren’t charged when you place an order.** We charge your card when we send the gift, at the price you saw. Nobody is emailed, and nothing is sent, until you place the order.
 
@@ -35,6 +35,10 @@ The Dashboard shows open, won, and lost counts plus your overall win rate. It al
 We email **you** (the person who sent the gift), not the prospect, when the order **ships** and again when it is **delivered**.
 
 If you skipped the address and the recipient never sends one, the shipping link expires after about **7 days**, the order is canceled and we email you. Place a new order if you still want to send cookies.
+
+### Promo codes
+
+Enter a code above the total and click **Apply** before you place the order. On a CSV file, it comes off every gift. If you order in Claude, tell it the code. You keep the lower price even if the code expires before we send the gift.
 
 ### Your card
 

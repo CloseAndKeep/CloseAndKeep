@@ -22,7 +22,7 @@ export default function TermsPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6">
       <h1 className="font-display text-4xl tracking-tight text-espresso">Terms of Service</h1>
-      <p className="mt-4 text-sm text-stone-500">Last updated: December 26, 2026</p>
+      <p className="mt-4 text-sm text-stone-500">Last updated: December 29, 2026</p>
 
       <div className="mt-8 space-y-8 text-sm leading-relaxed text-stone-700">
         <p>
@@ -119,6 +119,11 @@ export default function TermsPage() {
             for the accuracy of recipient names, addresses, and gift notes at the time of ordering.
             CloseAndKeep is not responsible for gifts misdirected due to inaccurate information you
             provided.
+          </p>
+          <p className="mt-2">
+            <span className="font-medium text-espresso">3.7 Promo codes.</span> Promo codes take a
+            percentage off each gift in an order. If a gift is canceled before we send it, you
+            aren&rsquo;t charged for it, and the discount on your other gifts stays the same.
           </p>
         </section>
 
