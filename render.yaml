@@ -67,6 +67,11 @@ services:
         sync: false
       - key: STRIPE_PRICE_ID
         sync: false
+      # Sign in with Google (docs/google-sign-in.md).
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
       # CRM OAuth apps + webhook secrets (Integrations → Connect Salesforce / HubSpot).
       # Without these, /integrations/*/connect returns 503 "not configured".
       - key: SALESFORCE_CLIENT_ID

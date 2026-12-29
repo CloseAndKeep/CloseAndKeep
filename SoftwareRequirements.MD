@@ -96,7 +96,7 @@ Acceptance criteria:
 The system shall allow existing users to log in.
 
 Acceptance criteria:
-- User can log in with email and password
+- User can log in with email and password, or with Google
 - Incorrect credentials show a safe error message
 - Authenticated users can access the dashboard
 - Unauthenticated users are redirected to login

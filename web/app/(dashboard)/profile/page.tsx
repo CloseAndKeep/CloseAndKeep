@@ -1,7 +1,8 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, Suspense, useEffect, useRef, useState } from "react";
 import { Camera, UserRound } from "lucide-react";
+import { GoogleAccountCard } from "@/components/auth/google-account-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { apiFetch, fetchErrorMessage } from "@/lib/api";
 
@@ -13,6 +14,8 @@ type MeResponse = {
   role: string;
   is_guest: boolean;
   has_avatar: boolean;
+  has_password: boolean;
+  google_connected: boolean;
   billing_mode?: "per_order" | "monthly";
   auto_order_enabled?: boolean;
   has_payment_method?: boolean;
@@ -589,6 +592,12 @@ export default function ProfilePage() {
       ) : null}
 
       {!loading && me && !me.is_guest ? (
+        <Suspense fallback={null}>
+          <GoogleAccountCard connected={me.google_connected} />
+        </Suspense>
+      ) : null}
+
+      {!loading && me && !me.is_guest && me.has_password ? (
         <div className="mt-6 rounded-2xl border border-stone-200/90 bg-white/90 p-8 shadow-sm">
           <h2 className="font-display text-xl text-espresso">Change password</h2>
           <p className="mt-1 text-sm text-stone-600">
