@@ -342,8 +342,8 @@ def create_prospect(client, *, name="Dana Buyer", email="dana@example.com", deal
     return resp.json()
 
 
-def create_order(client, prospect_id: int, gift_id: str = "cookies-4"):
-    resp = client.post("/gift-orders", json=make_order_payload(prospect_id, gift_id))
+def create_order(client, prospect_id: int):
+    resp = client.post("/gift-orders", json=make_order_payload(prospect_id))
     assert resp.status_code == 201, resp.text
     return resp.json()
 
@@ -396,10 +396,9 @@ def prospect_id(auth_client):
     return resp.json()["id"]
 
 
-def make_order_payload(prospect_id: int, gift_id: str = "cookies-4") -> dict:
+def make_order_payload(prospect_id: int) -> dict:
     return {
         "prospect_id": prospect_id,
-        "gift_id": gift_id,
         "recipient_name": "Dana Buyer",
         "shipping_address": "123 Main St\nSpringfield, IL 62704",
         "note": "Thanks for the great meeting!",

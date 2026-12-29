@@ -50,7 +50,6 @@ def test_webhook_rejects_amount_above_catalog(
         "/gift-orders",
         json={
             "prospect_id": prospect_id,
-            "gift_id": "cookies-4",
             "recipient_name": "Dana Buyer",
             "shipping_address": "123 Main St",
             "note": "Thanks!",
@@ -93,7 +92,6 @@ def test_webhook_accepts_amount_below_catalog(
         "/gift-orders",
         json={
             "prospect_id": prospect_id,
-            "gift_id": "cookies-4",
             "recipient_name": "Dana Buyer",
             "shipping_address": "123 Main St",
             "note": "Thanks!",
@@ -143,7 +141,6 @@ def test_deferred_authorize_accepts_amount_below_catalog(
         "/gift-orders",
         json={
             "prospect_id": prospect_id,
-            "gift_id": "cookies-4",
             "recipient_name": "Dana Buyer",
             "note": "Thanks!",
             "request_recipient_address": True,
@@ -182,7 +179,6 @@ def test_checkout_session_create_allows_promotion_codes(
         "/gift-orders",
         json={
             "prospect_id": prospect_id,
-            "gift_id": "cookies-4",
             "recipient_name": "Dana Buyer",
             "shipping_address": "123 Main St",
             "note": "Thanks!",
@@ -194,7 +190,6 @@ def test_checkout_session_create_allows_promotion_codes(
         "/gift-orders",
         json={
             "prospect_id": prospect_id,
-            "gift_id": "cookies-4",
             "recipient_name": "Dana Buyer",
             "note": "Thanks!",
             "request_recipient_address": True,
@@ -229,7 +224,6 @@ def test_admin_cancel_fails_closed_when_stripe_cancel_fails(
         "/gift-orders",
         json={
             "prospect_id": prospect_id,
-            "gift_id": "cookies-4",
             "recipient_name": "Dana Buyer",
             "note": "Thanks!",
             "request_recipient_address": True,
@@ -278,7 +272,6 @@ def test_payment_intent_canceled_webhook_expires_authorization(
         "/gift-orders",
         json={
             "prospect_id": prospect_id,
-            "gift_id": "cookies-4",
             "recipient_name": "Dana Buyer",
             "note": "Thanks!",
             "request_recipient_address": True,
@@ -338,7 +331,6 @@ def test_address_token_expires(auth_client, prospect_id, stripe_stub, monkeypatc
         "/gift-orders",
         json={
             "prospect_id": prospect_id,
-            "gift_id": "cookies-4",
             "recipient_name": "Dana Buyer",
             "note": "Thanks!",
             "request_recipient_address": True,

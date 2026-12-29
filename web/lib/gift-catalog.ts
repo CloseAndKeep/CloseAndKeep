@@ -5,10 +5,10 @@ export type CookiePack = {
   cookieCount: number;
 };
 
-export const cookiePacks: CookiePack[] = [
-  { id: "cookies-4", cookieCount: 4 },
-  { id: "cookies-12", cookieCount: 12 },
-];
+export const cookiePacks: CookiePack[] = [{ id: "cookies-4", cookieCount: 4 }];
+
+/** The one product. Every order is this pack, so no request sends a pack. */
+export const cookiePack: CookiePack = cookiePacks[0];
 
 export function cookieCountLabel(cookieCount: number): string {
   return cookieCount === 1 ? "1 cookie" : `${cookieCount} cookies`;
