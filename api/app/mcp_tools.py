@@ -86,11 +86,6 @@ GIFT = _object(
             "type": "string",
             "description": f"Printed on the gift, up to {GIFT_NOTE_MAX_LENGTH} characters",
         },
-        "request_recipient_address": {
-            "type": "boolean",
-            "description": "True to email the recipient for their shipping address once the "
-            "order is placed, instead of giving an address",
-        },
         "shipping_company": {"type": "string", "description": "Company name, for office delivery"},
         "shipping_street": {"type": "string", "description": "Street address"},
         "shipping_street2": {"type": "string", "description": "Apartment, suite or floor"},
@@ -99,6 +94,17 @@ GIFT = _object(
         "shipping_postal_code": {"type": "string", "description": "ZIP code"},
     },
     ["recipient_name", "recipient_email", "note"],
+)
+GIFT["description"] = (
+    "The shipping fields are only for an address the seller already gave. Without them, the "
+    "recipient is emailed for their address once the order is placed."
+)
+ADDRESS_FIELDS = (
+    "shipping_street",
+    "shipping_street2",
+    "shipping_city",
+    "shipping_state",
+    "shipping_postal_code",
 )
 
 # Descriptions say what a tool does and when it applies. How the tools fit together
@@ -109,7 +115,8 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "create_gift_orders",
         "Create gift orders",
         "Sets up cookie gifts for the seller to review, one 4-pack per person. Saves them as "
-        "orders that aren't placed yet: nothing is charged and nobody is emailed. Returns the "
+        "orders that aren't placed yet: nothing is charged and nobody is emailed. Once an order "
+        "is placed, each recipient without a shipping address is emailed for one. Returns the "
         "order_ids, a summary to show the seller with the total and the saved card, and "
         "review_url, where the seller can place the order on the website. replaces cancels "
         "orders from an earlier call that the seller changed or dropped.",
@@ -186,7 +193,8 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
 SERVER_INSTRUCTIONS = (
     "CloseAndKeep sends cookie gifts to a sales rep's prospects. To send gifts: "
     "1) call create_gift_orders once with every gift the seller asked for; it places nothing and "
-    "emails no one. If the seller doesn't give someone's email, ask for it. "
+    "emails no one. If the seller doesn't give someone's email, ask for it. Don't ask for a "
+    "shipping address: without one, we email the recipient for it once the order is placed. "
     "2) Show the seller the whole summary, including the total and the card, and get their "
     "explicit yes. "
     "3) If card is set, call place_gift_orders with the order_ids, the total_cents and the same "
@@ -258,7 +266,6 @@ def _check_gift(index: int, gift: dict[str, Any]) -> tuple[dict[str, Any], list[
         "recipient_name": _clean(gift.get("recipient_name")) or "",
         "recipient_email": _clean(gift.get("recipient_email")),
         "note": _clean(gift.get("note")) or "",
-        "request_recipient_address": bool(gift.get("request_recipient_address")),
         **{
             field: _clean(gift.get(field))
             for field in (
@@ -278,12 +285,13 @@ def _check_gift(index: int, gift: dict[str, Any]) -> tuple[dict[str, Any], list[
         problems.append(f"{prefix}note: is required.")
     elif len(values["note"]) > GIFT_NOTE_MAX_LENGTH:
         problems.append(f"{prefix}note: must be at most {GIFT_NOTE_MAX_LENGTH} characters.")
+    values["request_recipient_address"] = not any(values[field] for field in ADDRESS_FIELDS)
     if not values["request_recipient_address"]:
-        address = ("shipping_street", "shipping_city", "shipping_state", "shipping_postal_code")
-        if not all(values[field] for field in address):
+        needed = ("shipping_street", "shipping_city", "shipping_state", "shipping_postal_code")
+        if not all(values[field] for field in needed):
             problems.append(
-                f"gifts[{index}]: provide shipping_street, shipping_city, shipping_state and "
-                "shipping_postal_code, or set request_recipient_address true."
+                f"gifts[{index}]: an address needs shipping_street, shipping_city, shipping_state "
+                "and shipping_postal_code. Leave them all out to email the recipient for it."
             )
     if not problems:
         from .main import GiftOrderCreateRequest
@@ -560,7 +568,6 @@ def _is_whole_number(value: Any) -> bool:
 _ARGUMENT_TYPES = {
     "string": (lambda value: isinstance(value, str), "a string"),
     "integer": (_is_whole_number, "a whole number"),
-    "boolean": (lambda value: isinstance(value, bool), "true or false"),
     "array": (lambda value: isinstance(value, list), "a list"),
     "object": (lambda value: isinstance(value, dict), "an object"),
 }

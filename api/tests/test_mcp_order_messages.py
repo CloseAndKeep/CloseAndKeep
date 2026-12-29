@@ -10,7 +10,6 @@ from sqlalchemy import func, select
 
 from conftest import place_order, save_card
 
-ASK = {"request_recipient_address": True}
 SHIP = {
     "shipping_street": "123 Main St",
     "shipping_city": "Austin",
@@ -152,7 +151,7 @@ def test_several_gifts_are_one_summary_and_one_total(auth_client, claude, stripe
     created = create(
         claude,
         gift(**SHIP),
-        gift(recipient_name="Lee Buyer", recipient_email="lee@example.com", **ASK),
+        gift(recipient_name="Lee Buyer", recipient_email="lee@example.com"),
     )
 
     assert len(created["order_ids"]) == 2
@@ -172,7 +171,7 @@ def test_new_people_become_prospects_and_known_ones_are_reused(auth_client, clau
         claude,
         gift(recipient_email=" Dana@EXAMPLE.com ", **SHIP),
         gift(recipient_name="Lee Buyer", recipient_email="lee@example.com", **SHIP),
-        gift(recipient_name="Lee Buyer", recipient_email="lee@example.com", **ASK),
+        gift(recipient_name="Lee Buyer", recipient_email="lee@example.com"),
     )
     [dana, lee, lee_again] = ok(claude("list_gift_orders", {}))["orders"][::-1]
 
@@ -201,23 +200,42 @@ def test_one_bad_gift_saves_nothing(claude):
     text = refused(
         claude(
             "create_gift_orders",
-            {"gifts": [gift(**SHIP), gift(recipient_email="nope", **SHIP), gift()]},
+            {
+                "gifts": [
+                    gift(**SHIP),
+                    gift(recipient_email="nope", **SHIP),
+                    gift(shipping_street="1 Main St"),
+                ]
+            },
         )
     )
     assert text == (
         'gifts[1].recipient_email: "nope" is not a valid email address. '
-        "gifts[2]: provide shipping_street, shipping_city, shipping_state and "
-        "shipping_postal_code, or set request_recipient_address true."
+        "gifts[2]: an address needs shipping_street, shipping_city, shipping_state and "
+        "shipping_postal_code. Leave them all out to email the recipient for it."
     )
     assert _orders() == []
     assert _prospects() == 0
 
 
-def test_asking_for_the_address_wins_over_an_address(auth_client, claude, stripe_stub):
+def test_no_address_means_the_recipient_is_asked(auth_client, claude, stripe_stub):
     save_card(auth_client, stripe_stub)
-    created = create(claude, gift(**SHIP, **ASK))
-    assert "Ask dana@example.com for the shipping address" in created["summary"]
-    assert ok(place(claude, created))["orders"][0]["status"] == "no_address"
+    created = create(claude, gift(), gift(recipient_email="lee@example.com", shipping_company="Acme"))
+
+    assert "Dana Buyer (dana@example.com). Ask dana@example.com for the shipping address" in (
+        created["summary"]
+    )
+    statuses = [order["status"] for order in ok(place(claude, created))["orders"]]
+    assert statuses == ["no_address", "no_address"]
+
+
+def test_part_of_an_address_is_refused(claude):
+    text = refused(claude("create_gift_orders", {"gifts": [gift(shipping_city="Austin")]}))
+    assert text == (
+        "gifts[0]: an address needs shipping_street, shipping_city, shipping_state and "
+        "shipping_postal_code. Leave them all out to email the recipient for it."
+    )
+    assert _orders() == []
 
 
 # --- Placing with a saved card -----------------------------------------------
@@ -225,7 +243,7 @@ def test_asking_for_the_address_wins_over_an_address(auth_client, claude, stripe
 
 def test_a_yes_places_the_orders_and_charges_nothing(auth_client, claude, stripe_stub, outbox):
     save_card(auth_client, stripe_stub)
-    created = create(claude, gift(**SHIP), gift(recipient_email="lee@example.com", **ASK))
+    created = create(claude, gift(**SHIP), gift(recipient_email="lee@example.com"))
 
     placed = ok(place(claude, created))
 
@@ -300,7 +318,7 @@ def test_an_api_key_connection_places_orders_too(auth_client, tool, stripe_stub)
 def test_without_a_card_the_seller_places_it_on_the_review_page(
     auth_client, claude, stripe_stub, outbox
 ):
-    created = create(claude, gift(**ASK), gift(recipient_email="lee@example.com", **SHIP))
+    created = create(claude, gift(), gift(recipient_email="lee@example.com", **SHIP))
     ids = created["order_ids"]
 
     assert created["card"] is None

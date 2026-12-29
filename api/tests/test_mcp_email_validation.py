@@ -62,14 +62,22 @@ def _gift(**overrides) -> dict:
     }
 
 
+NO_ADDRESS = {
+    "shipping_street": None,
+    "shipping_city": None,
+    "shipping_state": None,
+    "shipping_postal_code": None,
+}
+
+
 def _create(call, **overrides) -> dict:
     return call("create_gift_orders", {"gifts": [_gift(**overrides)]})
 
 
 @pytest.mark.parametrize("email", ["not-an-email", "dana@acme", "dana@", "a b@acme.com"])
-@pytest.mark.parametrize("ask", [True, False])
-def test_rejects_invalid_recipient_email(call, email, ask):
-    text = _error(_create(call, recipient_email=email, request_recipient_address=ask))
+@pytest.mark.parametrize("address", [{}, NO_ADDRESS], ids=["address", "no-address"])
+def test_rejects_invalid_recipient_email(call, email, address):
+    text = _error(_create(call, recipient_email=email, **address))
     assert text == f'gifts[0].recipient_email: "{email}" is not a valid email address.'
     assert _count("ProspectModel") == 0
     assert _count("GiftOrderModel") == 0
@@ -103,7 +111,7 @@ def test_names_every_bad_field(call):
 
 
 def test_email_is_normalized_for_the_prospect_and_the_address_request(call):
-    created = _create(call, recipient_email=" Dana B <Dana@ACME.com> ", request_recipient_address=True)
+    created = _create(call, recipient_email=" Dana B <Dana@ACME.com> ", **NO_ADDRESS)
     assert created["isError"] is False, created
     summary = created["structuredContent"]["summary"]
     assert "Ask dana@acme.com for the shipping address by email." in summary

@@ -129,13 +129,6 @@ def test_integer_rejects_other_values(error, value):
     assert error("list_gift_orders", {"limit": value}) == "limit must be a whole number."
 
 
-@pytest.mark.parametrize("value", ["false", "true", "", 0, 1])
-def test_boolean_must_be_a_real_boolean(error, value):
-    text = error("create_gift_orders", {"gifts": [_gift(request_recipient_address=value)]})
-    assert text == "gifts[0].request_recipient_address must be true or false."
-    assert _count("GiftOrderModel") == 0
-
-
 @pytest.mark.parametrize("arguments", [[], ["order_id"], "order_id", "", 0, False])
 def test_arguments_must_be_an_object(error, arguments):
     assert error("list_gift_orders", arguments) == "arguments must be an object."
@@ -247,7 +240,7 @@ def test_null_optional_fields_count_as_not_provided(ok):
     created = ok(
         "create_gift_orders",
         {
-            "gifts": [_gift(request_recipient_address=None, shipping_company=None)],
+            "gifts": [_gift(shipping_company=None, shipping_street2=None)],
             "promo_code": None,
             "replaces": None,
         },
