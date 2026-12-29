@@ -5,8 +5,10 @@ import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiFetch, ApiError, fetchErrorMessage } from "@/lib/api";
+import { GoogleSignInSection } from "@/components/auth/google-sign-in-button";
 import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
+import { googleErrorMessage, startGoogleSignIn } from "@/lib/google-sign-in";
 import { safeInternalPath } from "@/lib/utils";
 
 // Only in `next dev`: signs in as the dev user that scripts/setup.sh creates (api/app/dev_seed.py).
@@ -29,7 +31,9 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    googleErrorMessage(searchParams.get("error")),
+  );
   const [loading, setLoading] = useState(false);
   const [guestLoading, setGuestLoading] = useState(false);
   const [localLoading, setLocalLoading] = useState(false);
@@ -99,6 +103,8 @@ function LoginForm() {
           <BrandLogo priority />
         </div>
         <h1 className="font-display text-3xl text-espresso">Login</h1>
+
+        <GoogleSignInSection onClick={() => startGoogleSignIn(nextPath)} disabled={busy} />
 
         <form className="mt-6 space-y-4" onSubmit={onSubmit}>
           <div>
