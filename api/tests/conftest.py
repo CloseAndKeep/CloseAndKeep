@@ -451,8 +451,8 @@ def send_stripe_event(
     assert resp.status_code == expect, resp.text
 
 
-def mcp_auth_headers(client) -> dict[str, str]:
-    """Connect an app as the logged-in user of ``client``; return its /mcp headers.
+def mcp_connect(client) -> dict:
+    """Connect an app as the logged-in user of ``client``; return its client_id and tokens.
 
     Goes through the real OAuth endpoints: register, consent, token.
     """
@@ -488,7 +488,12 @@ def mcp_auth_headers(client) -> dict[str, str]:
         },
     )
     assert token.status_code == 200, token.text
-    return {"Authorization": f"Bearer {token.json()['access_token']}"}
+    return {"client_id": client_id, **token.json()}
+
+
+def mcp_auth_headers(client) -> dict[str, str]:
+    """Connect an app as the logged-in user of ``client``; return its /mcp headers."""
+    return {"Authorization": f"Bearer {mcp_connect(client)['access_token']}"}
 
 
 def mark_order_paid_db(order_id: int) -> None:
