@@ -172,7 +172,6 @@ Access to create gift orders does **not** depend on a subscription status. Each 
 Provider (as shipped): **Resend** — internal new-order notification only.
 
 Future email types (deferred):
-- Account verification
 - Gift shipped / delivered to the seller
 - Follow-up reminder to the salesperson
 - Payment failure notification
@@ -504,6 +503,8 @@ Example endpoints (illustrative historical sketch — **as-built routes have no 
 POST   /auth/magic-link
 POST   /auth/magic-link/confirm
 POST   /auth/magic-link/code
+GET    /auth/signup/details
+POST   /auth/signup/details
 GET    /auth/me
 
 GET    /dashboard/summary

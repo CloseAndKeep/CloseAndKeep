@@ -11,7 +11,7 @@ copy .env.example .env.local
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Use `/login` or `/signup` to create a session against the local API and access dashboard routes.
+Open [http://localhost:3000](http://localhost:3000). Use `/login` to create a session against the local API and access dashboard routes.
 
 ## Structure
 

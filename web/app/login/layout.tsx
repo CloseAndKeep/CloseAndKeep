@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { SiteFooter } from "@/components/layout/site-footer";
 
 export const metadata: Metadata = {
-  title: "Log in",
+  title: "Log in or sign up",
   robots: {
     index: false,
     follow: false,

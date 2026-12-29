@@ -11,36 +11,58 @@ from .models import UserModel
 from .oidc import SignInError
 
 
-def claim_unverified_account(user: UserModel, *, name: str | None, company: str | None) -> None:
-    """Give an unverified account to someone who just proved they own its email.
+class AccountExistsError(Exception):
+    """The email already has an account whose owner verified it."""
 
-    Whoever created it never proved that, so remove every way they could get in, as
+
+def verified_account(db: Session, email: str) -> UserModel | None:
+    """The account whose owner proved this email is theirs, if there is one."""
+    user = db.scalar(select(UserModel).where(UserModel.email == email))
+    return user if user is not None and user.email_verified_at is not None else None
+
+
+def create_account(
+    db: Session,
+    *,
+    email: str,
+    name: str,
+    company: str,
+    google_sub: str | None = None,
+    microsoft_sub: str | None = None,
+) -> UserModel:
+    """Create an account for someone who proved they own the email. The caller commits.
+
+    If nobody verified the account that has this email, they get that one. Whoever made
+    it never proved that, so every way they could get in is replaced, as
     https://firebase.google.com/docs/auth/web/email-link-auth#security_concerns does.
     """
-    user.google_sub = None
-    user.microsoft_sub = None
-    user.name = name
-    user.company = company
-    user.email_verification_token_hash = None
-    user.email_verification_expires_at = None
-    user.email_verified_at = datetime.now(UTC)
-
-
-def user_for_verified_email(
-    db: Session, *, provider: str, sub: str, email: str, name: str | None
-) -> UserModel:
-    """Find or create the account for a first sign-in, when the provider verified the email.
-
-    The caller has already looked for ``sub``, and commits.
-    """
-    column = f"{provider}_sub"
     user = db.scalar(select(UserModel).where(UserModel.email == email))
     if user is None:
-        user = UserModel(email=email, name=name, role="user", email_verified_at=datetime.now(UTC))
+        user = UserModel(email=email, role="user")
         db.add(user)
-    elif user.email_verified_at is None:
-        claim_unverified_account(user, name=name, company=None)
-    elif getattr(user, column) is not None:
+    elif user.email_verified_at is not None:
+        raise AccountExistsError
+    user.name = name
+    user.company = company
+    user.google_sub = google_sub
+    user.microsoft_sub = microsoft_sub
+    user.email_verified_at = datetime.now(UTC)
+    return user
+
+
+def connect_by_verified_email(
+    db: Session, *, provider: str, sub: str, email: str
+) -> UserModel | None:
+    """Connect a first sign-in to the account with its email, which the provider verified.
+
+    Returns None when this person is new. The caller has already looked for ``sub``, and
+    commits.
+    """
+    user = verified_account(db, email)
+    if user is None:
+        return None
+    column = f"{provider}_sub"
+    if getattr(user, column) is not None:
         raise SignInError(f"{provider}_other_account")
     setattr(user, column, sub)
     return user

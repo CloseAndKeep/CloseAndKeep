@@ -84,14 +84,14 @@ function ProviderSignInButton({
 }
 
 /** Google and Microsoft buttons below the email form: side by side, or stacked on a phone. */
-export function ProviderSignInSection({ getNextPath }: { getNextPath: () => string }) {
+export function ProviderSignInSection({ nextPath }: { nextPath: string }) {
   return (
     <div className="mt-4 flex flex-wrap justify-center gap-3">
       {signInProviders.map((provider) => (
         <ProviderSignInButton
           key={provider}
           provider={provider}
-          onClick={() => startSignIn(provider, getNextPath())}
+          onClick={() => startSignIn(provider, nextPath)}
         />
       ))}
     </div>

@@ -14,9 +14,8 @@ from fastapi import HTTPException
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from .accounts import claim_unverified_account
 from .config import settings
-from .models import MagicLinkModel, UserModel
+from .models import MagicLinkModel
 from .rate_limit import limiter
 from .web_urls import safe_next_path, web_origin
 
@@ -38,16 +37,20 @@ class LoginEmail:
     request_id: str
 
 
+@dataclass(frozen=True)
+class ConfirmedEmail:
+    """The person owns this email."""
+
+    email: str
+    next_path: str
+
+
 class InvalidLinkError(Exception):
     """The link or code is unknown, expired, or already used."""
 
 
 class WrongEmailError(Exception):
     """The email given is not the one the link was sent to. The link still works."""
-
-
-class DetailsRequiredError(Exception):
-    """A new account needs a name and company. The link or code still works."""
 
 
 class WrongCodeError(Exception):
@@ -77,11 +80,8 @@ def create_link(
     db: Session,
     *,
     email: str,
-    name: str | None,
-    company: str | None,
     next_path: str | None,
     origin: str | None,
-    is_signup: bool = False,
 ) -> LoginEmail:
     """Save a new link and code. Only hashes of them are stored."""
     now = datetime.now(UTC)
@@ -95,27 +95,21 @@ def create_link(
             request_hash=_hash(request_id),
             code_hash=_hash_code(code, token_bytes(16)),
             email=email,
-            name=name,
-            company=company,
             next_path=safe_next_path(next_path),
             expires_at=now + timedelta(minutes=LINK_TTL_MINUTES),
         )
     )
     db.commit()
     # After "#", so browsers never send the token to a server in a page address.
-    # "signup" only changes the wording on the page.
-    signup = "&signup=1" if is_signup else ""
     return LoginEmail(
-        url=f"{web_origin(origin)}{LINK_PATH}#token={token}{signup}",
+        url=f"{web_origin(origin)}{LINK_PATH}#token={token}",
         code=code,
         request_id=request_id,
     )
 
 
-def use_link(
-    db: Session, *, token: str, email: str, name: str | None, company: str | None
-) -> tuple[UserModel, str]:
-    """Use up a link. Returns its account and the page to open. The caller commits.
+def use_link(db: Session, *, token: str, email: str) -> ConfirmedEmail:
+    """Use up a link. The caller commits.
 
     ``email`` must match, so nobody can be tricked into a stranger's account:
     https://firebase.google.com/docs/auth/web/email-link-auth#security_concerns
@@ -130,13 +124,11 @@ def use_link(
         raise InvalidLinkError
     if link.email != email:
         raise WrongEmailError
-    return _use(db, link, name=name, company=company)
+    return _use(db, link)
 
 
-def use_code(
-    db: Session, *, request_id: str, code: str, name: str | None, company: str | None
-) -> tuple[UserModel, str]:
-    """Use up a code. Returns its account and the page to open. The caller commits.
+def use_code(db: Session, *, request_id: str, code: str) -> ConfirmedEmail:
+    """Use up a code. The caller commits.
 
     ``request_id`` ties the code to the browser that asked for it (ASVS 6.6.2).
     """
@@ -171,43 +163,14 @@ def use_code(
         raise InvalidLinkError
     if not _code_matches(code, link.code_hash):
         raise WrongCodeError
-    try:
-        return _use(db, link, name=name, company=company)
-    except DetailsRequiredError:
-        # The code was right and will be sent again with the details.
-        link.code_attempts = 0
-        db.commit()
-        raise
+    return _use(db, link)
 
 
-def _use(
-    db: Session, link: MagicLinkModel, *, name: str | None, company: str | None
-) -> tuple[UserModel, str]:
-    """Delete the login email and find or create its account."""
-    email = link.email
-    next_path = link.next_path
-    name = link.name or name
-    company = link.company or company
-
-    user = db.scalar(select(UserModel).where(UserModel.email == email))
-    is_new = user is None or user.email_verified_at is None
-    if is_new and not (name and company):
-        raise DetailsRequiredError
-
+def _use(db: Session, link: MagicLinkModel) -> ConfirmedEmail:
+    """Delete the login email, and any others to the same address."""
+    confirmed = ConfirmedEmail(link.email, link.next_path)
     # Only one request can delete the row, so it cannot be used twice.
     if db.execute(delete(MagicLinkModel).where(MagicLinkModel.id == link.id)).rowcount != 1:
         raise InvalidLinkError
-    db.execute(delete(MagicLinkModel).where(MagicLinkModel.email == email))
-
-    if user is None:
-        user = UserModel(
-            email=email,
-            name=name,
-            company=company,
-            role="user",
-            email_verified_at=datetime.now(UTC),
-        )
-        db.add(user)
-    elif user.email_verified_at is None:
-        claim_unverified_account(user, name=name, company=company)
-    return user, next_path
+    db.execute(delete(MagicLinkModel).where(MagicLinkModel.email == confirmed.email))
+    return confirmed

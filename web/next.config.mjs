@@ -60,11 +60,11 @@ const nextConfig = {
   async headers() {
     // Force download (not inline preview) — mobile browsers otherwise show zip bytes / raw text.
     return [
-      // Pages opened from emailed links must not pass their address to other sites.
-      ...["/login/link", "/verify-email"].map((source) => ({
-        source,
+      // The page opened from the emailed link must not pass its address to other sites.
+      {
+        source: "/login/link",
         headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
-      })),
+      },
       {
         source: "/skills/:path*.zip",
         headers: [

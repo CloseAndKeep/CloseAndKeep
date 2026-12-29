@@ -111,7 +111,7 @@ See `api/tests/test_google_sign_in.py`.
 - [x] (I) Existing account is linked by email only when Google controls the address
 - [x] (I) Linking an unverified account removes the details entered before
 - [x] (I) Connecting from Profile works only in the same user's session
-- [x] (I) Verifying an email removes a Google login a stranger added first
+- [x] (I) An address Google does not control is refused, with the same answer with or without an account
 - [x] (I) Connecting or disconnecting needs a recent login and sends an email
 - [ ] (E) User signs in with a real Google account and lands where they started
 
@@ -131,7 +131,7 @@ See `api/tests/test_microsoft_sign_in.py`.
 
 See `api/tests/test_magic_link.py`.
 
-- [x] (I) Link creates an account or logs in to an existing one
+- [x] (I) Link logs in to an existing account, or asks someone new for a name and company
 - [x] (I) Used, expired, and unknown links are rejected
 - [x] (I) Response does not reveal whether an account exists
 - [x] (I) Emails to one address are rate-limited
@@ -141,6 +141,14 @@ See `api/tests/test_magic_link.py`.
 - [x] (I) Wrong codes are limited per email sent and per address; the link still works
 - [x] (I) Code is stored hashed and salted
 - [ ] (E) User receives a real email and logs in
+
+### 1.6 Finishing a sign-up
+
+See `api/tests/test_pending_signup.py`.
+
+- [x] (I) No account and no login until the name and company are filled in
+- [x] (I) Works once, expires, and only in the browser that confirmed the email
+- [x] (I) Does not open an account someone made in the meantime
 
 ---
 

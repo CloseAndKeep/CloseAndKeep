@@ -10,7 +10,7 @@ alwaysApply: false
 
 **Owns:** Next.js 14 App Router in `web/` (marketing, dashboard, admin, auth pages). Backend behavior is defined in `api/`.
 
-- `(marketing)/` public site + `/ship/[token]`. `(dashboard)/` authenticated app. `(admin)/` fulfillment. Auth: `/login`, `/signup`, `/verify-email`.
+- `(marketing)/` public site + `/ship/[token]`. `(dashboard)/` authenticated app. `(admin)/` fulfillment. Auth: `/login` (one page for everyone), `/login/link` (emailed link), `/signup` (name and company for someone new).
 - Dashboard calls go through `lib/api.ts` (`apiFetch`, credentials). Pack ids/labels: `lib/gift-catalog.ts`; live prices from `GET /gifts`.
 - Local: `NEXT_PUBLIC_API_BASE_URL`. Production: Vercel `BACKEND_URL` enables `/__cak_api` proxy.
 - Pointers: `web/README.md`, `web/.env.example`. User-facing copy: keep `USER_GUIDE.md` in sync.
