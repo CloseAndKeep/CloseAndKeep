@@ -2,9 +2,10 @@
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Camera, UserRound } from "lucide-react";
-import { GoogleAccountCard } from "@/components/auth/google-account-card";
+import { ProviderAccountRow } from "@/components/auth/provider-account-row";
 import { PageHeader } from "@/components/ui/page-header";
 import { apiFetch, fetchErrorMessage } from "@/lib/api";
+import { signInProviders } from "@/lib/provider-sign-in";
 
 type MeResponse = {
   user_id: number;
@@ -14,6 +15,7 @@ type MeResponse = {
   role: string;
   has_avatar: boolean;
   google_connected: boolean;
+  microsoft_connected: boolean;
   billing_mode?: "per_order" | "monthly";
   auto_order_enabled?: boolean;
   has_payment_method?: boolean;
@@ -346,6 +348,23 @@ export default function ProfilePage() {
                   <p className="mt-1 text-base text-espresso">{me.company.trim()}</p>
                 </div>
               ) : null}
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
+                  Connected accounts
+                </p>
+                <ul className="mt-1 divide-y divide-stone-200/80">
+                  <Suspense fallback={null}>
+                    {signInProviders.map((provider) => (
+                      <ProviderAccountRow
+                        key={provider}
+                        provider={provider}
+                        connected={me[`${provider}_connected`]}
+                        onDisconnected={() => setMe({ ...me, [`${provider}_connected`]: false })}
+                      />
+                    ))}
+                  </Suspense>
+                </ul>
+              </div>
             </div>
           </div>
         )}
@@ -536,15 +555,6 @@ export default function ProfilePage() {
             ) : null}
           </div>
         </div>
-      ) : null}
-
-      {!loading && me ? (
-        <Suspense fallback={null}>
-          <GoogleAccountCard
-            connected={me.google_connected}
-            onDisconnected={() => setMe({ ...me, google_connected: false })}
-          />
-        </Suspense>
       ) : null}
     </>
   );

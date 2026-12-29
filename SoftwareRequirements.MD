@@ -85,7 +85,7 @@ The result of the opportunity for a **prospect** (`open`, `won`, or `lost`), sto
 The system shall allow a new user to create an account.
 
 Acceptance criteria:
-- User enters name, company, and email, then uses the 6-digit code or link we email them, or signs up with Google
+- User enters name, company, and email, then uses the 6-digit code or link we email them, or signs up with Google or Microsoft
 - User receives confirmation or is redirected into onboarding
 - Duplicate email addresses are not allowed
 - Signing up with an existing email logs in to that account; the response is the same either way (no enumeration)
@@ -95,7 +95,7 @@ Acceptance criteria:
 The system shall allow existing users to log in.
 
 Acceptance criteria:
-- User can log in with a one-time 6-digit code or link sent to their email, or with Google
+- User can log in with a one-time 6-digit code or link sent to their email, or with Google or Microsoft
 - There are no passwords
 - A used, expired, or wrong code or link shows a safe error message
 - Authenticated users can access the dashboard
@@ -493,7 +493,7 @@ Future:
 
 The MVP is complete when:
 
-- A user can create an account (emailed link or Google; no email enumeration)
+- A user can create an account (emailed code or link, Google, or Microsoft; no email enumeration)
 - A logged-in user can access the dashboard
 - A user can pay for a gift order with Stripe (one-time, at checkout; amount cannot exceed catalog)
 - A user can create a prospect and set deal status (`open` / `won` / `lost`)
@@ -548,7 +548,7 @@ The following are not required for the first version:
 ## 10. Recommended Requirement Priority
 
 ## Priority 1
-- Signup/login (emailed link or Google + anti-enumeration)
+- Signup/login (emailed code or link, Google, or Microsoft + anti-enumeration)
 - Stripe one-time payment per gift order (incl. deferred address + amount checks)
 - Dashboard (open / won / lost / total)
 - Prospects (deal status on prospect)

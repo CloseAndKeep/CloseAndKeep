@@ -115,6 +115,18 @@ See `api/tests/test_google_sign_in.py`.
 - [x] (I) Connecting or disconnecting needs a recent login and sends an email
 - [ ] (E) User signs in with a real Google account and lands where they started
 
+### 1.4b Microsoft sign-in
+
+See `api/tests/test_microsoft_sign_in.py`.
+
+- [x] (I) Request to Microsoft has the documented parameters
+- [x] (I) Tokens with a wrong signature, audience, organization, issuer, nonce, or date are rejected
+- [x] (I) First sign-in works only when Microsoft verified the email; later ones do not need it
+- [x] (I) A faked email does not open someone else's account
+- [x] (I) Response does not reveal whether an account exists
+- [x] (I) Connect and disconnect from Profile
+- [ ] (E) User signs in with a real work account and a real personal account
+
 ### 1.5 Email login link and code
 
 See `api/tests/test_magic_link.py`.

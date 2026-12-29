@@ -118,6 +118,9 @@ class Settings(BaseModel):
     # Sign in with Google (OAuth client of type "Web application").
     google_client_id: str = os.getenv("GOOGLE_CLIENT_ID", "").strip()
     google_client_secret: str = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+    # Sign in with Microsoft (Entra app registration).
+    microsoft_client_id: str = os.getenv("MICROSOFT_CLIENT_ID", "").strip()
+    microsoft_client_secret: str = os.getenv("MICROSOFT_CLIENT_SECRET", "").strip()
     # Salesforce Connected App + cookie-reminder webhooks.
     salesforce_client_id: str = os.getenv("SALESFORCE_CLIENT_ID", "").strip()
     salesforce_client_secret: str = os.getenv("SALESFORCE_CLIENT_SECRET", "").strip()

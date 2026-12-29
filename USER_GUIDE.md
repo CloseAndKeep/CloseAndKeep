@@ -8,7 +8,7 @@ CloseAndKeep helps sales teams send cookie gifts after a pitch, track prospects,
 
 ## Getting started
 
-1. Go to **Get started** and enter your name, company, and email, then click **Create account**. Or click **Sign in with Google**.
+1. Go to **Get started** and enter your name, company, and email, then click **Create account**. Or click **Sign in with Google** or **Sign in with Microsoft**.
 2. We email you a 6-digit code. Type it on the page you already have open and click **Verify email**. You are now logged in. Or click **Verify email** in the message, then again on the page that opens. The code and link work once and expire after 10 minutes. The code only works in the browser where you asked for it. If you open the link on a different device, enter your email again. With Google you usually skip this step; we only email you if your address is not Gmail or Google Workspace.
 3. You’ll land on the **Dashboard**.
 4. From the left nav you can use **Prospects**, **Orders**, **Analytics**, **Integrations**, **AI connections**, **Payments**, **API keys**, and **Profile**. Admins also see **Admin**.
@@ -19,7 +19,7 @@ The Dashboard shows open, won, and lost counts plus your overall win rate. It al
 
 **Needs you today** lists unpaid checkouts to finish, gifts still waiting on a shipping address, and orders that just shipped so you can follow up.
 
-**Logging in later:** go to **Log in**, enter your email, and click **Continue with email**. We email you a 6-digit code to type in, and a link you can click instead. Or use Google. Never share the code; we will not ask you for it. You stay logged in until you have not used CloseAndKeep for 30 days. On a shared computer, click **Logout** when you are done. There are no passwords. If you made a password before, your account is the same; just use your email.
+**Logging in later:** go to **Log in**, enter your email, and click **Continue with email**. We email you a 6-digit code to type in, and a link you can click instead. Or use Google or Microsoft. If Microsoft cannot confirm your email, log in with Google or your email, then connect Microsoft from **Profile**. Never share the code; we will not ask you for it. You stay logged in until you have not used CloseAndKeep for 30 days. On a shared computer, click **Logout** when you are done. There are no passwords. If you made a password before, your account is the same; just use your email.
 
 **Typical first gift (manual):**
 
@@ -264,9 +264,9 @@ Your profile shows:
 
 Your photo can appear in recipient emails (for example address-request messages) so the gift feels more personal. Without a photo, initials are shown on your Profile instead.
 
-### Google sign-in
+### Google and Microsoft sign-in
 
-In the **Google sign-in** section of Profile, click **Sign in with Google** to connect your Google account. Its email can be different from your CloseAndKeep email. After that you can log in either way. Click **Disconnect Google** to remove it. If you logged in more than 5 minutes ago, we ask you to log in again first. We email you about either change.
+Under **Connected accounts** on Profile, click **Connect** next to Google or Microsoft. Its email can be different from your CloseAndKeep email. After that you can log in either way. Click **Disconnect** to remove it. If you logged in more than 5 minutes ago, we ask you to log in again first. We email you about either change.
 
 ### Monthly billing & auto-order (CRM or API key)
 
@@ -287,7 +287,7 @@ Turn **Pay monthly** off anytime to go back to paying per order.
 
 ## Quick checklist for a new account
 
-1. Sign up with your email or Google
+1. Sign up with your email, Google, or Microsoft
 2. On **Profile**: upload a photo (optional) so recipients see you on gift emails
 3. Add a prospect and send one test order
 4. (Optional) Import a small CSV to learn batch checkout
