@@ -9,14 +9,14 @@ export function GET() {
 
 > ${siteDescription}
 
-${siteName} helps sales and customer teams send thoughtful cookie follow-up gifts. Log who you are following up with, choose a cookie pack, add a personal note, and pay once per order via Stripe. Fulfillment starts after payment succeeds. Track outcomes as won, lost, or open.
+${siteName} helps sales and customer teams send thoughtful cookie follow-up gifts. Log who you are following up with, choose a cookie pack, add a personal note, and place the order. The card is charged once per gift, when the gift is sent. Track outcomes as won, lost, or open.
 
 ## Pages
 
 - [Home](${siteUrl}/): Product overview and how it works
 - [Pricing](${siteUrl}/pricing): Per-order cookie pack pricing (no subscription required)
 - [Use with AI](${siteUrl}/developers/ai): MCP Connect for Claude/ChatGPT/Cursor (OAuth), plus AI Helper prefill links (no Connect).
-- [Sign up](${siteUrl}/signup): Create an account
+- [Log in or sign up](${siteUrl}/login): Use an email, Google, or Microsoft
 - [Support](${siteUrl}/support): Help with orders, shipping, and accounts
 - [Privacy](${siteUrl}/privacy): Privacy policy
 - [Terms](${siteUrl}/terms): Terms of use

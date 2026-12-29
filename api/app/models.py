@@ -1,6 +1,6 @@
 from datetime import datetime, UTC
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, UniqueConstraint, func
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -11,36 +11,30 @@ class UserModel(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     email: Mapped[str] = mapped_column(String(320), unique=True, nullable=False, index=True)
-    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Google's permanent user id (the ID token ``sub`` claim).
+    google_sub: Mapped[str | None] = mapped_column(
+        String(255), nullable=True, unique=True, index=True
+    )
+    # Microsoft's permanent user id for this app (the ID token ``sub`` claim).
+    microsoft_sub: Mapped[str | None] = mapped_column(
+        String(255), nullable=True, unique=True, index=True
+    )
     name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     company: Mapped[str | None] = mapped_column(String(255), nullable=True)
     role: Mapped[str] = mapped_column(String(32), nullable=False, default="user")
     stripe_customer_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
-    # per_order (default) | monthly — monthly accrues owed orders and charges at month end.
-    billing_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="per_order")
     auto_order_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    # cookies-4 | cookies-12 when auto_order_enabled.
+    # A gift id from GIFT_CATALOG when auto_order_enabled.
     auto_order_gift_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # The seller's saved card, by its Stripe id (see app/cards.py).
     stripe_default_payment_method_id: Mapped[str | None] = mapped_column(
         String(255), nullable=True
-    )
-    # Cap on open monthly (owed) balance in cents; null means no limit.
-    max_spending_cents: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    # Set when we email about a hit limit; cleared when limit changes or balance drops.
-    spending_limit_notified_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
     )
     # Small profile photo stored in-DB (MVP; can move to object storage later).
     avatar_data: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     avatar_content_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    # Null until the user confirms their email (guests are exempt at the auth gate).
+    # Null until the user confirms their email.
     email_verified_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-    email_verification_token_hash: Mapped[str | None] = mapped_column(
-        String(64), nullable=True, unique=True, index=True
-    )
-    email_verification_expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
@@ -57,6 +51,49 @@ class SessionRecordModel(Base):
     session_id: Mapped[str] = mapped_column(String(255), primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    # When the user last logged in. Kept when the session is refreshed.
+    authenticated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class MagicLinkModel(Base):
+    """One login email: a link and a 6-digit code. Deleted when either is used."""
+
+    __tablename__ = "magic_links"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    # Known only to the browser that asked. The code works only together with it.
+    request_hash: Mapped[str | None] = mapped_column(
+        String(64), unique=True, index=True, nullable=True
+    )
+    code_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    code_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    email: Mapped[str] = mapped_column(String(320), index=True, nullable=False)
+    next_path: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), index=True, nullable=False
+    )
+
+
+class PendingSignupModel(Base):
+    """Someone new who confirmed their email but has not given a name and company yet."""
+
+    __tablename__ = "pending_signups"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    # Hash of the token in the browser's cookie.
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    email: Mapped[str] = mapped_column(String(320), index=True, nullable=False)
+    # From Google or Microsoft, to fill in the form.
+    name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    google_sub: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    microsoft_sub: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    next_path: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), index=True, nullable=False
+    )
 
 
 class ProspectModel(Base):
@@ -168,6 +205,17 @@ class CrmReminderEventModel(Base):
     )
 
 
+class PromoCodeModel(Base):
+    __tablename__ = "promo_codes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    # In capitals.
+    code: Mapped[str] = mapped_column(String(40), unique=True, nullable=False)
+    discount_percentage: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Turning a code off sets this to now.
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class GiftOrderModel(Base):
     __tablename__ = "gift_orders"
 
@@ -192,15 +240,24 @@ class GiftOrderModel(Base):
     shipping_address: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     recipient_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     note: Mapped[str] = mapped_column(String(1000), nullable=False)
-    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending_payment")
-    # pending | authorized | paid | canceled | owed (monthly unpaid; may still fulfill)
+    # draft (not placed) | no_address | ready (to fulfill, not charged) |
+    # needs_card (the charge failed) | queued (paid, OK to order) | ordered | shipped | delivered | canceled
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
+    # pending | charging (waiting for Stripe's answer) | paid | canceled
     payment_status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
-    # YYYY-MM grouping for month-end charges when payment_status is owed.
-    billing_period: Mapped[str | None] = mapped_column(String(7), nullable=True, index=True)
     tracking_number: Mapped[str | None] = mapped_column(String(255), nullable=True)
     admin_notes: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     stripe_checkout_session_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    # The latest charge, whether it went through or not. The rest is in Stripe's API.
     stripe_payment_intent_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    # Set when the seller places the order: when, the price they saw, the card to charge and
+    # any promo code, which is already taken off the price.
+    placed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    price_cents: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    stripe_payment_method_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    promo_code_id: Mapped[int | None] = mapped_column(
+        ForeignKey("promo_codes.id", name="fk_gift_orders_promo_code_id"), nullable=True
+    )
     stripe_price_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     address_request_token: Mapped[str | None] = mapped_column(
         String(64), nullable=True, unique=True, index=True

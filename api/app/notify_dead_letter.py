@@ -14,14 +14,13 @@ from .models import GiftOrderModel, NotifyDeadLetterModel, ProspectModel, UserMo
 logger = logging.getLogger(__name__)
 
 OPS_NEW_ORDER_CONTEXT = "ops-new-order"
-MONEY_PAYMENT_STATUSES = frozenset({"paid", "authorized", "owed"})
 MAX_NOTIFY_ATTEMPTS = 8
 _ERROR_MAX = 1000
 
 
-def order_has_fulfillable_money(order: GiftOrderModel) -> bool:
-    status = (getattr(order, "payment_status", None) or "").strip().lower()
-    return status in MONEY_PAYMENT_STATUSES
+def waiting_for_team(order: GiftOrderModel) -> bool:
+    """Placed, and nobody has ordered or canceled it yet."""
+    return order.status in {"no_address", "ready", "queued"}
 
 
 def ops_new_order_kwargs(
@@ -63,7 +62,7 @@ def record_ops_notify_dead_letter(
     """Enqueue a pending ops-new-order retry. Never raises to the caller."""
     if db is None or order is None or not getattr(order, "id", None):
         return
-    if not order_has_fulfillable_money(order):
+    if not waiting_for_team(order):
         return
     now = datetime.now(UTC)
     error = _clip_error(last_error) or "Ops new-order email was not accepted"

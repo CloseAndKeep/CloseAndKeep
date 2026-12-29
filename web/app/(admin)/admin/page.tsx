@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { canCharge, ChargeButton } from "@/components/admin/charge-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { apiFetch } from "@/lib/api";
 import { labelForGiftId } from "@/lib/gift-catalog";
+import { teamStatusLabel } from "@/lib/order-status";
 
 type AdminGiftOrder = {
   id: number;
@@ -22,14 +24,16 @@ type AdminGiftOrder = {
 };
 
 const FILTERS = [
-  { value: "queued", label: "Queued" },
-  { value: "no_address", label: "No address" },
-  { value: "pending_payment", label: "Pending payment" },
-  { value: "ordered", label: "Ordered" },
-  { value: "shipped", label: "Shipped" },
-  { value: "delivered", label: "Delivered" },
-  { value: "canceled", label: "Canceled" },
-  { value: "all", label: "All" },
+  "ready",
+  "needs_card",
+  "queued",
+  "ordered",
+  "shipped",
+  "delivered",
+  "no_address",
+  "draft",
+  "canceled",
+  "all",
 ];
 
 function statusClasses(status: string): string {
@@ -41,11 +45,14 @@ function statusClasses(status: string): string {
     case "ordered":
       return "bg-indigo-100 text-indigo-800";
     case "canceled":
+    case "needs_card":
       return "bg-rose-100 text-rose-800";
     case "no_address":
       return "bg-orange-100 text-orange-900";
-    case "pending_payment":
+    case "draft":
       return "bg-stone-100 text-stone-700";
+    case "queued":
+      return "bg-emerald-100 text-emerald-800";
     default:
       return "bg-amber-100 text-amber-900";
   }
@@ -53,7 +60,7 @@ function statusClasses(status: string): string {
 
 export default function AdminQueuePage() {
   const [orders, setOrders] = useState<AdminGiftOrder[]>([]);
-  const [filter, setFilter] = useState<string>("queued");
+  const [filter, setFilter] = useState<string>("ready");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -74,6 +81,11 @@ export default function AdminQueuePage() {
     }
   }, [filter]);
 
+  /** Keep the charged gift in the list, so the team sees whether it's OK to order. */
+  function showCharged(charged: AdminGiftOrder) {
+    setOrders((current) => current.map((order) => (order.id === charged.id ? charged : order)));
+  }
+
   useEffect(() => {
     void loadOrders();
   }, [loadOrders]);
@@ -86,7 +98,7 @@ export default function AdminQueuePage() {
       />
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        {FILTERS.map(({ value, label }) => (
+        {FILTERS.map((value) => (
           <button
             key={value}
             type="button"
@@ -97,7 +109,7 @@ export default function AdminQueuePage() {
                 : "bg-stone-100 text-stone-700 hover:bg-stone-200"
             }`}
           >
-            {label}
+            {value === "all" ? "All" : teamStatusLabel(value)}
           </button>
         ))}
       </div>
@@ -118,19 +130,20 @@ export default function AdminQueuePage() {
               <th className="px-4 py-3 hidden md:table-cell">Cookies</th>
               <th className="px-4 py-3 hidden md:table-cell">Ordered by</th>
               <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3">Charge</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-stone-100">
             {loading ? (
               <tr>
-                <td colSpan={6} className="px-4 py-3 text-stone-500">
+                <td colSpan={7} className="px-4 py-3 text-stone-500">
                   Loading orders...
                 </td>
               </tr>
             ) : null}
             {!loading && orders.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-3 text-stone-500">
+                <td colSpan={7} className="px-4 py-3 text-stone-500">
                   No orders in this view.
                 </td>
               </tr>
@@ -183,17 +196,26 @@ export default function AdminQueuePage() {
                 </td>
                 <td className="px-4 py-3">
                   <span
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${statusClasses(
+                    className={`rounded-full sm:whitespace-nowrap px-2.5 py-0.5 text-xs font-medium ${statusClasses(
                       order.status,
                     )}`}
                   >
-                    {order.status.replace("_", " ")}
+                    {teamStatusLabel(order.status)}
                   </span>
-                  {order.payment_status !== "paid" ? (
-                    <span className="ml-1 rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-500">
-                      {order.payment_status === "authorized" ? "authorized" : "unpaid"}
-                    </span>
-                  ) : null}
+                </td>
+                <td className="px-4 py-3 text-stone-600">
+                  {canCharge(order) ? (
+                    <ChargeButton
+                      gift={order}
+                      label="Charge"
+                      onCharged={showCharged}
+                      className="whitespace-nowrap px-4 py-1"
+                    />
+                  ) : order.payment_status === "paid" ? (
+                    "Charged"
+                  ) : (
+                    "—"
+                  )}
                 </td>
               </tr>
             ))}

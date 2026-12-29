@@ -1,16 +1,22 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import { Button } from "@/components/ui/button";
-import { cookiePacks, labelForGiftId } from "@/lib/gift-catalog";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { ordersPath } from "@/components/orders/order-placed";
+import { ORDER_LAYOUT, ORDER_PANEL, OrderSummary } from "@/components/orders/order-summary";
+import { PlacingNote } from "@/components/orders/placing-note";
+import { PromoCode, type AppliedPromo } from "@/components/orders/promo-code";
+import { CardError, useFullPageLoad } from "@/components/payment/card-form";
+import {
+  Payment,
+  PLACE_ORDER,
+  type CardChoice,
+  type SavedCard,
+} from "@/components/payment/payment";
 import { GIFT_NOTE_MAX_LENGTH } from "@/lib/gift-notes";
-import { formatGiftPrice, useGiftPrices } from "@/lib/gifts";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import { NoteTemplates } from "@/components/orders/note-templates";
 import {
-  formatShippingAddress,
   isCompleteShippingAddress,
   shippingAddressPayload,
   type ShippingAddressValue,
@@ -24,8 +30,10 @@ import {
 } from "@/components/orders/recipient-search";
 import { parseOrderPrefill, type AddressMode } from "@/lib/order-prefill";
 
+/** What the gift costs now, with any promo code, and the seller's saved card. */
+type Quote = SavedCard & AppliedPromo & { total_cents: number };
+
 export function GiftOrderForm() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const linkPrefill = useMemo(() => parseOrderPrefill(searchParams), [searchParams]);
   const prefillProspectId = searchParams.get("prospect_id");
@@ -34,34 +42,37 @@ export function GiftOrderForm() {
     email: linkPrefill.email,
   });
   const recipientTouched = useRef(false);
-  const [giftId, setGiftId] = useState(linkPrefill.giftId);
   const [addressMode, setAddressMode] = useState<AddressMode>(
     linkPrefill.name || linkPrefill.email ? linkPrefill.addressMode : "known",
   );
   const [address, setAddress] = useState<ShippingAddressValue>(linkPrefill.address);
   const [note, setNote] = useState(linkPrefill.note);
-  const [isGuest, setIsGuest] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const { byId: priceById } = useGiftPrices();
+  const [addressError, setAddressError] = useState<string | null>(null);
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const pageReady = useFullPageLoad();
+  const detailsForm = useRef<HTMLFormElement>(null);
+  const addressSection = useRef<HTMLDivElement>(null);
+
+  // Coming back to a sent form with the Back button starts a new order.
+  useEffect(() => {
+    const reloadIfRestored = (event: PageTransitionEvent) => {
+      if (event.persisted) window.location.reload();
+    };
+    window.addEventListener("pageshow", reloadIfRestored);
+    return () => window.removeEventListener("pageshow", reloadIfRestored);
+  }, []);
 
   useEffect(() => {
     let active = true;
     async function load() {
-      const [me, prospect] = await Promise.all([
-        apiFetch<{ role?: string; is_guest?: boolean }>("/auth/me", {
-          errorMessage: "Unable to load session.",
-        }).catch(() => null),
-        prefillProspectId
-          ? apiFetch<Prospect>(`/prospects/${encodeURIComponent(prefillProspectId)}`, {
-              errorMessage: "Unable to load prospect.",
-            }).catch(() => null)
-          : null,
-      ]);
-      if (!active) return;
-      setIsGuest(me ? me.role === "guest" || me.is_guest === true : false);
+      if (!prefillProspectId) return;
+      const prospect = await apiFetch<Prospect>(
+        `/prospects/${encodeURIComponent(prefillProspectId)}`,
+        { errorMessage: "Unable to load prospect." },
+      ).catch(() => null);
       // Only fill an untouched form; a slow load must not replace what the seller chose.
-      if (prospect && !recipientTouched.current) {
+      if (active && prospect && !recipientTouched.current) {
         setRecipient({ name: prospect.name, email: prospectEmail(prospect) });
       }
     }
@@ -73,109 +84,106 @@ export function GiftOrderForm() {
 
   const recipientName = recipient.name.trim();
   const recipientEmail = recipient.email.trim();
-  const selectedPriceLabel = formatGiftPrice(priceById.get(giftId));
-  const requestAddress = !isGuest && addressMode === "request";
+  const requestAddress = addressMode === "request";
 
-  async function submitOrder(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const newestQuote = useRef(0);
+  const appliedCode = useRef<string | null>(null);
+  const fetchQuote = useCallback(async (code: string | null) => {
+    const request = ++newestQuote.current;
+    const query = code ? `?${new URLSearchParams({ promo_code: code })}` : "";
+    try {
+      const terms = await apiFetch<Quote>(`/order-quote${query}`, {
+        // The Back button would otherwise reuse an old answer, without a card saved since.
+        cache: "no-store",
+        errorMessage: "We couldn't get the price. Please reload the page.",
+      });
+      if (newestQuote.current !== request) return;
+      appliedCode.current = terms.promo_code;
+      setQuote(terms);
+      setQuoteError(null);
+    } catch (loadError) {
+      if (newestQuote.current === request) throw loadError;
+    }
+  }, []);
+
+  const loadQuote = useCallback(async () => {
+    try {
+      await fetchQuote(appliedCode.current);
+    } catch (loadError) {
+      setQuoteError(loadError instanceof Error ? loadError.message : "Please reload the page.");
+    }
+  }, [fetchQuote]);
+
+  useEffect(() => {
+    if (pageReady) void loadQuote();
+  }, [pageReady, loadQuote]);
+
+  /** Checked before the card goes to Stripe, so the seller fixes the gift first. */
+  function detailsAreComplete(): boolean {
+    if (!detailsForm.current?.reportValidity()) return false;
     // Before an address is picked, only the search box shows, so native `required` can't catch it.
     if (!requestAddress && !isCompleteShippingAddress(address)) {
-      setError("Enter the shipping address.");
-      return;
+      setAddressError("Enter the shipping address.");
+      addressSection.current?.scrollIntoView({ block: "center" });
+      return false;
     }
-    setSubmitting(true);
-    setError(null);
-    try {
-      // The form only supplies the name and email. The API reuses the seller's prospect with the
-      // same name and email, or adds a new one.
-      const prospect = await apiFetch<Prospect>("/prospects", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: recipientName, email: recipientEmail, deal_status: "open" }),
-        errorMessage: "Unable to add the recipient.",
-      });
+    setAddressError(null);
+    return true;
+  }
 
-      const body = {
-        prospect_id: prospect.id,
-        gift_id: giftId,
-        recipient_name: recipientName,
-        note: note.trim(),
-        ...(requestAddress
-          ? { request_recipient_address: true, recipient_email: recipientEmail }
-          : shippingAddressPayload(address)),
-      };
-      const data = await apiFetch<{ id: number; checkout_url?: string | null }>("/gift-orders", {
+  /** Create and place the order. This never charges the card. */
+  async function placeOrder(card: CardChoice) {
+    if (!quote) return;
+    // The form only supplies the name and email. The API reuses the seller's prospect with the
+    // same name and email, or adds a new one.
+    const prospect = await apiFetch<Prospect>("/prospects", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: recipientName, email: recipientEmail, deal_status: "open" }),
+      errorMessage: "Unable to add the recipient.",
+    });
+    try {
+      const { order_id } = await apiFetch<{ order_id: number }>("/gift-orders/place", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        errorMessage: "Unable to submit order.",
+        body: JSON.stringify({
+          ...card,
+          card_label: quote.card_label,
+          total_cents: quote.total_cents,
+          promo_code: quote.promo_code,
+          gift: {
+            prospect_id: prospect.id,
+            recipient_name: recipientName,
+            note: note.trim(),
+            ...(requestAddress
+              ? { request_recipient_address: true, recipient_email: recipientEmail }
+              : shippingAddressPayload(address)),
+          },
+        }),
+        errorMessage: "We couldn't place this order. Please try again.",
       });
-      if (data.checkout_url) {
-        window.location.href = data.checkout_url;
-        return;
-      }
-      router.push("/orders");
-      router.refresh();
-    } catch (submitError) {
-      const message =
-        submitError instanceof Error ? submitError.message : "Unable to submit order.";
-      setError(message);
-    } finally {
-      setSubmitting(false);
+      window.location.assign(ordersPath([order_id], { justPlaced: true }));
+    } catch (placeError) {
+      // The price or card changed since it was shown, so show it as it is now.
+      if (placeError instanceof ApiError && placeError.status === 409) await loadQuote();
+      throw placeError;
     }
   }
 
+  if (!pageReady) return <p className="text-sm text-stone-500">Loading order form…</p>;
+
   return (
-    <form
-      onSubmit={(event) => void submitOrder(event)}
-      className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start"
-    >
-      <div className="space-y-6 rounded-2xl border border-stone-200/90 bg-white/90 p-6 shadow-sm sm:p-8">
-        {error ? (
-          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
-            {error}
-          </div>
-        ) : null}
+    <div className={ORDER_LAYOUT}>
+      <form
+        ref={detailsForm}
+        onSubmit={(event) => event.preventDefault()}
+        className={`space-y-6 p-6 sm:p-8 ${ORDER_PANEL}`}
+      >
         {linkPrefill.email ? (
           <p className="rounded-xl bg-wood/10 px-3 py-2 text-sm text-wood-dark">
-            Prefilled from your link — check the details, then pay on Stripe.
+            Filled in from your link. Check the details, then place the order.
           </p>
         ) : null}
-
-        <div>
-          <span className="block text-sm font-medium text-espresso" id="cookie-amount-label">
-            Number of cookies
-          </span>
-          <div
-            className="mt-2 flex flex-wrap gap-2"
-            role="radiogroup"
-            aria-labelledby="cookie-amount-label"
-          >
-            {cookiePacks.map((pack) => {
-              const selected = giftId === pack.id;
-              const packPrice = formatGiftPrice(priceById.get(pack.id));
-              return (
-                <button
-                  key={pack.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  onClick={() => setGiftId(pack.id)}
-                  className={`min-w-[5.5rem] flex-1 rounded-xl border px-3 py-3 text-left text-sm transition sm:min-w-0 sm:flex-none ${
-                    selected
-                      ? "border-wood bg-wood/10 font-medium text-wood-dark ring-2 ring-wood/30"
-                      : "border-stone-200 bg-white text-espresso hover:border-stone-300"
-                  }`}
-                >
-                  <span className="block">{pack.cookieCount === 1 ? "1 cookie" : `${pack.cookieCount} cookies`}</span>
-                  <span className="mt-0.5 block text-xs font-normal text-stone-600">
-                    {packPrice ?? "Price at checkout"}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
 
         <RecipientSearch
           idPrefix="order-recipient"
@@ -186,46 +194,54 @@ export function GiftOrderForm() {
           }}
         />
 
-        {!isGuest ? (
-          <fieldset>
-            <legend className="block text-sm font-medium text-espresso">Shipping address</legend>
-            <div className="mt-2 grid gap-2 sm:grid-cols-2">
-              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 px-4 py-3 text-sm has-[:checked]:border-wood has-[:checked]:bg-wood/5">
-                <input
-                  type="radio"
-                  name="address-mode"
-                  className="mt-1"
-                  checked={addressMode === "known"}
-                  onChange={() => setAddressMode("known")}
-                />
-                <span>
-                  <span className="font-medium text-espresso">I know the address</span>
-                  <span className="mt-0.5 block text-xs text-stone-500">
-                    Enter it now and pay at checkout.
-                  </span>
+        <fieldset>
+          <legend className="block text-sm font-medium text-espresso">Shipping address</legend>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 px-4 py-3 text-sm has-[:checked]:border-wood has-[:checked]:bg-wood/5">
+              <input
+                type="radio"
+                name="address-mode"
+                className="mt-1"
+                checked={addressMode === "known"}
+                onChange={() => setAddressMode("known")}
+              />
+              <span>
+                <span className="font-medium text-espresso">I know the address</span>
+                <span className="mt-0.5 block text-xs text-stone-500">
+                  Enter it now.
                 </span>
-              </label>
-              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 px-4 py-3 text-sm has-[:checked]:border-wood has-[:checked]:bg-wood/5">
-                <input
-                  type="radio"
-                  name="address-mode"
-                  className="mt-1"
-                  checked={addressMode === "request"}
-                  onChange={() => setAddressMode("request")}
-                />
-                <span>
-                  <span className="font-medium text-espresso">Ask recipient for address</span>
-                  <span className="mt-0.5 block text-xs text-stone-500">
-                    We email them a link. You&apos;re charged only after they submit it.
-                  </span>
+              </span>
+            </label>
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 px-4 py-3 text-sm has-[:checked]:border-wood has-[:checked]:bg-wood/5">
+              <input
+                type="radio"
+                name="address-mode"
+                className="mt-1"
+                checked={addressMode === "request"}
+                onChange={() => setAddressMode("request")}
+              />
+              <span>
+                <span className="font-medium text-espresso">Ask recipient for address</span>
+                <span className="mt-0.5 block text-xs text-stone-500">
+                  We email them a link.
                 </span>
-              </label>
-            </div>
-          </fieldset>
-        ) : null}
+              </span>
+            </label>
+          </div>
+        </fieldset>
 
         {requestAddress ? null : (
-          <ShippingAddressSearch idPrefix="order-shipping" value={address} onChange={setAddress} />
+          <div ref={addressSection}>
+            <ShippingAddressSearch
+              idPrefix="order-shipping"
+              value={address}
+              onChange={(next) => {
+                setAddress(next);
+                setAddressError(null);
+              }}
+            />
+            {addressError ? <CardError message={addressError} /> : null}
+          </div>
         )}
 
         <div>
@@ -246,46 +262,28 @@ export function GiftOrderForm() {
           </p>
           <NoteTemplates onApply={setNote} />
         </div>
-      </div>
+      </form>
 
-      <aside className="space-y-4 rounded-2xl border border-stone-200/90 bg-white/90 p-6 text-sm shadow-sm lg:sticky lg:top-6">
-        <div>
-          <p className="text-xs font-semibold uppercase text-stone-500">Cookies</p>
-          <p className="mt-1 font-medium text-espresso">{labelForGiftId(giftId)}</p>
-        </div>
-        <div>
-          <p className="text-xs font-semibold uppercase text-stone-500">Ship to</p>
-          <p className="mt-1 font-medium text-espresso">{recipientName || "—"}</p>
-          {requestAddress ? (
-            <p className="text-stone-600">
-              We&apos;ll email {recipientEmail || "them"} for their address.
-            </p>
-          ) : (
-            <p className="whitespace-pre-line text-stone-600">{formatShippingAddress(address)}</p>
-          )}
-        </div>
-        <div className="border-t border-stone-100 pt-4">
-          <p className="flex items-baseline justify-between font-medium text-espresso">
-            <span>Total</span>
-            <span>{selectedPriceLabel ?? "Shown at checkout"}</span>
-          </p>
-          <p className="mt-2 text-xs text-stone-500">
-            {requestAddress
-              ? "You authorize payment at checkout. We charge only after the recipient submits their address."
-              : "You pay once at Stripe checkout. Fulfillment starts after payment."}
-          </p>
-        </div>
-        <Button type="submit" className="w-full" disabled={submitting}>
-          {submitting
-            ? "Redirecting to payment..."
-            : requestAddress
-              ? "Authorize & request address"
-              : "Pay & submit order"}
-        </Button>
-        <Link href="/orders" className="block text-center text-sm text-stone-600 hover:text-espresso">
-          Cancel
-        </Link>
-      </aside>
-    </form>
+      <OrderSummary
+        totalCents={quote?.total_cents ?? null}
+        discountCents={quote?.discount_cents}
+        promo={
+          quote ? <PromoCode applied={quote} onChange={fetchQuote} /> : null
+        }
+      >
+        {quoteError ? <CardError message={quoteError} /> : null}
+        {quote ? (
+          <>
+            <Payment
+              saved={quote}
+              action={PLACE_ORDER}
+              submitCard={placeOrder}
+              isReady={detailsAreComplete}
+            />
+            <PlacingNote />
+          </>
+        ) : null}
+      </OrderSummary>
+    </div>
   );
 }

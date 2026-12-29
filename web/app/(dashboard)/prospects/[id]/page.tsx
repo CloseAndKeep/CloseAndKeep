@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import { NewOrderLink } from "@/components/orders/new-order-link";
 import { PageHeader } from "@/components/ui/page-header";
 import { apiFetch } from "@/lib/api";
 
@@ -89,12 +90,12 @@ export default function ProspectDetailPage() {
         title={prospect.name}
         description={prospect.email}
         action={
-          <Link
-            href={`/orders/new?prospect_id=${prospect.id}`}
+          <NewOrderLink
+            prospectId={prospect.id}
             className="rounded-full bg-wood px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-wood-dark"
           >
             Send cookies
-          </Link>
+          </NewOrderLink>
         }
       />
 

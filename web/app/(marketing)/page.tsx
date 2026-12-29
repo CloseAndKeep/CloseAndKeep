@@ -73,7 +73,7 @@ export default function HomePage() {
             </p>
             <div className="mt-10 flex flex-wrap items-center gap-3">
               <Link
-                href="/signup"
+                href="/login"
                 className="inline-flex items-center gap-2 rounded-full bg-wood px-6 py-3 text-sm font-medium text-white shadow-md transition hover:bg-wood-dark"
               >
                 Send cookies
@@ -132,8 +132,8 @@ export default function HomePage() {
             Order cookies from Claude, ChatGPT, or Cursor
           </h2>
           <p className="mt-4 max-w-2xl text-stone-600">
-            Connect your AI once, ask it to send a thank-you pack after the demo, confirm the draft,
-            and pay on Stripe. No API key to paste.
+            Connect your AI once, ask it to send a thank-you pack after the demo, and say yes to
+            place the order. Your card is charged when we send the gift. No API key to paste.
           </p>
           <AiDemoVideo />
           <div className="mt-8 flex flex-wrap items-center gap-3">

@@ -10,25 +10,25 @@ This section reflects what is shipped today. Speculative options below remain us
 |-------|--------|
 | Frontend | Next.js 14 (App Router) on Vercel; same-origin `/__cak_api` proxy to Render |
 | Backend | FastAPI on Render (`api/`), single uvicorn worker by default |
-| Database | Neon Postgres + Alembic (through `0011_address_request_expiry`) |
-| Auth | App-managed sessions (HttpOnly cookie); `ADMIN_EMAILS` → admin role |
-| Billing | **One-time Stripe Checkout per gift order** (`mode: payment`). No subscriptions. |
+| Database | Neon Postgres + Alembic (through `0039_promo_codes`) |
+| Auth | App-managed sessions (HttpOnly cookie); emailed code or link, Google, or Microsoft sign-in, no passwords; `ADMIN_EMAILS` → admin role |
+| Billing | **One charge per gift, when we send it.** Cards are entered in our own form (Stripe Setup Intents). No subscriptions or monthly billing. |
 | Catalog | API `GIFT_CATALOG` + `GET /gifts`; web labels in `web/lib/gift-catalog.ts` |
-| Email | Resend (internal new-order notification) |
+| Email | Resend (team new-order email, seller receipts, recipient address requests) |
 | Rate limits | In-process sliding window; optional `REDIS_URL` for shared counters |
-| Hardening | CSV size/row caps; Checkout amount vs catalog price check; fail-closed admin cancel of auth holds; address-request TTL; password letter+digit + min length; production `Secure` cookie default |
+| Hardening | CSV size/row caps; one charge per gift (claimed first, idempotent); strict CSP on card pages; address-request TTL; production `Secure` cookie default |
 
 Primary money flow:
 
 ```text
-User creates gift order
-  → Stripe Checkout (payment or authorize/hold if address deferred)
-  → webhook / sync verifies amount_total vs catalog prices
-  → paid → queued  OR  authorized → recipient submits address → capture → queued
-  → admin fulfills (manual) → shipped / delivered
+Seller starts an order (website, CSV, Claude, API)   → draft
+  → places it on /review/12, or says yes in Claude → price + card locked, $0
+  → address known                                        → ready, $0
+  → admin presses Charge card                            → paid → queued
+  → admin places the bakery order                        → ordered / shipped / delivered
 ```
 
-Deferred address: public token at `/ship/[token]` → `GET|POST /public/address-requests/{token}` (expires ~7 days with the card hold).
+Deferred address: public token at `/ship/[token]` → `GET|POST /public/address-requests/{token}` (expires ~7 days; an expired link cancels the order).
 
 ---
 
@@ -62,7 +62,7 @@ The first version should not over-engineer infrastructure.
 For MVP:
 - Manual prospect entry
 - Manual or semi-manual gift fulfillment
-- **One-time Stripe Checkout per gift order** (not subscriptions)
+- **One charge per gift, when we send it** (not subscriptions)
 - Basic dashboard
 - Basic follow-up reminders (UI first; reminder jobs deferred)
 - Basic analytics
@@ -125,7 +125,7 @@ Recommended choice:
 Main responsibilities:
 - User authentication support
 - Authorization and permissions
-- Per-order payment status (Checkout + webhooks; amount verification)
+- Per-order payment status (charged by an admin; webhooks confirm)
 - Prospect CRUD (including deal status / outcome on prospect)
 - Gift order processing (including CSV import and address-request tokens)
 - Follow-up scheduling (deferred for MVP backend)
@@ -155,16 +155,16 @@ Why PostgreSQL:
 
 ## Payments
 Provider:
-- Stripe Checkout (**one-time `mode: payment` per gift order**)
+- Stripe (**one charge per gift, when we send it**)
 
 Stripe components used in MVP:
-- Stripe Checkout Sessions
-- PaymentIntents (authorize / capture when recipient address is deferred)
-- Stripe Webhooks (`checkout.session.completed`, `payment_intent.canceled`, …)
+- Payment Element and Setup Intents (save a card without charging)
+- Payment Intents, off-session (charge one gift)
+- Webhooks
 
 Not used in MVP: Stripe Billing subscriptions, Customer Portal, invoice subscription lifecycle.
 
-Access to create gift orders does **not** depend on a subscription status. Each order is paid (or authorized) individually. Fulfillment must never trust Checkout amounts without rejecting charges that **exceed** catalog Stripe prices (see `DECISIONS.md`).
+Access to create gift orders does **not** depend on a subscription status. Each gift is charged individually, at the price locked when the order was placed (see `DECISIONS.md`).
 
 ---
 
@@ -172,7 +172,6 @@ Access to create gift orders does **not** depend on a subscription status. Each 
 Provider (as shipped): **Resend** — internal new-order notification only.
 
 Future email types (deferred):
-- Account verification / password reset
 - Gift shipped / delivered to the seller
 - Follow-up reminder to the salesperson
 - Payment failure notification
@@ -260,11 +259,13 @@ External Services
 ## Authentication Module
 
 Responsibilities (as shipped):
-- User signup / login / logout / guest
+- User signup / login / logout
+- One-time login codes and links by email (`api/app/magic_link.py`)
+- Sign in with Google or Microsoft (see `docs/google-sign-in.md` and `docs/microsoft-sign-in.md`)
 - Session management (DB-backed HttpOnly cookie)
-- Role management (`user` / `admin` via `ADMIN_EMAILS`; guest)
+- Role management (`user` / `admin` via `ADMIN_EMAILS`; `guest` only on rows from the removed guest mode)
 
-Deferred: password reset, profile settings.
+Deferred: profile settings.
 
 **Locked for MVP:** app-managed sessions (not Clerk/Auth.js). See `DECISIONS.md`.
 
@@ -273,17 +274,13 @@ Deferred: password reset, profile settings.
 ## Billing Module
 
 Responsibilities:
-- Create Checkout sessions per gift order (or CSV batch)
+- Save a card without charging it
+- Charge one gift when an admin presses **Charge card**, and never otherwise
 - Receive Stripe webhook events
-- Store Stripe customer ID on user (first checkout)
-- Store checkout session / payment intent IDs on orders
-- Verify `amount_total` against catalog prices before marking paid / capturing
-- Release authorizations on cancel (fail closed if Stripe cancel fails)
-- Handle authorization expiry via `payment_intent.canceled`
+- Store Stripe customer ID on user (first card)
+- Store the payment intent ID on the gift
 
-Important Stripe webhook events (MVP):
-- `checkout.session.completed`
-- `payment_intent.canceled` (and related terminal cancel paths)
+Stripe webhook events: see `api/README.md`
 
 Out of scope for MVP: subscription create/update/delete and invoice subscription events.
 
@@ -345,7 +342,7 @@ Possible categories:
 
 Responsibilities:
 - Create gift order requests **linked to a prospect** (required FK)
-- Charge **one-time** via Stripe Checkout (no plan usage limits in MVP)
+- Hold each gift's locked price and card until it's charged (no plan usage limits in MVP)
 - Store **recipient name** and **shipping street, city, state, and postal code** (or collect later via address-request token)
 - Store **note to leave on the gift** (required)
 - Store selected gift (must be in `GIFT_CATALOG`)
@@ -355,10 +352,10 @@ Responsibilities:
 - Support automated fulfillment later
 
 Order statuses (as used):
-- `pending_payment`, `no_address`, `queued`, `ordered`, `shipped`, `delivered`, `canceled` (plus failure paths as implemented)
+- `draft`, `no_address`, `ready`, `needs_card`, `queued`, `ordered`, `shipped`, `delivered`, `canceled` (plus failure paths as implemented)
 
 Payment statuses (as used):
-- `pending`, `authorized`, `paid`, `canceled`
+- `pending`, `charging`, `paid`, `canceled`
 
 ---
 
@@ -419,7 +416,6 @@ Responsibilities:
 - Manage orders
 - Update fulfillment status
 - View payment status per order
-- View failed / stuck authorized orders
 - Handle support/admin notes
 
 ---
@@ -461,6 +457,7 @@ Core tables (as-built):
 - sessions
 - prospects (`deal_status`: open / won / lost)
 - gift_orders (payment + fulfillment + address-request fields)
+- promo_codes
 - api_keys (unused; to be dropped)
 
 Future / deferred tables:
@@ -498,8 +495,11 @@ Recommended API style:
 Example endpoints (illustrative historical sketch — **as-built routes have no `/api` prefix**; see `api/README.md` and Architecture §0):
 
 ```text
-POST   /auth/signup
-POST   /auth/login
+POST   /auth/magic-link
+POST   /auth/magic-link/confirm
+POST   /auth/magic-link/code
+GET    /auth/signup/details
+POST   /auth/signup/details
 GET    /auth/me
 
 GET    /dashboard/summary
@@ -513,15 +513,23 @@ GET    /gifts
 POST   /gift-orders
 GET    /gift-orders
 GET    /gift-orders/:id
-POST   /gift-orders/:id/checkout
 POST   /gift-orders/import
 
 GET|POST /public/address-requests/:token
+
+GET    /order-quote
+POST   /gift-orders/place
+GET    /reviews/:numbers
+POST   /reviews/:numbers/place
+POST   /reviews/:numbers/card
 
 POST   /billing/webhook
 
 GET    /admin/gift-orders
 GET|PATCH /admin/gift-orders/:id
+POST   /admin/gift-orders/:id/charge
+GET|POST /admin/promo-codes
+PATCH  /admin/promo-codes/:id
 ```
 
 Not in MVP: customer billing portal, follow-up CRUD, subscription webhooks, admin gift CRUD.
@@ -534,11 +542,11 @@ Security priorities:
 - HTTPS everywhere
 - Secure authentication (HttpOnly session cookie; `Secure` default in production)
 - Role-based access control (`user` / `admin` via `ADMIN_EMAILS`)
-- Input validation (including password letter + digit + min length)
+- Input validation
 - Database access through backend only
 - Environment variables for secrets
 - Webhook signature validation
-- Checkout amount verification vs catalog prices
+- One charge per gift, at the locked price
 - Rate limiting for auth and order create (Redis optional for multi-instance)
 - CSV import size/row caps
 - Address-request token expiry and single-use clearing
@@ -632,8 +640,8 @@ FastAPI Backend (Render)
     |
 PostgreSQL (Neon)
     |
-Stripe Checkout (one-time per order)
-Resend (internal order email)
+Stripe (one charge per gift)
+Resend (email)
 Manual Admin Fulfillment
 Optional Redis (shared rate limits)
 ```
@@ -648,7 +656,7 @@ This is enough to validate the product without spending months building integrat
 
 - **Unit tests** — validators, pricing helpers, status transitions, analytics formulas.
 - **Integration tests** — HTTP APIs with real DB (or testcontainers), Stripe webhook signatures, email adapters with fakes.
-- **End-to-end tests** — browser flows for signup, Checkout, **prospect → gift order** (recipient name, address or address-request, note on gift), prospect outcome update, admin fulfillment.
+- **End-to-end tests** — browser flows for signup, card entry, **prospect → gift order** (recipient name, address or address-request, note on gift), prospect outcome update, admin fulfillment.
 
 Continuous integration should run the unit suite on every change; run integration and E2E on merge to main or on a nightly schedule as volume grows. Before production, execute the regression gate in **Test.MD** (anchor **`TEST-REG`**, also titled “Regression gate” there).
 

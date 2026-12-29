@@ -35,14 +35,10 @@ services:
         value: "true"
       # Optional: set REDIS_URL to share rate-limit counters across instances.
       # With --workers 1 (above), in-process limits are sufficient for a single instance.
-      # Other knobs (CSV caps, ADDRESS_REQUEST_TTL_DAYS, PASSWORD_MIN_LENGTH,
+      # Other knobs (CSV caps, ADDRESS_REQUEST_TTL_DAYS,
       # RATE_LIMIT_*) use API defaults unless set — see api/.env.example.
       - key: REDIS_URL
         sync: false
-      - key: SESSION_TTL_HOURS
-        value: "24"
-      - key: SESSION_REFRESH_THRESHOLD_MINUTES
-        value: "60"
       # Values below are prompted on first Blueprint sync; nothing is committed.
       - key: DATABASE_URL
         sync: false
@@ -63,9 +59,21 @@ services:
         sync: false
       - key: STRIPE_SECRET_KEY
         sync: false
+      - key: STRIPE_PUBLISHABLE_KEY
+        sync: false
       - key: STRIPE_WEBHOOK_SECRET
         sync: false
       - key: STRIPE_PRICE_ID
+        sync: false
+      # Sign in with Google (docs/google-sign-in.md).
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      # Sign in with Microsoft (docs/microsoft-sign-in.md). The secret expires.
+      - key: MICROSOFT_CLIENT_ID
+        sync: false
+      - key: MICROSOFT_CLIENT_SECRET
         sync: false
       # CRM OAuth apps + webhook secrets (Integrations → Connect Salesforce / HubSpot).
       # Without these, /integrations/*/connect returns 503 "not configured".
@@ -113,41 +121,13 @@ services:
         sync: false
       - key: RESEND_FROM
         sync: false
+      # Deletes the card a seller chose not to save, once its order is canceled.
+      - key: STRIPE_SECRET_KEY
+        sync: false
       - key: ADDRESS_REQUEST_FOLLOWUP_HOURS
         value: "72"
 
-  # Daily: remind ~3 days before month end; charge on the last UTC day.
-  - type: cron
-    name: closeandkeep-monthly-billing
-    runtime: python
-    region: oregon
-    rootDir: api
-    schedule: "0 14 * * *"
-    buildCommand: pip install -r requirements.txt
-    startCommand: python -m app.jobs.monthly_billing
-    envVars:
-      - key: PYTHON_VERSION
-        value: "3.11.9"
-      - key: APP_ENV
-        value: production
-      - key: DATABASE_URL
-        sync: false
-      - key: WEB_BASE_URL
-        sync: false
-      - key: RESEND_API_KEY
-        sync: false
-      - key: RESEND_FROM
-        sync: false
-      - key: STRIPE_SECRET_KEY
-        sync: false
-      - key: STRIPE_PRICE_ID
-        sync: false
-      - key: STRIPE_PRICE_COOKIES_4
-        sync: false
-      - key: STRIPE_PRICE_COOKIES_12
-        sync: false
-
-  # Hourly: retry ops new-order Resend if the first send died after pay/authorize.
+  # Hourly: retry ops new-order Resend if the first send died.
   - type: cron
     name: closeandkeep-notify-dead-letters
     runtime: python

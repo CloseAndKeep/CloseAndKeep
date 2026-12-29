@@ -10,9 +10,10 @@ alwaysApply: false
 
 **Owns:** Next.js 14 App Router in `web/` (marketing, dashboard, admin, auth pages). Backend behavior is defined in `api/`.
 
-- `(marketing)/` public site + `/ship/[token]`. `(dashboard)/` authenticated app. `(admin)/` fulfillment. Auth: `/login`, `/signup`, `/verify-email`.
+- `(marketing)/` public site + `/ship/[token]`. `(dashboard)/` authenticated app. `(admin)/` fulfillment. Auth: `/login` (one page for everyone), `/login/link` (emailed link), `/signup` (name and company for someone new).
 - Dashboard calls go through `lib/api.ts` (`apiFetch`, credentials). Pack ids/labels: `lib/gift-catalog.ts`; live prices from `GET /gifts`.
 - Local: `NEXT_PUBLIC_API_BASE_URL`. Production: Vercel `BACKEND_URL` enables `/__cak_api` proxy.
+- Card pages (`lib/card-pages.ts`) run under a strict Content-Security-Policy set in `middleware.ts`: no outside scripts except Stripe's and, on `/orders/new`, Google's address search. Link to them with a plain `<a>` (`NewOrderLink` for the order form), not `next/link`, so the browser applies it.
 - Pointers: `web/README.md`, `web/.env.example`. User-facing copy: keep `USER_GUIDE.md` in sync.
 
 ## Preferences
@@ -39,6 +40,5 @@ alwaysApply: false
 - Admin must stay in the **primary** nav (sidebar + mobile top strip) for `role=admin` — burying it only in More hid it from the mobile bar.
 - Public downloads served `Content-Disposition: inline` open as raw text on mobile; set `attachment` via `next.config` headers.
 - Google Sheets CSV downloads are often typed as Excel and reuse one filename; accept `application/vnd.ms-excel` on the file input and clear its value on click so the next file registers.
-- Promo-code hints belong next to Stripe pay CTAs only — never beside recipient redeem-code copy (address collection, not a discount).
 - Hardcoding pack prices in the UI drifted from Stripe.
 - Follow-ups page is a UI scaffold; do not document it as a live reminder job.

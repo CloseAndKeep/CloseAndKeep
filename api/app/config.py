@@ -26,14 +26,18 @@ class Settings(BaseModel):
     session_cookie_secure: bool = _env_bool(
         "SESSION_COOKIE_SECURE", _default_session_cookie_secure()
     )
-    session_ttl_hours: int = int(os.getenv("SESSION_TTL_HOURS", "24"))
-    session_refresh_threshold_minutes: int = int(os.getenv("SESSION_REFRESH_THRESHOLD_MINUTES", "60"))
+    # People stay logged in until they are away this long. The renewal time limits
+    # database writes. Both match Auth.js: https://authjs.dev/reference/core#session
+    session_ttl_days: int = int(os.getenv("SESSION_TTL_DAYS", "30"))
+    session_renew_after_hours: int = int(os.getenv("SESSION_RENEW_AFTER_HOURS", "24"))
     admin_emails: set[str] = {
         email.strip().lower()
         for email in os.getenv("ADMIN_EMAILS", "").split(",")
         if email.strip()
     }
     stripe_secret_key: str = os.getenv("STRIPE_SECRET_KEY", "")
+    # Sent to the browser with each card form; safe to share.
+    stripe_publishable_key: str = os.getenv("STRIPE_PUBLISHABLE_KEY", "")
     stripe_webhook_secret: str = os.getenv("STRIPE_WEBHOOK_SECRET", "")
     # Default one-time price when a per-pack price env var is not set.
     stripe_price_id: str = os.getenv("STRIPE_PRICE_ID", "")
@@ -65,15 +69,27 @@ class Settings(BaseModel):
     rate_limit_order_create_ip_window_seconds: int = int(
         os.getenv("RATE_LIMIT_ORDER_CREATE_IP_WINDOW_SECONDS", "60")
     )
-    # Auth endpoints (login / signup / guest) — IP + email buckets.
+    # Card forms opened, so our form can't be used to test stolen cards.
+    rate_limit_card_setup: int = int(os.getenv("RATE_LIMIT_CARD_SETUP", "30"))
+    rate_limit_card_setup_ip: int = int(os.getenv("RATE_LIMIT_CARD_SETUP_IP", "60"))
+    rate_limit_card_setup_window_seconds: int = int(
+        os.getenv("RATE_LIMIT_CARD_SETUP_WINDOW_SECONDS", "3600")
+    )
+    # Auth endpoints (login / signup), per IP.
     rate_limit_auth_ip: int = int(os.getenv("RATE_LIMIT_AUTH_IP", "30"))
     rate_limit_auth_ip_window_seconds: int = int(
         os.getenv("RATE_LIMIT_AUTH_IP_WINDOW_SECONDS", "60")
     )
-    rate_limit_auth_email: int = int(os.getenv("RATE_LIMIT_AUTH_EMAIL", "10"))
-    rate_limit_auth_email_window_seconds: int = int(
-        os.getenv("RATE_LIMIT_AUTH_EMAIL_WINDOW_SECONDS", "60")
+    # Login-link emails to one address: from one IP, then from everyone together.
+    rate_limit_magic_link_email: int = int(os.getenv("RATE_LIMIT_MAGIC_LINK_EMAIL", "5"))
+    rate_limit_magic_link_email_total: int = int(
+        os.getenv("RATE_LIMIT_MAGIC_LINK_EMAIL_TOTAL", "20")
     )
+    rate_limit_magic_link_email_window_seconds: int = int(
+        os.getenv("RATE_LIMIT_MAGIC_LINK_EMAIL_WINDOW_SECONDS", "900")
+    )
+    # Login codes tried for one address per day, across all its emails.
+    rate_limit_login_code_email: int = int(os.getenv("RATE_LIMIT_LOGIN_CODE_EMAIL", "20"))
     # Shared rate-limit store for multi-worker / multi-instance deploys.
     # When unset, counters stay in-process (fine for a single uvicorn worker).
     redis_url: str = os.getenv("REDIS_URL", "").strip()
@@ -85,7 +101,7 @@ class Settings(BaseModel):
     csv_import_max_rows: int = int(os.getenv("CSV_IMPORT_MAX_ROWS", "100"))
     # Profile photo upload cap (stored in the users table for MVP).
     avatar_max_bytes: int = int(os.getenv("AVATAR_MAX_BYTES", str(2 * 1024 * 1024)))
-    # Address-request links expire with the Stripe authorize hold (~7 days).
+    # Days an address-request link stays valid.
     address_request_ttl_days: int = int(os.getenv("ADDRESS_REQUEST_TTL_DAYS", "7"))
     # Hours after the first address-request email before a follow-up is sent.
     address_request_followup_hours: int = int(
@@ -95,12 +111,12 @@ class Settings(BaseModel):
     regift_window_days: int = int(os.getenv("REGIFT_WINDOW_DAYS", "90"))
     # Shared secret for POST /internal/jobs/* (Render cron or manual trigger).
     cron_secret: str = os.getenv("CRON_SECRET", "").strip()
-    # Signup password policy (min length; must include a letter and a digit).
-    password_min_length: int = int(os.getenv("PASSWORD_MIN_LENGTH", "12"))
-    # How long signup verification links remain valid.
-    email_verification_ttl_hours: int = int(
-        os.getenv("EMAIL_VERIFICATION_TTL_HOURS", "24")
-    )
+    # Sign in with Google (OAuth client of type "Web application").
+    google_client_id: str = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+    google_client_secret: str = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+    # Sign in with Microsoft (Entra app registration).
+    microsoft_client_id: str = os.getenv("MICROSOFT_CLIENT_ID", "").strip()
+    microsoft_client_secret: str = os.getenv("MICROSOFT_CLIENT_SECRET", "").strip()
     # Salesforce Connected App + cookie-reminder webhooks.
     salesforce_client_id: str = os.getenv("SALESFORCE_CLIENT_ID", "").strip()
     salesforce_client_secret: str = os.getenv("SALESFORCE_CLIENT_SECRET", "").strip()
@@ -176,21 +192,21 @@ class Settings(BaseModel):
 # Canonical cookie-pack catalog. This is the single source of truth for which
 # gift ids the API will accept; anything not listed here is rejected before it
 # can reach Stripe.
-GIFT_CATALOG: tuple[dict[str, object], ...] = (
-    {"id": "cookies-4", "cookie_count": 4},
-    {"id": "cookies-12", "cookie_count": 12},
-)
+GIFT_CATALOG: tuple[dict[str, object], ...] = ({"id": "cookies-4", "cookie_count": 4},)
 
-KNOWN_GIFT_IDS: frozenset[str] = frozenset(str(item["id"]) for item in GIFT_CATALOG)
+# The one product. Every order is this pack, so no request carries a pack.
+GIFT_ID: str = str(GIFT_CATALOG[0]["id"])
 
 _GIFT_PRICE_ENV_KEYS: dict[str, str] = {
     "cookies-4": "STRIPE_PRICE_COOKIES_4",
-    "cookies-12": "STRIPE_PRICE_COOKIES_12",
 }
 
 
-def is_known_gift(gift_id: str) -> bool:
-    return gift_id in KNOWN_GIFT_IDS
+def gift_cookie_count(gift_id: str) -> int | None:
+    for item in GIFT_CATALOG:
+        if str(item["id"]) == gift_id:
+            return int(item["cookie_count"])
+    return None
 
 
 def stripe_price_for_gift(gift_id: str) -> str:

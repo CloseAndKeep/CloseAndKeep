@@ -11,12 +11,12 @@ copy .env.example .env.local
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Use `/login` or `/signup` to create a session against the local API and access dashboard routes.
+Open [http://localhost:3000](http://localhost:3000). Use `/login` to create a session against the local API and access dashboard routes.
 
 ## Structure
 
 - `app/(marketing)/` — landing (`/`), pricing (`/pricing`), ship form (`/ship/[token]`), privacy / terms / support / Use with AI (`/developers/ai`)
-- `app/(dashboard)/` — `/dashboard`, `/prospects`, `/orders`, `/orders/import`, `/follow-ups` (placeholder), `/billing`
+- `app/(dashboard)/` — `/dashboard`, `/prospects`, `/orders`, `/orders/import`, `/follow-ups` (placeholder)
 - `app/(admin)/` — `/admin` fulfillment queue
 - `app/login`, `app/signup` — auth pages
 - `components/layout/` — marketing shell + sidebar app shell
@@ -26,4 +26,4 @@ Open [http://localhost:3000](http://localhost:3000). Use `/login` or `/signup` t
 
 Typography uses **DM Sans** + **Fraunces** (Google Fonts) with a warm cream / wood palette aligned to product docs.
 
-See root `DECISIONS.md` and `Architecture.MD` §0 for as-built backend behavior (Checkout, address TTL, rate limits).
+See root `DECISIONS.md` and `Architecture.MD` §0 for as-built backend behavior (payments, address TTL, rate limits).

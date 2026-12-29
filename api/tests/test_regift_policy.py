@@ -37,24 +37,34 @@ def _seed_crm(user_id: int) -> int:
         db.close()
 
 
-def _enable_auto_order(user_id: int, *, monthly: bool = True) -> None:
+def _enable_auto_order(user_id: int) -> None:
     db = SessionLocal()
     try:
         user = db.get(UserModel, user_id)
         assert user is not None
         user.auto_order_enabled = True
-        user.auto_order_gift_id = "cookies-4"
-        if monthly:
-            user.billing_mode = "monthly"
-            user.stripe_customer_id = "cus_test_123"
-            user.stripe_default_payment_method_id = "pm_test_card"
         db.add(user)
         db.commit()
     finally:
         db.close()
 
 
-def _post_stage(client, connection_id: int, opportunity_id: str, email: str = "alex@acme.com"):
+# A usable CRM address, so the auto-order goes to Checkout.
+SHIP_TO = {
+    "cookie_street": "123 Main St",
+    "cookie_city": "Springfield",
+    "cookie_state": "IL",
+    "cookie_postal_code": "62704",
+}
+
+
+def _post_stage(
+    client,
+    connection_id: int,
+    opportunity_id: str,
+    email: str = "alex@acme.com",
+    **cookie_fields,
+):
     with patch("app.main.sf.verify_webhook_secret", return_value=True):
         return client.post(
             "/integrations/salesforce/events",
@@ -64,6 +74,7 @@ def _post_stage(client, connection_id: int, opportunity_id: str, email: str = "a
                 "stage_name": "Demo Completed",
                 "contact_name": "Alex Buyer",
                 "contact_email": email,
+                **cookie_fields,
             },
             headers={"X-Webhook-Secret": "test-secret"},
         )
@@ -82,6 +93,7 @@ def test_regift_skips_second_opportunity_within_90_days(auth_client, stripe_stub
     assert first.status_code == 200, first.text
     assert first.json()["status"] == "auto_ordered"
     first_order_id = first.json()["order_id"]
+    mark_order_paid_db(first_order_id)
 
     second = _post_stage(auth_client, connection_id, "006REGIFT2")
     assert second.status_code == 200, second.text
@@ -142,6 +154,7 @@ def test_regift_same_opportunity_refire_skips(auth_client, stripe_stub, monkeypa
 
     first = _post_stage(auth_client, connection_id, "006SAMEOPP")
     assert first.json()["status"] == "auto_ordered"
+    mark_order_paid_db(first.json()["order_id"])
     second = _post_stage(auth_client, connection_id, "006SAMEOPP")
     assert second.status_code == 200
     assert second.json()["status"] == "skipped_regift"
@@ -170,14 +183,14 @@ def test_regift_matches_manual_gift_same_email(auth_client, stripe_stub, monkeyp
 def test_retry_error_event_creates_order(auth_client, stripe_stub, monkeypatch):
     me = auth_client.get("/auth/me").json()
     connection_id = _seed_crm(me["user_id"])
-    _enable_auto_order(me["user_id"], monthly=False)
-    monkeypatch.setattr("app.integrations.reminders.send_auto_order_checkout", lambda **_k: None)
+    _enable_auto_order(me["user_id"])
+    monkeypatch.setattr("app.integrations.reminders.send_auto_order_started", lambda **_k: None)
 
     with patch(
-        "app.integrations.reminders.create_checkout_session_for_order",
-        side_effect=RuntimeError("stripe down"),
+        "app.integrations.reminders._create_auto_order",
+        return_value={"status": "error", "reason": "simulated"},
     ):
-        failed = _post_stage(auth_client, connection_id, "006RETRYERR")
+        failed = _post_stage(auth_client, connection_id, "006RETRYERR", **SHIP_TO)
     assert failed.status_code == 200, failed.text
     assert failed.json()["status"] == "error"
     event_id = failed.json()["event_id"]
@@ -251,14 +264,14 @@ def test_retry_success_event_rejected(auth_client, stripe_stub, monkeypatch):
 def test_retry_scoped_to_owner(auth_client, make_client, stripe_stub, monkeypatch):
     me = auth_client.get("/auth/me").json()
     connection_id = _seed_crm(me["user_id"])
-    _enable_auto_order(me["user_id"], monthly=False)
-    monkeypatch.setattr("app.integrations.reminders.send_auto_order_checkout", lambda **_k: None)
+    _enable_auto_order(me["user_id"])
+    monkeypatch.setattr("app.integrations.reminders.send_auto_order_started", lambda **_k: None)
 
     with patch(
-        "app.integrations.reminders.create_checkout_session_for_order",
-        side_effect=RuntimeError("stripe down"),
+        "app.integrations.reminders._create_auto_order",
+        return_value={"status": "error", "reason": "simulated"},
     ):
-        failed = _post_stage(auth_client, connection_id, "006OWNERRETRY")
+        failed = _post_stage(auth_client, connection_id, "006OWNERRETRY", **SHIP_TO)
     event_id = failed.json()["event_id"]
 
     other = signup(make_client(), "regift-other@example.com")

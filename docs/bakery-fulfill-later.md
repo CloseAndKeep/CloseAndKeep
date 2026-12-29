@@ -18,22 +18,24 @@ flowchart TD
   order --> addr{Complete ship-to?}
   addr -->|no| wait["Stay no_address until /ship token"]
   wait --> addr
-  addr -->|yes and paid or owed| queued[status queued]
+  addr -->|yes and paid| queued[status queued]
   queued --> crumbl[Cursor opens Crumbl delivery]
   crumbl --> inRange{Crumbl delivers here?}
-  inRange -->|yes| crumblPay[Fill 4 or 12 cookies, gift note, Pay]
+  inRange -->|yes| crumblPay[Fill 4 cookies, gift note, Pay]
   inRange -->|no| levain[Cursor opens Levain]
   levain --> levainPay[Fill Signature Assortment, ship-to, Pay]
   crumblPay --> patch[PATCH admin ordered]
   levainPay --> patch
 ```
 
+> Built since: a card is charged when an admin presses **Charge card**, right before the bakery order. This flow starts after that, once the gift is `queued` ("Paid, OK to order").
+
 ## Address gate (required)
 
 Do not open a bakery until all of these are true:
 
-- `payment_status` is `paid` or `owed`
-- `status` is `queued` (not `no_address`, `pending_payment`, or already `ordered`)
+- `payment_status` is `paid`
+- `status` is `queued` (not `no_address`, `ready`, `needs_card`, or already `ordered`)
 - Structured ship-to is complete: `shipping_street`, `shipping_city`, `shipping_state`, `shipping_postal_code` (optional company / street2 / email / note)
 
 Fields live on `GiftOrderModel` / `GiftOrderResponse`. Admin read: `GET /admin/gift-orders/{order_id}`. Deferred gifts wait on `/ship/[token]` until the recipient submits an address.
@@ -45,11 +47,11 @@ From the admin order:
 - Recipient name, company, street, street2, city, state, ZIP, country
 - Recipient email if the bakery asks for it
 - Gift note → bakery gift message (app caps notes at **150** characters to match Crumbl’s sticker/checkout field)
-- Pack: `cookies-4` → 4 cookies, `cookies-12` → 12 cookies
+- Pack: `cookies-4` → 4 cookies
 
-**Crumbl first:** https://crumblcookies.com/order/delivery — enter the recipient address first. If a store will deliver, add 4 or 12 from this week’s menu (classics + featured). If delivery is unavailable, stop and go to Levain. DevTools cannot enlarge the radius.
+**Crumbl first:** https://crumblcookies.com/order/delivery — enter the recipient address first. If a store will deliver, add 4 from this week’s menu (classics + featured). If delivery is unavailable, stop and go to Levain. DevTools cannot enlarge the radius.
 
-**Levain fallback:** https://levainbakery.com/products/signature-cookie-assortment — matching 4-pack (~$32 + shipping from ~$12.50) or 12-pack (~$82, US shipping often discounted). Fill shipping and gift message. Levain rejects PO Boxes / APO. Delivery Tue–Fri; no ice packs.
+**Levain fallback:** https://levainbakery.com/products/signature-cookie-assortment — matching 4-pack (~$32 + shipping from ~$12.50). Fill shipping and gift message. Levain rejects PO Boxes / APO. Delivery Tue–Fri; no ice packs.
 
 ## Pay
 
@@ -75,4 +77,4 @@ Do not put bakery passwords in the repo. Log in once in the Cursor browser.
 - Add `.cursor/skills/bakery-fulfill/SKILL.md` so chats follow this routing.
 - No Crumbl/Olo or Shopify checkout API in `api/`.
 - No `/admin` Fulfill button unless the owner asks (chose Cursor-on-machine).
-- Seller Stripe Checkout is separate from bakery cost. If catalog prices sit under Levain landed cost, 4-pack margin is the first check.
+- What the seller is charged is separate from bakery cost. If catalog prices sit under Levain landed cost, 4-pack margin is the first check.

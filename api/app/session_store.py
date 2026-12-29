@@ -1,12 +1,12 @@
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta, UTC
 from secrets import token_urlsafe
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from .config import settings
 from .db import SessionLocal
-from .models import GiftOrderModel, SessionRecordModel, UserModel
+from .models import SessionRecordModel
 
 
 @dataclass
@@ -14,10 +14,12 @@ class SessionRecord:
     session_id: str
     user_id: int
     expires_at: datetime
+    # When the user last logged in; None for sessions older than this field.
+    authenticated_at: datetime | None
 
 
 def _compute_expires_at() -> datetime:
-    return datetime.now(UTC) + timedelta(hours=settings.session_ttl_hours)
+    return datetime.now(UTC) + timedelta(days=settings.session_ttl_days)
 
 
 def _as_aware_utc(value: datetime) -> datetime:
@@ -33,18 +35,17 @@ def _as_aware_utc(value: datetime) -> datetime:
 
 
 def create_session(user_id: int) -> SessionRecord:
-    session_id = token_urlsafe(32)
-    expires_at = _compute_expires_at()
+    """Start a session for a user who just logged in."""
+    session = SessionRecord(
+        session_id=token_urlsafe(32),
+        user_id=user_id,
+        expires_at=_compute_expires_at(),
+        authenticated_at=datetime.now(UTC),
+    )
     with SessionLocal() as db:
-        db.add(
-            SessionRecordModel(
-                session_id=session_id,
-                user_id=user_id,
-                expires_at=expires_at,
-            )
-        )
+        db.add(SessionRecordModel(**asdict(session)))
         db.commit()
-    return SessionRecord(session_id=session_id, user_id=user_id, expires_at=expires_at)
+    return session
 
 
 def get_session(session_id: str | None) -> SessionRecord | None:
@@ -64,6 +65,9 @@ def get_session(session_id: str | None) -> SessionRecord | None:
             session_id=record.session_id,
             user_id=record.user_id,
             expires_at=expires_at,
+            authenticated_at=(
+                _as_aware_utc(record.authenticated_at) if record.authenticated_at else None
+            ),
         )
 
 
@@ -73,14 +77,25 @@ def rotate_session(session_id: str | None, user_id: int) -> SessionRecord:
 
 
 def refresh_session_if_needed(session_id: str | None) -> SessionRecord | None:
+    """Return the session, renewed to its full length at most once a day."""
     record = get_session(session_id)
     if not record:
         return None
 
-    refresh_threshold = timedelta(minutes=settings.session_refresh_threshold_minutes)
-    if record.expires_at - datetime.now(UTC) <= refresh_threshold:
-        return rotate_session(session_id=record.session_id, user_id=record.user_id)
-    return record
+    expires_at = _compute_expires_at()
+    if expires_at - record.expires_at < timedelta(hours=settings.session_renew_after_hours):
+        return record
+    # Keep the same id: a page sends several requests at once, and a new id would
+    # log out the ones still using the old one.
+    with SessionLocal() as db:
+        renewed = db.execute(
+            update(SessionRecordModel)
+            .where(SessionRecordModel.session_id == record.session_id)
+            .values(expires_at=expires_at)
+        ).rowcount
+        db.commit()
+    # Nothing to renew means another request just logged out.
+    return replace(record, expires_at=expires_at) if renewed else None
 
 
 def delete_session(session_id: str | None) -> None:
@@ -103,32 +118,3 @@ def purge_expired_sessions() -> int:
             db.execute(delete(SessionRecordModel).where(SessionRecordModel.expires_at <= now))
         db.commit()
         return count
-
-
-def purge_orphaned_guests() -> int:
-    """Delete session-less guests that never placed a gift order.
-
-    Guests with gift orders are retained so fulfillment can still ship them.
-    A later guest cannot see those orders because each guest has a unique user id.
-    """
-    with SessionLocal() as db:
-        guests = db.scalars(select(UserModel).where(UserModel.role == "guest")).all()
-        deleted = 0
-        for guest in guests:
-            has_session = db.scalar(
-                select(SessionRecordModel.session_id)
-                .where(SessionRecordModel.user_id == guest.id)
-                .limit(1)
-            )
-            if has_session:
-                continue
-            has_order = db.scalar(
-                select(GiftOrderModel.id).where(GiftOrderModel.owner_user_id == guest.id).limit(1)
-            )
-            if has_order:
-                continue
-            db.delete(guest)
-            deleted += 1
-        if deleted:
-            db.commit()
-        return deleted

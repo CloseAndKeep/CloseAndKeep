@@ -9,7 +9,6 @@ import {
   Users,
   Package,
   CalendarClock,
-  CreditCard,
   ShieldCheck,
   Plug,
   Sparkles,
@@ -32,7 +31,6 @@ const secondaryNav = [
   { href: "/follow-ups", label: "Follow-ups", badge: "Soon", icon: CalendarClock },
   { href: "/integrations", label: "Integrations", icon: Plug },
   { href: "/ai-connections", label: "AI connections", icon: Sparkles },
-  { href: "/billing", label: "Payments", icon: CreditCard },
   { href: "/profile", label: "Profile", icon: UserCircle },
 ] as const;
 
@@ -40,7 +38,6 @@ const adminNavItem = { href: "/admin", label: "Admin", icon: ShieldCheck };
 
 type MeResponse = {
   role?: string;
-  is_guest?: boolean;
 };
 
 type NavItem = {
@@ -58,7 +55,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [isAdmin, setIsAdmin] = useState(false);
-  const [isGuest, setIsGuest] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -69,7 +65,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         const data = await apiFetch<MeResponse>("/auth/me");
         if (!active) return;
         setIsAdmin(data.role === "admin");
-        setIsGuest(data.role === "guest" || data.is_guest === true);
       } catch {
         // Non-admins and unauthenticated users simply don't see the admin link.
       }
@@ -103,12 +98,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [menuOpen]);
 
   const moreNav: NavItem[] = [
-    ...secondaryNav.filter(
-      (item) =>
-        !(isGuest && item.href === "/follow-ups") &&
-        !(isGuest && item.href === "/integrations") &&
-        !(isGuest && item.href === "/ai-connections"),
-    ),
+    ...secondaryNav,
   ];
 
   // Keep Admin in the primary bar (sidebar + mobile top strip), not buried in More.
@@ -159,22 +149,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
         <div className="border-t border-stone-200/80 p-4 text-xs text-stone-500 leading-relaxed">
-          <p className="font-medium text-stone-600">
-            {isGuest ? "Guest session" : "Session mode"}
-          </p>
-          <p className="mt-1">
-            {isGuest
-              ? "Orders you place are kept for shipping. This session won't come back, and follow-ups are unavailable."
-              : "Dashboard routes require an active API session."}
-          </p>
-          {isGuest ? (
-            <Link
-              href="/signup"
-              className="mt-3 inline-flex text-xs font-medium text-wood-dark hover:underline"
-            >
-              Create a full account →
-            </Link>
-          ) : null}
+          <p className="font-medium text-stone-600">Session mode</p>
+          <p className="mt-1">Dashboard routes require an active API session.</p>
           <button
             type="button"
             className="mt-3 inline-flex rounded-lg border border-stone-300 px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wood/40"
@@ -243,15 +219,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </Link>
                 ))}
                 <div className="my-1 border-t border-stone-100" />
-                {isGuest ? (
-                  <Link
-                    href="/signup"
-                    role="menuitem"
-                    className="block px-3 py-2.5 text-sm font-medium text-wood-dark hover:bg-stone-50"
-                  >
-                    Create account
-                  </Link>
-                ) : null}
                 <button
                   type="button"
                   role="menuitem"

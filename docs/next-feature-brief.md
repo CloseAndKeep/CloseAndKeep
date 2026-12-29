@@ -7,9 +7,8 @@ Paste this into a new chat. Do not rediscover the product from Architecture.MD u
 CloseAndKeep is post-pitch cookie gifts for salespeople. Solo-user first.
 
 - Web: Next.js 14 on Vercel (`web/`). API: FastAPI on Render (`api/`). DB: Neon + Alembic.
-- Billing: **one-time Stripe Checkout per gift order** (`mode: payment`). No subscriptions.
-- Deferred address: authorize/hold → public `/ship/[token]` → capture → `queued`. Token/hold ~7 days.
-- Checkout already has `allow_promotion_codes: True`. Amounts **below** catalog are allowed (promos). Amounts **above** catalog are rejected.
+- Billing: **one charge per gift, when we send it**. Placing an order or receiving an address never charges. No subscriptions.
+- Deferred address: public `/ship/[token]` → `ready`. Link ~7 days; an expired link cancels the order.
 - CRM: Salesforce + HubSpot OAuth auto-order on a trigger stage (default Demo Completed).
 - Fulfillment is **manual** via `/admin`. Do not start a bakery vendor API. Parked ops idea (not an API): Crumbl-first Cursor autofill — `docs/bakery-fulfill-later.md`.
 - Cards stay with Stripe. Never store PAN. Tests must not call live Stripe.
@@ -21,29 +20,21 @@ Four independent idea passes (growth, seller UX, fulfillment, CRM) produced 32 r
 
 ## Next build (do this)
 
-Pick from **Still in play** below (or Dashboard `TEST1C`). Seller status emails (#1) and the headless AI skill (H) are shipped.
+Pick from **Still in play** below. Seller status emails (#1) and the headless AI skill (H) are shipped.
 
 ## Done recently
 
-**#1 — Seller pings: shipped, delivered, and address-hold expired** — Shipped. AE emails on admin shipped/delivered and on address-hold expiry (`api/app/fulfillment.py`, `order_email.py`, address-request jobs). Documented in `USER_GUIDE.md`.
+**#1 — Seller pings: shipped, delivered, and address link expired** — Shipped. AE emails on admin shipped/delivered and when an address link expires (`api/app/fulfillment.py`, `order_email.py`, `address_requests.py`). Documented in `USER_GUIDE.md`.
 
 **H — Headless AI orders** — Pivot: seller-facing **AI Helper: Order Cookies** (paste instructions → prefill `/orders/new` link; no API key). Plan + naming: [`docs/ai-helper-order-cookies.md`](ai-helper-order-cookies.md), instructions: [`ai-helper-order-cookies/`](../ai-helper-order-cookies/). The API skill and API keys have since been removed.
 
 **M — MCP Connect (v1 shipped)** — Hosted remote MCP + OAuth Connect so sellers place orders from Claude / ChatGPT / Cursor without API keys. Plan + as-built: [`docs/mcp-orders.md`](mcp-orders.md). AI Helper stays the no-Connect fallback. Homepage CTA still later. Parked bakery autofill unchanged.
 
-## Liked, later (not this build)
-
-**D — Discount / 1¢ test code** — App/docs/tests done; Dashboard remaining (`TEST1C` amount-off = catalog − 1¢, test mode).
-
-Checkout already accepts Stripe promotion codes. A `TEST1C` (or similar) code that leaves **$0.01** on the charge is created in the **Stripe Dashboard** as a fixed amount-off (catalog − 1¢; Stripe has no “set charge to $0.01” type). Restrict it to test mode / a specific customer if possible. Keep a real customer coupon separate so the 1¢ code cannot leak into production volume.
-
-App hint (“Have a code? Enter it on the Stripe checkout page.”) sits next to pay CTAs only — no in-app code field.
-
 ## Still in play (later)
 
-3. Address-hold expiry queue + one-click resend (in-app, not just the email in #1)
+3. Expired address-link list
 4. Gifted vs ungifted close-rate on the dashboard
-5. Dashboard “needs you today” (unpaid, no-address, just shipped)
+5. Dashboard “needs you today” (draft, card problem, no-address, just shipped)
 6. Prospect search and Open / Won / Lost filters
 7. Prefill `/orders/new` from the prospect
 8. Saved cookie-note templates
@@ -52,7 +43,7 @@ App hint (“Have a code? Enter it on the Stripe checkout page.”) sits next to
 12. Post-connect “Check setup” (missing Cookie_* fields, bad stage label)
 14. Hold auto-order when email/address is junk
 15. Re-gift policy + retry failed auto-order
-19. Failed-notify dead letter + retry (paid order, Resend to ops died)
+19. Failed-notify dead letter + retry (gift is ready, Resend to ops died)
 
 ## Security hygiene
 
@@ -76,9 +67,9 @@ Also out of scope unless the owner reopens them: team/pod wallets, shared CRM or
 
 ## Owner calls
 
-- Next: submit MCP Connect to the Claude directory (checklist in [`docs/mcp-orders.md`](mcp-orders.md#claude-directory-listing)); else Still in play / Dashboard `TEST1C`
+- Next: submit MCP Connect to the Claude directory (checklist in [`docs/mcp-orders.md`](mcp-orders.md#claude-directory-listing)); else Still in play
 - Done: #1 seller status emails; H → AI Helper: Order Cookies (`/developers/ai`)
-- Like: discount / 1¢ test code (app/docs done; Dashboard `TEST1C` remaining); MCP Connect as a future main Use with AI story
+- Like: MCP Connect as a future main Use with AI story
 - Parked: Crumbl-first / Levain-fallback Cursor fulfill (`docs/bakery-fulfill-later.md`)
 - Do not like: 2, 9, 13, 16, 17, 18, 20
 - Lockdown (you): make the GitHub repo private + protect `main` (stale price-id branch deleted)

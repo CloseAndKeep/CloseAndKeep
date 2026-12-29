@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { PackageCheck, ArrowLeft } from "lucide-react";
+import { PackageCheck, ArrowLeft, TicketPercent } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { apiFetch } from "@/lib/api";
 import { BrandLogo } from "@/components/brand-logo";
 
 const nav = [
   { href: "/admin", label: "Order queue", icon: PackageCheck },
+  { href: "/admin/promo-codes", label: "Promo codes", icon: TicketPercent },
   { href: "/dashboard", label: "Back to app", icon: ArrowLeft },
 ];
 
@@ -35,7 +36,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         </div>
         <nav className="flex-1 space-y-0.5 p-3">
           {nav.map(({ href, label, icon: Icon }) => {
-            const active = href === "/admin" ? pathname.startsWith("/admin") : pathname === href;
+            const active =
+              href === "/admin"
+                ? pathname === "/admin" || pathname.startsWith("/admin/orders")
+                : pathname === href;
             return (
               <Link
                 key={href}
@@ -55,7 +59,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         </nav>
         <div className="border-t border-stone-200/80 p-4 text-xs text-stone-500 leading-relaxed">
           <p className="font-medium text-stone-600">Admin mode</p>
-          <p className="mt-1">Fulfill paid orders and add tracking.</p>
+          <p className="mt-1">Charge, order and track gifts.</p>
           <button
             type="button"
             className="mt-3 inline-flex rounded-lg border border-stone-300 px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wood/40"

@@ -22,7 +22,7 @@ export default function TermsPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6">
       <h1 className="font-display text-4xl tracking-tight text-espresso">Terms of Service</h1>
-      <p className="mt-4 text-sm text-stone-500">Last updated: December 23, 2026</p>
+      <p className="mt-4 text-sm text-stone-500">Last updated: December 29, 2026</p>
 
       <div className="mt-8 space-y-8 text-sm leading-relaxed text-stone-700">
         <p>
@@ -85,37 +85,45 @@ export default function TermsPage() {
           <h2 className="font-display text-xl text-espresso">3. Orders, Pricing, and Payment</h2>
           <p className="mt-2">
             <span className="font-medium text-espresso">3.1 Pricing.</span> CloseAndKeep charges a
-            per-order fee. There is no subscription fee; you only pay for gifts you send. Unless one
-            of the following applies, we charge you when you place the order:
+            per-order fee. There is no subscription fee; you only pay for gifts you send.
           </p>
-          <ul className="mt-2 list-disc space-y-1 pl-5">
-            <li>
-              If you pay per order and ask us to collect the recipient&rsquo;s address, we place a
-              hold on your card and charge it once we have the address. If the recipient declines, or
-              does not respond within about 7 days, we cancel the order and release the hold.
-            </li>
-            <li>
-              If you turn on monthly billing, you authorize us to charge your saved card at the end
-              of each month for the orders you placed. You can pay your balance earlier or turn
-              monthly billing off in your account.
-            </li>
-          </ul>
           <p className="mt-2">
-            <span className="font-medium text-espresso">3.2 Payment processing.</span> All payments
+            <span className="font-medium text-espresso">3.2 When your card is charged.</span> Placing
+            an order does not charge your card. By placing an order, you allow us to charge the card
+            you chose for each gift when we send it, at the price shown when you ordered, even if
+            you are not using the Service at the time. Each gift is a separate charge. If we do not
+            get a shipping address for a gift within 7 days of asking for it, we cancel that gift
+            and do not charge you for it. If your card is declined, we won&rsquo;t send that gift until
+            you add a card that works.
+          </p>
+          <p className="mt-2">
+            <span className="font-medium text-espresso">3.3 Saved cards.</span> If you choose to save
+            a card, we use it only for orders you confirm, on our website or through an AI assistant
+            you connect. You can change or remove it in your Profile at any time. If you remove a
+            card, we will not charge it again, and gifts waiting to be charged to it need another
+            card. We will email you if these card terms change.
+          </p>
+          <p className="mt-2">
+            <span className="font-medium text-espresso">3.4 Payment processing.</span> All payments
             are processed by Stripe. By placing an order, you agree to Stripe&rsquo;s terms of service
             applicable to payment processing. CloseAndKeep does not store your full payment card
             details.
           </p>
           <p className="mt-2">
-            <span className="font-medium text-espresso">3.3 Taxes.</span> Prices do not include
+            <span className="font-medium text-espresso">3.5 Taxes.</span> Prices do not include
             applicable sales, use, or similar taxes unless stated otherwise. You are responsible for
             any such taxes.
           </p>
           <p className="mt-2">
-            <span className="font-medium text-espresso">3.4 Order errors.</span> You are responsible
+            <span className="font-medium text-espresso">3.6 Order errors.</span> You are responsible
             for the accuracy of recipient names, addresses, and gift notes at the time of ordering.
             CloseAndKeep is not responsible for gifts misdirected due to inaccurate information you
             provided.
+          </p>
+          <p className="mt-2">
+            <span className="font-medium text-espresso">3.7 Promo codes.</span> Promo codes take a
+            percentage off each gift in an order. If a gift is canceled before we send it, you
+            aren&rsquo;t charged for it, and the discount on your other gifts stays the same.
           </p>
         </section>
 
@@ -126,7 +134,8 @@ export default function TermsPage() {
             <ContactEmailLink /> any time before it enters fulfillment
             (i.e., before the gift has been prepared for shipment). Once an order has entered
             fulfillment, it generally cannot be cancelled because our gifts, including baked goods,
-            are prepared to order.
+            are prepared to order. If your card has not been charged for the gift yet, canceling
+            means it will not be.
           </p>
           <p className="mt-2">
             4.2 If a gift arrives damaged, spoiled, or materially different from what was ordered,

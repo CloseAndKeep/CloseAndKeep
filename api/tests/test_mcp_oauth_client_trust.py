@@ -335,8 +335,6 @@ def test_check_needs_an_eligible_login_and_writes_nothing(client, documents):
 
     documents.clear()
     assert _check(client, CLAUDE_ID, CLAUDE_REDIRECT).status_code == 401
-    assert client.post("/auth/guest").status_code == 200
-    assert _check(client, CLAUDE_ID, CLAUDE_REDIRECT).status_code == 403
     with SessionLocal() as db:
         assert mcp_oauth.get_client(db, CLAUDE_ID) is None
 

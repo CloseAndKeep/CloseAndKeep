@@ -1,15 +1,12 @@
-"""Fulfillment handoff after payment succeeds.
+"""Hands a gift to the people (or, later, the service) that send it.
 
-Payment and fulfillment stay decoupled on purpose:
-
-1. Stripe Checkout + webhook mark the order ``paid`` / ``queued``.
-2. This module is the only place that should talk to a gift vendor later
-   (e.g. a bakery API). Today it only notifies ops by email.
+This module is the only place that should talk to a gift vendor later
+(e.g. a bakery API). Today it only notifies ops by email.
 
 When you add a bakery integration, implement a new provider that submits the
 order to the vendor, stores their id (e.g. on ``admin_notes`` or a dedicated
 column), and advances ``status`` toward ``ordered`` / ``shipped``. Keep that
-logic out of checkout creation and out of the public order API.
+logic out of payments and out of the public order API.
 """
 
 from __future__ import annotations
@@ -120,9 +117,8 @@ class ManualEmailFulfillment:
         owner: UserModel,
         db: Session,
     ) -> None:
-        # Always notify — including no-address / authorize holds — so ops sees
-        # every paid or authorized order. Missing addresses are marked clearly
-        # in the email body.
+        # Always notify so ops sees every placed order. Missing addresses are
+        # marked clearly in the email body.
         _send_one_ops_notify(order, prospect=prospect, owner=owner, db=db)
 
     def submit_queued_orders_batch(
@@ -147,7 +143,7 @@ def dispatch_queued_fulfillment(
     owner: UserModel,
     db: Session,
 ) -> None:
-    """Invoke the configured provider after an order becomes paid + queued."""
+    """Invoke the configured provider after an order is placed or gets its address."""
     try:
         get_fulfillment_provider().submit_queued_order(
             order, prospect=prospect, owner=owner, db=db
@@ -163,7 +159,7 @@ def dispatch_queued_fulfillment_batch(
     owner: UserModel,
     db: Session,
 ) -> None:
-    """One ops email for a CSV/batch of orders that share a payment event."""
+    """One ops email for a CSV/batch of orders that were placed together."""
     if not items:
         return
     try:

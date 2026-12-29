@@ -199,11 +199,12 @@ def test_pkce_consent_token_and_tools(auth_client, client, stripe_stub):
                 "name": "draft_gift_order",
                 "arguments": {
                     "prospect_id": prospect_id,
-                    "gift_id": "cookies-4",
                     "recipient_name": "Dana Buyer",
                     "note": "Thanks for the demo!",
-                    "request_recipient_address": True,
-                    "recipient_email": "dana@acme.example",
+                    "shipping_street": "123 Main St",
+                    "shipping_city": "Springfield",
+                    "shipping_state": "IL",
+                    "shipping_postal_code": "62704",
                 },
             },
         },
@@ -212,6 +213,7 @@ def test_pkce_consent_token_and_tools(auth_client, client, stripe_stub):
     draft_body = draft.json()["result"]
     assert draft_body["isError"] is False
     draft_id = draft_body["structuredContent"]["draft_id"]
+    total_cents = draft_body["structuredContent"]["total_cents"]
 
     # Confirm without draft should fail
     bad_confirm = client.post(
@@ -221,7 +223,7 @@ def test_pkce_consent_token_and_tools(auth_client, client, stripe_stub):
             "jsonrpc": "2.0",
             "id": 5,
             "method": "tools/call",
-            "params": {"name": "confirm_gift_order", "arguments": {"draft_id": "drf_nope"}},
+            "params": {"name": "confirm_gift_order", "arguments": {"draft_id": "drf_nope", "total_cents": 1}},
         },
     )
     assert bad_confirm.json()["result"]["isError"] is True
@@ -235,14 +237,13 @@ def test_pkce_consent_token_and_tools(auth_client, client, stripe_stub):
             "method": "tools/call",
             "params": {
                 "name": "confirm_gift_order",
-                "arguments": {"draft_id": draft_id},
+                "arguments": {"draft_id": draft_id, "total_cents": total_cents},
             },
         },
     )
     assert confirm.status_code == 200, confirm.text
     conf = confirm.json()["result"]
     assert conf["isError"] is False, conf
-    assert conf["structuredContent"]["checkout_url"]
     assert conf["structuredContent"]["order"]["id"]
 
     # Reuse draft fails
@@ -255,7 +256,7 @@ def test_pkce_consent_token_and_tools(auth_client, client, stripe_stub):
             "method": "tools/call",
             "params": {
                 "name": "confirm_gift_order",
-                "arguments": {"draft_id": draft_id},
+                "arguments": {"draft_id": draft_id, "total_cents": total_cents},
             },
         },
     )
@@ -275,32 +276,6 @@ def test_pkce_consent_token_and_tools(auth_client, client, stripe_stub):
         json={"jsonrpc": "2.0", "id": 8, "method": "tools/list"},
     )
     assert after.status_code == 401
-
-
-def test_guest_cannot_consent(client, make_client):
-    # Guest login
-    guest = client.post("/auth/guest")
-    assert guest.status_code == 200
-    reg = client.post(
-        "/oauth/register",
-        json={
-            "client_name": "X",
-            "redirect_uris": ["http://127.0.0.1:9/cb"],
-            "token_endpoint_auth_method": "none",
-        },
-    )
-    _, challenge = _pkce_pair()
-    resource = client.get("/.well-known/oauth-protected-resource").json()["resource"]
-    consent = client.post(
-        "/oauth/mcp/consent",
-        json={
-            "client_id": reg.json()["client_id"],
-            "redirect_uri": "http://127.0.0.1:9/cb",
-            "code_challenge": challenge,
-            "resource": resource,
-        },
-    )
-    assert consent.status_code == 403
 
 
 def test_old_api_key_is_rejected(client):

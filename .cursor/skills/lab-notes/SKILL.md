@@ -28,7 +28,6 @@ Never duplicate the same lesson in root and an area file.
 - Do not paste stack traces, secrets, or long docs.
 
 ```markdown
-- Rejected Checkout amounts above catalog before capture; do not trust Stripe totals alone.
 ```
 
 ## When

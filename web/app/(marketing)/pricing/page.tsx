@@ -21,15 +21,14 @@ export default function PricingPage() {
     <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6">
       <h1 className="font-display text-4xl tracking-tight text-espresso">Pricing</h1>
       <p className="mt-4 max-w-2xl text-lg text-stone-600">
-        Pay once per gift order at checkout. No subscription required — send cookies when
-        you need them.
+        Pay once per gift, when we send it. No subscription required — send cookies when you
+        need them.
       </p>
 
       <div className="mt-12 rounded-3xl border border-stone-200/90 bg-white/90 p-8 shadow-sm">
         <h2 className="font-display text-2xl text-espresso">Per order</h2>
         <p className="mt-2 text-sm text-stone-500">
-          Choose how many cookies to send; you pay that amount once via Stripe when you
-          submit the order.
+          Placing an order doesn’t charge your card. We charge it once, when we send the gift.
         </p>
         <ul className="mt-8 space-y-3">
           {packs.map((pack) => (
@@ -39,7 +38,7 @@ export default function PricingPage() {
             >
               <span className="font-medium text-espresso">{cookieCountLabel(pack.cookieCount)}</span>
               <span className="text-stone-600">
-                {pack.price ?? (loading ? "Loading…" : "Price at checkout")}
+                {pack.price ?? (loading ? "Loading…" : "Price shown when you order")}
               </span>
             </li>
           ))}
@@ -48,7 +47,7 @@ export default function PricingPage() {
           {[
             "Dashboard and prospect tracking",
             "Recipient name, address, and note on every gift",
-            "Fulfillment after payment succeeds",
+            "Not charged until we send the gift",
             "Follow-up reminders (coming soon)",
           ].map((f) => (
             <li key={f} className="flex gap-2 text-sm text-stone-700">
@@ -58,7 +57,7 @@ export default function PricingPage() {
           ))}
         </ul>
         <Link
-          href="/signup"
+          href="/login"
           className="mt-10 flex w-full justify-center rounded-full bg-wood py-3 text-sm font-medium text-white shadow hover:bg-wood-dark"
         >
           Send cookies

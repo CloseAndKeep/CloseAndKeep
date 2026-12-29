@@ -22,7 +22,7 @@ export default function PrivacyPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6">
       <h1 className="font-display text-4xl tracking-tight text-espresso">Privacy Policy</h1>
-      <p className="mt-4 text-sm text-stone-500">Last updated: December 23, 2026</p>
+      <p className="mt-4 text-sm text-stone-500">Last updated: December 26, 2026</p>
 
       <div className="mt-8 space-y-8 text-sm leading-relaxed text-stone-700">
         <p>
@@ -47,8 +47,20 @@ export default function PrivacyPage() {
           <ul className="mt-2 list-disc space-y-1 pl-5">
             <li>
               <span className="font-medium text-espresso">Account information:</span> name, work
-              email, company name, password (stored only as a secure hash), and a profile photo if
-              you add one.
+              email, company name, and a profile photo if you add one.
+            </li>
+            <li>
+              <span className="font-medium text-espresso">Google sign-in:</span> if you sign in with
+              Google, we receive your name, email address, profile picture link, and Google account
+              ID. We store your name, email address, and account ID to create your account and log
+              you in, and otherwise use them like the rest of your account information. We do not
+              get access to your Gmail, contacts, or files.
+            </li>
+            <li>
+              <span className="font-medium text-espresso">Microsoft sign-in:</span> if you sign in
+              with Microsoft, we receive your name, email address, and Microsoft account ID. We
+              store them to create your account and log you in, and otherwise use them like the rest
+              of your account information. We do not get access to your Outlook, contacts, or files.
             </li>
             <li>
               <span className="font-medium text-espresso">Order information:</span> gift selections,
@@ -57,8 +69,10 @@ export default function PrivacyPage() {
             </li>
             <li>
               <span className="font-medium text-espresso">Payment information:</span> processed
-              directly by Stripe. CloseAndKeep does not receive or store full card numbers; we keep
-              Stripe reference IDs for your customer record, payments, and any saved card.
+              by Stripe. You enter your card in a form from Stripe, and CloseAndKeep does not
+              receive or store full card numbers. We keep Stripe reference IDs for your customer
+              record, card, and payments, and show you the card&rsquo;s brand and last 4 digits from
+              Stripe.
             </li>
             <li>
               <span className="font-medium text-espresso">Connected services:</span> if you connect
@@ -106,10 +120,11 @@ export default function PrivacyPage() {
 
           <h3 className="mt-4 font-medium text-espresso">1.3 Cookies and Similar Technologies</h3>
           <p className="mt-2">
-            We use a cookie to keep you logged in. We do not use advertising cookies or third-party
+            We use a cookie to keep you logged in, and a short-lived one while you sign in with
+            Google or Microsoft. We do not use advertising cookies or third-party
             analytics tools on our website. You can block cookies in your browser settings, but you
-            will not be able to log in if you do. Stripe may set its own cookies on its checkout
-            pages.
+            will not be able to log in if you do. Our card form is provided by Stripe,
+            which uses its own cookies and device information to run the form and prevent fraud.
           </p>
         </section>
 
@@ -214,8 +229,8 @@ export default function PrivacyPage() {
 
           <h3 className="mt-4 font-medium text-espresso">5.1 Customers (Account Holders)</h3>
           <p className="mt-2">
-            You can view your account information and change your password and profile photo by
-            logging into your account. To access or correct other information, or to request deletion
+            You can view your account information and change your profile photo by logging into
+            your account. To access or correct other information, or to request deletion
             of your account, contact us at <ContactEmailLink />. Deletion is subject to our
             legitimate need to retain certain records (e.g., for tax purposes).
           </p>
@@ -246,7 +261,7 @@ export default function PrivacyPage() {
           <h2 className="font-display text-xl text-espresso">6. Security</h2>
           <p className="mt-2">
             We use reasonable safeguards designed to protect information, including SSL/TLS
-            encryption in transit, hashed passwords, and access controls on our systems.
+            encryption in transit and access controls on our systems.
             No method of transmission or storage is completely secure, and we cannot guarantee
             absolute security.
           </p>
@@ -290,9 +305,10 @@ export default function PrivacyPage() {
               privacy policy.
             </li>
             <li>
-              <span className="font-medium text-espresso">Payments:</span> you pay on Stripe&rsquo;s
-              checkout page, or through monthly billing if you turned it on. We never ask for card
-              numbers in chat.
+              <span className="font-medium text-espresso">Payments:</span> when you
+              confirm an order, we use the card saved in your account. The assistant can see its
+              brand and last 4 digits. If you have no saved card, you add one on our website. We
+              never ask for card numbers in chat.
             </li>
             <li>
               <span className="font-medium text-espresso">Access:</span> we store the name of the
@@ -306,8 +322,7 @@ export default function PrivacyPage() {
         <section>
           <h2 className="font-display text-xl text-espresso">10. Third-Party Links</h2>
           <p className="mt-2">
-            Our Service may contain links to third-party websites (for example, Stripe&rsquo;s
-            checkout pages). This Privacy Policy does not apply to those third-party sites, and we
+            Our Service may contain links to third-party websites. This Privacy Policy does not apply to those third-party sites, and we
             encourage you to review their privacy policies.
           </p>
         </section>

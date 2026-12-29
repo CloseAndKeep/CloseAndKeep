@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import { ChargeCard } from "@/components/admin/charge-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,6 +15,7 @@ import {
 } from "@/components/orders/shipping-address-fields";
 import { apiFetch } from "@/lib/api";
 import { labelForGiftId } from "@/lib/gift-catalog";
+import { teamStatusLabel } from "@/lib/order-status";
 
 type AdminGiftOrder = {
   id: number;
@@ -31,6 +33,12 @@ type AdminGiftOrder = {
   note: string;
   status: string;
   payment_status: string;
+  price_cents: number | null;
+  paid_at: string | null;
+  card_label: string | null;
+  card_problem: string | null;
+  promo_code: string | null;
+  discount_percentage: number | null;
   tracking_number: string | null;
   admin_notes: string | null;
   requested_at: string;
@@ -47,15 +55,12 @@ type AdminGiftOrder = {
   address_declined_at?: string | null;
 };
 
-const STATUS_OPTIONS = [
-  "no_address",
-  "pending_payment",
-  "queued",
-  "ordered",
-  "shipped",
-  "delivered",
-  "canceled",
-];
+/** Unpaid orders move on by themselves, so the team can only cancel them. */
+function statusOptions(order: AdminGiftOrder): string[] {
+  return order.payment_status === "paid"
+    ? ["queued", "ordered", "shipped", "delivered", "canceled"]
+    : Array.from(new Set([order.status, "canceled"]));
+}
 
 function addressFromOrder(order: AdminGiftOrder): ShippingAddressValue {
   return {
@@ -189,6 +194,8 @@ export default function AdminOrderDetailPage() {
         </p>
       ) : null}
 
+      <ChargeCard gift={order} onCharged={applyOrder} />
+
       {order.address_requested ? (
         <section className="mb-6 rounded-2xl border border-stone-200/90 bg-white/90 p-6 shadow-sm">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">
@@ -253,25 +260,11 @@ export default function AdminOrderDetailPage() {
           ) : null}
           <p className="mt-4 text-sm text-stone-600">
             Status:{" "}
-            <span className="rounded-full bg-stone-100 px-2 py-0.5 text-xs font-medium capitalize text-stone-700">
-              {order.status.replace("_", " ")}
+            <span className="rounded-full bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-700">
+              {teamStatusLabel(order.status)}
             </span>
           </p>
           <p className="mt-4 text-sm text-stone-600">Cookies: {labelForGiftId(order.gift_id)}</p>
-          <p className="mt-1 text-sm text-stone-600">
-            Payment:{" "}
-            <span
-              className={`rounded-full px-2 py-0.5 text-xs font-medium capitalize ${
-                order.payment_status === "paid"
-                  ? "bg-emerald-100 text-emerald-800"
-                  : order.payment_status === "authorized"
-                    ? "bg-sky-100 text-sky-800"
-                    : "bg-amber-100 text-amber-900"
-              }`}
-            >
-              {order.payment_status}
-            </span>
-          </p>
         </section>
 
         <section className="rounded-2xl border border-stone-200/90 bg-white/90 p-6 shadow-sm">
@@ -304,9 +297,9 @@ export default function AdminOrderDetailPage() {
               value={status}
               onChange={(event) => setStatus(event.target.value)}
             >
-              {STATUS_OPTIONS.map((option) => (
-                <option key={option} value={option} className="capitalize">
-                  {option}
+              {statusOptions(order).map((option) => (
+                <option key={option} value={option}>
+                  {teamStatusLabel(option)}
                 </option>
               ))}
             </select>
@@ -326,8 +319,7 @@ export default function AdminOrderDetailPage() {
         <div className="mt-6">
           <h3 className="text-sm font-medium text-espresso">Shipping address</h3>
           <p className="mt-1 text-xs text-stone-500">
-            Add or correct the ship-to. For authorized address-request orders, saving a
-            complete address captures payment and moves the order to queued.
+            Add or correct the ship-to.
           </p>
           {legacyOnlyAddress ? (
             <p className="mt-2 whitespace-pre-line rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">

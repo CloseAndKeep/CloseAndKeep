@@ -1,6 +1,6 @@
 # AI Helper: Order Cookies — plan
 
-Replaces the **seller-facing** “install skill + API key + host secrets/allowlist” story with pasteable **chat instructions**. The AI never calls CloseAndKeep; it only returns a prefill link. The seller clicks → confirms → pays on Stripe.
+Replaces the **seller-facing** “install skill + API key + host secrets/allowlist” story with pasteable **chat instructions**. The AI never calls CloseAndKeep; it only returns a prefill link. The seller clicks → checks the gift → places the order. Their card is charged when we send the gift.
 
 Fulfillment bakery autofill remains parked: [`bakery-fulfill-later.md`](bakery-fulfill-later.md).
 
@@ -23,7 +23,7 @@ Do not call the helper a “skill” in seller copy. Skills imply tool/API acces
 
 1. Company admin opens `/developers/ai` → **Copy instructions** (or download `.txt`) → paste once into a shared Claude Project / ChatGPT custom GPT.
 2. AE: “Send 4 cookies to Dana…” → AI replies with only a `/send?…` link (alias of `/orders/new`).
-3. AE clicks → login if needed (`?next=` preserves the URL) → order form already filled → Pay.
+3. AE clicks → login if needed (`?next=` preserves the URL) → order form already filled → check the card → **Place order**.
 
 No API key, no Connect, no Cloud Agent allowlist.
 
@@ -36,15 +36,13 @@ Equivalent: `https://www.closeandkeep.com/orders/new` (`/send` redirects here, q
 |-------|---------|--------|
 | `name` | Recipient / prospect name | Required for helper links |
 | `email` | Recipient email | Required for helper links |
-| `pack` | `4` or `12` | Maps to `cookies-4` / `cookies-12`; default `4` |
-| `gift_id` | `cookies-4` \| `cookies-12` | Alternate to `pack` (existing) |
 | `note` | Gift note | URL-encoded; truncate to 150 chars |
 | `ask_address` | `1` / `true` | Default **on** when name+email present and no street |
 | `street`, `city`, `state`, `zip` | Optional known address | If all present, use known-address mode |
 | `company`, `street2` | Optional | With known address |
 | `prospect_id` | Existing | Keep for dashboard deep links |
 
-`/orders/new` is a single form; every param above prefills it. A `name`/`email` link fills in the recipient; on submit, `POST /prospects` returns the seller's prospect with that same name and email (ignoring case and extra spaces) or creates one. Nothing is created on page load.
+`/orders/new` is a single form; every param above prefills it. The card and **Place order** are on the same page. A `name`/`email` link fills in the recipient; on submit, `POST /prospects` returns the seller's prospect with that same name and email (ignoring case and extra spaces) or creates one. Nothing is created on page load.
 
 ## Website copy changes
 
@@ -62,7 +60,7 @@ Equivalent: `https://www.closeandkeep.com/orders/new` (`/send` redirects here, q
 
 ## Out of scope (this helper)
 
-- AI completing Stripe Checkout
+- AI placing orders or entering cards
 - Bakery vendor API or parked Crumbl autofill
 
 **MCP Connect** (OAuth for Claude / ChatGPT / Cursor) is a separate product track — see [`mcp-orders.md`](mcp-orders.md). This helper stays the no-Connect / paste-instructions path.

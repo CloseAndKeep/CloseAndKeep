@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
-from conftest import create_order, create_prospect, mark_order_paid_db, signup
+from conftest import (
+    create_order,
+    create_prospect,
+    mark_order_paid_db,
+    order_with_unknown_address,
+    signup,
+)
 
 
 def _paid_order(make_client):
@@ -44,7 +50,6 @@ def test_admin_queue_includes_recipient_shipping_company(admin_client, make_clie
         "/gift-orders",
         json={
             "prospect_id": prospect["id"],
-            "gift_id": "cookies-4",
             "recipient_name": "Dana Buyer",
             "shipping_company": "Northwind Labs",
             "shipping_street": "123 Main St",
@@ -136,7 +141,7 @@ def test_paid_order_cannot_return_to_prepayment_status(
 ):
     _, order = _paid_order(make_client)
     resp = admin_client.patch(
-        f"/admin/gift-orders/{order['id']}", json={"status": "pending_payment"}
+        f"/admin/gift-orders/{order['id']}", json={"status": "ready"}
     )
     assert resp.status_code == 400
     assert "pre-payment" in resp.json()["detail"].lower() or "paid" in resp.json()["detail"].lower()
@@ -247,70 +252,27 @@ def test_admin_cannot_set_shipping_on_canceled_order(admin_client, make_client, 
     assert "canceled" in resp.json()["detail"].lower()
 
 
-def test_admin_adding_address_to_authorized_order_captures(
-    admin_client, make_client, stripe_stub, monkeypatch
+def test_admin_adding_address_to_waiting_order_makes_it_ready(
+    admin_client, make_client, stripe_stub
 ):
-    import app.stripe_payments as sp
     from app.db import SessionLocal
     from app.models import GiftOrderModel
 
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
-    monkeypatch.setattr(sp, "send_orderer_receipt", lambda **kw: None)
-    monkeypatch.setattr(
-        "app.fulfillment.send_new_order_notification",
-        lambda **kw: None,
-    )
-
     owner = signup(make_client(), "owner-addr@example.com")
     prospect = create_prospect(owner, email="wait@example.com")
-    created = owner.post(
-        "/gift-orders",
-        json={
-            "prospect_id": prospect["id"],
-            "gift_id": "cookies-4",
-            "recipient_name": "Wait For Address",
-            "note": "Thanks!",
-            "request_recipient_address": True,
-            "recipient_email": "wait@example.com",
-        },
-    )
-    assert created.status_code == 201, created.text
-    order = created.json()
+    order = order_with_unknown_address(owner, stripe_stub, prospect["id"])
     assert order["status"] == "no_address"
-
-    with SessionLocal() as db:
-        row = db.get(GiftOrderModel, order["id"])
-        sp.fulfill_order_from_checkout_session(
-            {
-                "id": row.stripe_checkout_session_id or "cs_test_created",
-                "mode": "payment",
-                "status": "complete",
-                "payment_status": "unpaid",
-                "payment_intent": "pi_test_admin_addr",
-                "amount_total": 100,
-                "currency": "usd",
-                "metadata": {
-                    "gift_order_id": str(order["id"]),
-                    "defer_capture": "true",
-                },
-            },
-            db,
-        )
-
-    authorized = admin_client.get(f"/admin/gift-orders/{order['id']}").json()
-    assert authorized["payment_status"] == "authorized"
-    assert authorized["status"] == "no_address"
 
     resp = admin_client.patch(
         f"/admin/gift-orders/{order['id']}",
-        json=_shipping_payload(),
+        # The admin form sends the status it was showing.
+        json=_shipping_payload(status="no_address"),
     )
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["shipping_street"] == "456 Oak Ave"
-    assert body["status"] == "queued"
-    assert body["payment_status"] == "paid"
-    assert stripe_stub.payment_intent_capture_calls
+    assert body["status"] == "ready"
+    assert body["payment_status"] == "pending"
 
     with SessionLocal() as db:
         row = db.get(GiftOrderModel, order["id"])

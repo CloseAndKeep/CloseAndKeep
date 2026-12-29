@@ -4,7 +4,7 @@
 
 ## 1. Purpose
 
-This document defines the software requirements for CloseAndKeep, a sales gift website where users pay once per gift order (no subscription).
+This document defines the software requirements for CloseAndKeep, a sales gift website where users pay once per gift, when it is sent (no subscription).
 
 CloseAndKeep will help salespeople send small gifts after customer conversations (e.g., demos, calls), schedule follow-ups, and track whether **prospects** convert—using **prospect-level** outcomes rather than a separate “pitch” workflow in the product.
 
@@ -16,7 +16,7 @@ CloseAndKeep will help salespeople send small gifts after customer conversations
 
 **Messaging:** Customer-facing copy should not lead with “automation” until automation is a primary shipped focus.
 
-**Billing model (locked for MVP): one-time payment per gift order.** Users pay once, via Stripe Checkout (`mode: payment`), each time they submit a gift order. There is **no subscription, no recurring billing, and no weekly order cap** in the MVP. Recurring/subscription tiers may be reconsidered later but are explicitly out of scope today.
+**Billing model (locked for MVP): one charge per gift, when we send it.** Placing an order doesn't charge the card. There is **no subscription, no recurring billing, and no weekly order cap** in the MVP. Recurring/subscription tiers may be reconsidered later but are explicitly out of scope today.
 
 ## 2. Scope
 
@@ -25,7 +25,7 @@ The initial product will focus on individual salespeople and small teams.
 **MVP v1 focus:** optimize for **solo salespeople** (one login per paid seat). `company` / team entities and shared data may exist in the schema as optional scaffolding for later, but **team collaboration and company dashboards are not required to ship the first paid MVP** unless you explicitly move them into scope.
 
 The first version should support:
-- User accounts (signup / login / logout; password reset deferred)
+- User accounts (signup / login / logout; no passwords)
 - One-time payment per gift order (no subscription)
 - Manual prospect entry (`name`, `title`, `company`, `email`, `deal_status`)
 - **Prospect pipeline / outcome tracking** (`open` / `won` / `lost`)
@@ -37,7 +37,7 @@ The first version should support:
 
 Deferred within MVP product surface (explicitly on hold):
 - Follow-up reminders (API, jobs, emails)
-- Password reset / profile settings
+- Profile settings
 - Customer-facing status emails
 
 Future versions may support:
@@ -85,33 +85,30 @@ The result of the opportunity for a **prospect** (`open`, `won`, or `lost`), sto
 The system shall allow a new user to create an account.
 
 Acceptance criteria:
-- User can enter email and password (name optional / deferred for MVP profile)
-- Password meets policy: minimum length (default 12; `PASSWORD_MIN_LENGTH`) and includes at least one letter and one digit
+- User confirms their email with the 6-digit code or link we email them, Google, or Microsoft, then enters their name and company
 - User receives confirmation or is redirected into onboarding
 - Duplicate email addresses are not allowed
-- Duplicate signup returns a **generic** client error (no “email already in use” enumeration)
+- Signing up with an existing email logs in to that account; the response is the same either way (no enumeration)
 - Invalid emails are rejected
 
 ### Requirement: User Login
 The system shall allow existing users to log in.
 
 Acceptance criteria:
-- User can log in with email and password
-- Incorrect credentials show a safe error message
+- User can log in with a one-time 6-digit code or link sent to their email, or with Google or Microsoft
+- There are no passwords
+- A used, expired, or wrong code or link shows a safe error message
 - Authenticated users can access the dashboard
 - Unauthenticated users are redirected to login
 
-### Requirement: Password Reset
-**Deferred for MVP.** No forgot-password flow, reset tokens, or reset emails are shipped. Users who lose access must be helped manually (or re-signup is blocked by email uniqueness).
-
 ### Requirement: User Profile
-**Partial for MVP.** Logout and session `/auth/me` are shipped. There is no profile name field or Stripe customer portal. `/billing` shows the user’s gift-order payment history only.
+**Partial for MVP.** Logout and session `/auth/me` are shipped. There is no profile name field or Stripe customer portal.
 
 ---
 
 ## 4.2 Payments (one-time per gift order)
 
-The MVP bills **per gift order**, not via subscription. A user pays once, at checkout, for each gift they send.
+The MVP bills **per gift order**, not via subscription. A user's card is charged once for each gift, when we send it.
 
 ### Requirement: Pricing Page
 The system shall display per-order pricing.
@@ -122,24 +119,33 @@ Acceptance criteria:
 - Included features are listed
 - User can start a gift order from the pricing page
 
-### Requirement: Stripe Checkout (one-time)
-The system shall allow users to pay for a gift order through Stripe Checkout in `mode: payment`.
+### Requirement: Card entry and placing an order
+The system shall let users enter a card on our own page and place an order without being charged.
 
 Acceptance criteria:
-- User submits a gift order and is redirected to Stripe Checkout
-- Successful payment marks the order paid and moves it to `queued` for fulfillment (unless address is deferred — see below)
-- Before advancing payment state, the API rejects Checkout amounts that **exceed** the sum of catalog Stripe prices for the linked order(s) (amounts below catalog are allowed for promos)
-- Failed or canceled checkout leaves the order in `pending_payment` and does not start fulfillment
-- The user can retry checkout for an unpaid order
+- The card form is Stripe's, on our page. We never receive the card number
+- The page shows each gift's price, the total, the card and a link to the Terms
+- Placing the order locks the price and card, and charges nothing
+- The card is kept for future gifts only if the user chooses that
+- Until the order is placed, nobody is emailed
 
-### Requirement: Deferred recipient address (authorize / capture)
-The system shall support collecting shipping address from the recipient after payment authorization.
+### Requirement: Charge at fulfillment
+The system shall charge a gift only when an admin presses **Charge card** for it.
+
+Acceptance criteria:
+- One gift is one charge. Charges are never grouped
+- Placing an order, receiving an address or adding a card never charges
+- Pressing the button twice charges once
+- Paid moves the gift to `queued`. Declined moves it to `needs_card`
+- A gift whose card was declined isn't sent until the user adds a card that works
+
+### Requirement: Deferred recipient address
+The system shall support collecting shipping address from the recipient.
 
 Acceptance criteria:
 - Seller may request recipient address at order create (email + public token link)
-- Card is authorized (not captured) until a valid address is submitted
-- Address-request tokens expire after a configured TTL (default 7 days, aligned with Stripe hold)
-- Tokens are cleared after successful submit, order cancel, or authorization expiry (`payment_intent.canceled`)
+- Address-request tokens expire after a configured TTL (default 7 days); an expired token cancels an order still waiting on its address
+- Tokens are cleared after successful submit or order cancel
 - Expired or already-used tokens are rejected
 
 ### Requirement: Stripe Webhooks
@@ -147,20 +153,17 @@ The system shall listen for Stripe payment events.
 
 Acceptance criteria:
 - Webhook signatures are verified
-- `checkout.session.completed` marks the matching gift order paid/queued (or authorized/`no_address` when deferring address), subject to amount verification
-- `payment_intent.canceled` cancels the matching authorized order and clears address tokens
-- A fetch-time fallback re-checks the Checkout session if the webhook is missed (also subject to amount verification)
-- Amount mismatches do not advance payment state; failures are logged
+- A charge whose result we missed is settled by the webhook, or when an admin presses the button again
 - Failures are logged
 
-### Requirement: Admin cancel of authorized orders
-When an admin cancels an order with an open card authorization, the system shall cancel the Stripe PaymentIntent before updating local payment state.
+### Requirement: Cancel of unpaid orders
+Canceling a gift that isn't paid shall make sure it can't be charged.
 
 Acceptance criteria:
-- If Stripe cancel fails for an open hold, the API returns an error and leaves local status unchanged (fail closed)
-- If Stripe already shows a terminal status (`canceled` / `succeeded`), local cancel may proceed
+- A gift can't be canceled while its charge is in progress
+- A canceled gift can't be charged
 
-> **Out of scope for MVP:** subscription plans, recurring billing, weekly order caps, and the Stripe customer billing portal. The unused `users.subscription_status` / `users.subscription_plan` columns were dropped (migration `0007`); `users.stripe_customer_id` is retained and populated at first checkout.
+> **Out of scope for MVP:** subscription plans, recurring billing, weekly order caps, and the Stripe customer billing portal. The unused `users.subscription_status` / `users.subscription_plan` columns were dropped (migration `0007`); `users.stripe_customer_id` is retained and set when the user first adds a card.
 
 ---
 
@@ -266,7 +269,7 @@ Acceptance criteria:
 - User enters or confirms **recipient name** (delivery name)
 - User enters or confirms **full shipping address**, **or** elects recipient address request (email + public link)
 - User enters **note to leave on the gift** (required text for the card or enclosure; empty or whitespace-only is invalid)
-- Order is saved; payment via Checkout; fulfillment status becomes `queued` after paid capture (or after address submit when deferred)
+- Order is saved as a draft; the user places it from the order form or the review page; status becomes `ready` once the address is known
 - User sees confirmation
 
 ### Requirement: CSV gift-order import
@@ -275,19 +278,19 @@ The system shall allow authenticated users to import multiple gift orders from C
 Acceptance criteria:
 - Template and example CSV are available from the API
 - Uploads exceeding configured byte or row caps are rejected
-- Invalid rows are reported without creating partial Stripe sessions for those rows (per implemented error contract)
-- Successful rows create orders and Checkout as for single create
+- Invalid rows are reported without creating orders for those rows (per implemented error contract)
+- Successful rows become one order that the user reviews and places. Each gift is charged on its own
 
 ### Requirement: Gift Order Status
 The system shall track gift order status.
 
 Acceptance criteria:
-- Gift order can be `pending_payment`, `no_address`, `queued`, `ordered`, `shipped`, `delivered`, or `canceled` (as implemented)
+- Gift order can be `draft`, `no_address`, `ready`, `needs_card`, `queued`, `ordered`, `shipped`, `delivered`, or `canceled` (as implemented)
 - User can view current status
 - Admin can update status
 
 ### Requirement: Usage Limits
-**Not applicable to the MVP.** Because billing is one-time per gift order, there is no plan-based weekly cap to enforce — each order is paid for individually at checkout. Usage limits would only return if a recurring subscription tier is introduced later. Sensitive create paths are still **rate-limited** (per user / IP; optional Redis-backed shared store).
+**Not applicable to the MVP.** Because billing is one-time per gift order, there is no plan-based weekly cap to enforce — each gift is paid for individually. Usage limits would only return if a recurring subscription tier is introduced later. Sensitive create paths are still **rate-limited** (per user / IP; optional Redis-backed shared store).
 
 ---
 
@@ -412,11 +415,11 @@ Requirements:
 - Secure authentication (HttpOnly session cookie; `Secure` default when `APP_ENV=production`)
 - Role-based access control
 - Input validation
-- Secure password storage (bcrypt) with min length + letter/digit policy
+- Login links and codes stored only as hashes; no passwords stored
 - No email enumeration on duplicate signup
 - Environment variables for secrets
 - Stripe webhook signature verification
-- Checkout amount verification against catalog prices
+- One charge per gift, at the price locked when the order was placed
 - Rate limiting for sensitive endpoints (auth, order create; optional Redis)
 - CSV import size and row caps
 - Address-request token expiry
@@ -460,10 +463,10 @@ Requirements:
 
 ## Stripe
 Used for:
-- One-time Checkout (`mode: payment`) per gift order
-- Authorize / capture when recipient address is deferred
-- Payment webhooks (`checkout.session.completed`, `payment_intent.canceled`, …)
-- Per-order payment status with catalog amount verification
+- Saving a card without charging it
+- One charge per gift, when we send it
+- Payment webhooks
+- Per-gift payment status
 
 ## Email Provider
 Used for (as shipped):
@@ -472,7 +475,7 @@ Used for (as shipped):
 Deferred:
 - Follow-up reminders
 - Gift status updates to the seller
-- Account / password-reset emails
+- Account emails
 - Payment issue notices
 
 ## Gift Vendors
@@ -496,9 +499,9 @@ Future:
 
 The MVP is complete when:
 
-- A user can create an account (password policy enforced; no email enumeration on duplicate)
+- A user can create an account (emailed code or link, Google, or Microsoft; no email enumeration)
 - A logged-in user can access the dashboard
-- A user can pay for a gift order with Stripe (one-time, at checkout; amount cannot exceed catalog)
+- A user can pay for a gift order with Stripe (one charge per gift, when we send it)
 - A user can create a prospect and set deal status (`open` / `won` / `lost`)
 - A user can choose a cookie pack and submit a gift order (address now or via recipient link)
 - Admin can view and manage gift orders (status / tracking / notes)
@@ -506,7 +509,7 @@ The MVP is complete when:
 - Internal new-order email works when Resend is configured
 - Unauthorized users cannot access protected data
 
-Explicitly **not** required to call MVP complete: follow-up reminders, password reset, customer status emails, admin gift CRUD.
+Explicitly **not** required to call MVP complete: follow-up reminders, customer status emails, admin gift CRUD.
 
 ### Verification traceability
 
@@ -519,7 +522,6 @@ MVP acceptance is demonstrated against **Test.MD**, the recursive test checklist
 The following are not required for the first version:
 
 - Follow-up reminder backend / emails
-- Password reset
 - Customer-facing order status emails
 - Admin gift catalog CRUD
 - CRM integrations
@@ -552,8 +554,8 @@ The following are not required for the first version:
 ## 10. Recommended Requirement Priority
 
 ## Priority 1
-- Signup/login (password policy + anti-enumeration)
-- Stripe one-time payment per gift order (incl. deferred address + amount checks)
+- Signup/login (emailed code or link, Google, or Microsoft + anti-enumeration)
+- One Stripe charge per gift, when we send it (incl. deferred address)
 - Dashboard (open / won / lost / total)
 - Prospects (deal status on prospect)
 - Gift requests + admin order queue
@@ -561,7 +563,7 @@ The following are not required for the first version:
 
 ## Priority 2
 - Follow-up reminders
-- Password reset / account settings
+- Account settings
 - Customer status emails
 - Better analytics (time range, gifts sent)
 - Team accounts

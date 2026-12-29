@@ -1,6 +1,6 @@
 # API (FastAPI)
 
-CloseAndKeep backend: auth, prospects, gift orders (Stripe Checkout), CSV import, public address-request links, and admin fulfillment.
+CloseAndKeep backend: auth, prospects, gift orders, cards and charges, CSV import, public address-request links, and admin fulfillment.
 
 ## Local development
 
@@ -34,21 +34,31 @@ See `.env.example` for the full list. Important knobs:
 | `DATABASE_URL` | Postgres (Neon) or SQLite for local/tests |
 | `ADMIN_EMAILS` | Comma-separated emails granted `admin` on signup/login (allowlist only; no domain catch-all) |
 | `SESSION_COOKIE_SECURE` | Defaults **true** when `APP_ENV=production` |
+| `SESSION_TTL_DAYS` | Days away before someone must log in again (default 30) |
+| `SESSION_RENEW_AFTER_HOURS` | How often using the site renews the login (default 24) |
 | `TRUST_PROXY` | Trust first `X-Forwarded-For` hop (set on Render) |
 | `REDIS_URL` | Optional shared rate-limit store (multi-worker / multi-instance) |
-| `RATE_LIMIT_AUTH_*` | Login / signup / guest IP + email buckets |
+| `RATE_LIMIT_AUTH_*` | Login / signup requests per IP |
+| `RATE_LIMIT_MAGIC_LINK_EMAIL*` | Login-link emails to one address per 15 minutes (default 5 from one IP, 20 in total) |
+| `RATE_LIMIT_LOGIN_CODE_EMAIL` | Login codes tried for one address per day (default 20) |
 | `RATE_LIMIT_ORDER_CREATE*` / `RATE_LIMIT_ORDER_CREATE_IP*` | Gift-order create limits |
 | `CSV_IMPORT_MAX_BYTES` / `CSV_IMPORT_MAX_ROWS` | Upload caps (defaults 256 KiB / 100 rows) |
 | `ADDRESS_REQUEST_TTL_DAYS` | Public address-link lifetime (default 7) |
-| `PASSWORD_MIN_LENGTH` | Signup minimum password length (default 12; letter + digit required) |
-| `STRIPE_*` | Secret key, webhook secret, default / per-pack price IDs |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Sign in with Google; setup in `docs/google-sign-in.md` |
+| `MICROSOFT_CLIENT_ID` / `MICROSOFT_CLIENT_SECRET` | Sign in with Microsoft; setup in `docs/microsoft-sign-in.md`. The secret expires |
+| `STRIPE_*` | Secret key, publishable key, webhook secret, default / per-pack price IDs |
 | `RESEND_*` / `ORDER_NOTIFICATION_TO` | Internal new-order email |
 
 ## Main routes
 
 **Auth**
 
-- `POST /auth/signup`, `POST /auth/login`, `POST /auth/verify-email`, `POST /auth/resend-verification`, `POST /auth/guest`, `POST /auth/logout`, `GET /auth/me`
+- `POST /auth/logout`, `GET /auth/me`
+- `POST /auth/magic-link` — emails a one-time login link and 6-digit code; `POST /auth/magic-link/confirm` uses the link and `POST /auth/magic-link/code` uses the code (both log in, or answer `details_required` when someone new still owes a name and company)
+- `GET /auth/signup/details` — what we know about the unfinished sign-up in this browser; `POST /auth/signup/details` adds the name and company and creates the account
+- `{provider}` is `google` or `microsoft`
+- `GET /auth/{provider}/start` — redirects to the provider; `GET /auth/{provider}/callback` — signs in and redirects to web
+- `POST /auth/{provider}/link` — signed-in user connects the provider (returns its URL); `POST /auth/{provider}/disconnect` removes it. Both need a login in the last 5 minutes
 
 **Catalog / health**
 
@@ -59,18 +69,26 @@ See `.env.example` for the full list. Important knobs:
 
 - `GET|POST /prospects`, `GET|PATCH /prospects/{id}` — list accepts `q` (contains match on name or email), `deal_status` (`open|won|lost`) and `limit` (1–100, newest first). `POST` with a name and email the seller already has (name ignoring case and extra spaces) returns that prospect with `reused: true` (200); anything else creates one (201, `reused: false`). The CSV import uses the same rule.
 - `GET /dashboard/summary` — includes gifted vs ungifted close-rate counts
-- `GET /dashboard/needs-attention` — unpaid, no-address, just-shipped (owner-scoped, capped)
+- `GET /dashboard/needs-attention` — waiting on you, no-address, just-shipped (owner-scoped, capped)
 - `GET|POST|PATCH|DELETE /note-templates` — per-user saved cookie-note templates (max 20)
 
 **Gift orders**
 
-- `POST /gift-orders` — create (+ optional Checkout URL)
+- `POST /gift-orders` — create a draft; `review_url` is where the seller places it
 - `GET /gift-orders`, `GET /gift-orders/{id}`
-- `GET /gift-orders/expired-holds` — canceled address holds that can be resent
-- `POST /gift-orders/{id}/resend-address` — new hold + Checkout (or monthly link)
-- `POST /gift-orders/{id}/checkout` — retry unpaid checkout
+- `GET /gift-orders/expired-holds` — orders canceled when their address link expired
 - `GET /gift-orders/import/template`, `GET /gift-orders/import/example`
 - `POST /gift-orders/import` — CSV batch (size/row capped)
+
+**Placing an order** (browser session of the seller who made it)
+
+- `GET /order-quote` — price and saved card for the order form, with an optional `promo_code`; saves nothing
+- `POST /gift-orders/place` — create and place a gift from the order form; charges nothing
+- `GET /reviews/{numbers}` — gifts, total and saved card, with an optional `promo_code`; `numbers` is one order number, or several separated by commas
+- `POST /reviews/{numbers}/place` — place the orders; charges nothing
+- `POST /reviews/{numbers}/card` — use another card after one didn't work; charges nothing
+- `POST /gift-orders/{id}/approval`, `…/approval/check` — approve a charge the bank stopped
+- `GET|PUT|DELETE /auth/me/card`, `POST /auth/me/card/setup` — the saved card
 
 **Public address request** (no session; token in URL)
 
@@ -78,7 +96,7 @@ See `.env.example` for the full list. Important knobs:
 
 **Billing**
 
-- `POST /billing/webhook` — Stripe events (`checkout.session.completed`, `payment_intent.canceled`, …)
+- `POST /billing/webhook` — Stripe events: `payment_intent.succeeded`, and `checkout.session.completed` for checkouts opened before saved cards
 
 **Integrations (Salesforce + HubSpot)**
 
@@ -100,37 +118,26 @@ See `.env.example` for the full list. Important knobs:
 **Admin**
 
 - `GET /admin/gift-orders`, `GET|PATCH /admin/gift-orders/{id}`
+- `POST /admin/gift-orders/{id}/charge` — charge the card for one gift, right before ordering it. The only place a charge starts.
+- `GET|POST /admin/promo-codes`, `PATCH /admin/promo-codes/{id}` — list and make promo codes, and change when one ends
 
 ## Payments behavior (as built)
 
-- One-time Checkout (`mode: payment`) per order (or batch for CSV import).
-- Before marking paid / capturing, reject Checkout amounts that **exceed** catalog Stripe prices (below catalog allowed for promos)
-- Deferred address: authorize hold → recipient link → capture → `queued`.
-- Admin cancel of an authorized order **fails closed** if Stripe cancel fails (local state unchanged, HTTP 502).
-- `payment_intent.canceled` marks the order canceled and clears address tokens.
-- Checkout already sets `allow_promotion_codes: True`. The app does **not** store a coupon code or env var; the seller types it in Stripe Checkout’s promo box.
+A card is charged when our team presses **Charge card** on a gift, right before placing its bakery order, and at no other time.
 
-### Test promotion code `TEST1C` (Dashboard, test mode only)
+1. **Placed.** The order's price and card are locked, and the team gets the new-order email. $0.
+2. **Ready.** The address is known, or arrives. If it arrives later, the team gets the email again. $0.
+3. **Charge card.** One PaymentIntent for one gift, at its locked price. Paid → the team can order it. Declined → don't order it until the seller adds a card that works.
 
-Stripe coupons are **amount off** or **percentage off**. There is no Dashboard field that sets the charge to $0.01. Percentage-off is wrong here because the 4- and 12-cookie packs have different prices and will not land on 1¢. Use a fixed **Discount amount** of `catalog_price − $0.01` (look up the live Price under **Product catalog** / **Products**). Stripe usually will not charge $0, so do not set amount-off ≥ the pack price.
-
-One amount-off coupon cannot leave 1¢ on both packs. Prefer **Apply to specific products** = the 4-cookie product, and test with a 4-cookie order. Create a second test coupon if you also need 1¢ on the 12-pack.
-
-1. In the Stripe Dashboard, turn on **Test mode** (toggle). Never create `TEST1C` in live mode.
-2. Open **Product catalog → Coupons** (same page as **Products → Coupons**).
-3. Click **+ New** / **Create a coupon**.
-4. **Type:** Discount amount (fixed). **Discount amount:** pack price minus $0.01 (USD). **Duration:** once. Optionally limit with **Apply to specific products**.
-5. Enable **Use customer-facing promotion codes** and set the **Code** to `TEST1C`.
-6. Restrict if the Dashboard offers it: **Limit to a specific customer** (pick your existing Stripe Customer — there is no free-text email field), **Eligible for first-time order only**, and a low redemption limit.
-7. Create any **live / customer** coupon as a **separate** coupon + promotion code. Never reuse `TEST1C` in live mode.
-
-Webhooks already accept totals below catalog. See `DECISIONS.md` (promo / test codes row).
+- A gift is marked `charging` before Stripe is called, and Stripe charges each idempotency key once, so it can't be charged twice. If Stripe's answer is lost, the gift can't be ordered or canceled. Press **Charge card** again to look it up.
+- We store the card's id, the price and the latest charge's id on the order. The card's brand, the date and the decline reason come from Stripe when a page needs them.
+- Code: `app/orders.py` (placing), `app/charges.py` (charging), `app/cards.py` (cards).
 
 ## Notes
 
 - Session storage is database-backed (`sessions` table).
 - Gift ids accepted by the API are defined in `app/config.py` (`GIFT_CATALOG`).
-- Alembic migrations live in `alembic/versions/` (through `0028_notify_dead_letter`).
+- Alembic migrations live in `alembic/versions/` (through `0039_promo_codes`).
 - Rate limits: in-process by default; set `REDIS_URL` when running multiple workers/instances.
-- Ops new-order Resend failures for paid/authorized/owed orders are retried hourly by the Render cron `closeandkeep-notify-dead-letters` (`python -m app.jobs.notify_dead_letters`). You can also `POST /internal/jobs/notify-dead-letters` with `CRON_SECRET`.
+- Ops new-order Resend failures are retried hourly by the Render cron `closeandkeep-notify-dead-letters` (`python -m app.jobs.notify_dead_letters`). You can also `POST /internal/jobs/notify-dead-letters` with `CRON_SECRET`.
 - `REGIFT_WINDOW_DAYS` (default 90) skips a second auto-order to the same person inside that window.

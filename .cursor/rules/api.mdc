@@ -12,8 +12,11 @@ alwaysApply: false
 
 - Gift ids: `app/config.py` `GIFT_CATALOG`. Routes: `app/main.py`. Payments: `app/stripe_payments.py`.
 - Sessions are DB-backed (`sessions` table), HttpOnly cookie. Outside apps connect only through MCP OAuth (`app/mcp_oauth.py`); there are no API keys. Admin role from `ADMIN_EMAILS` allowlist only (no domain catch-all).
-- Billing: one-time Checkout (`mode: payment`). Deferred address: authorize/hold → `/public/address-requests/{token}` → capture → `queued`.
-- Reject Checkout `amount_total` **above** catalog sum (below catalog allowed). Admin cancel of `requires_capture` fails closed (502, local state unchanged).
+- Cards: `app/cards.py`. Entered in our own form (Setup Intents), charged only at fulfillment. We store only Stripe's id for a card (`users.stripe_default_payment_method_id` when saved, `gift_orders.stripe_payment_method_id` on an order) and read its brand and last 4 from Stripe’s API.
+- Orders: `app/orders.py`. One order is one gift to one person. Every channel creates a `draft`; the review link lists order numbers (`/review/12`, or `/review/12,13` for a CSV; owner only). Place order locks the price and card, charges nothing, and moves each order to `ready`, or to `no_address` until the recipient sends one.
+- Charges: `app/charges.py`. **The only charge starts when an admin presses Charge card** (`POST /admin/gift-orders/{id}/charge`), right before the bakery order; one gift is one charge. Never charge when an order is placed, an address arrives or a card is added. `ready` → `queued` (paid, OK to order) or `needs_card` (declined; not sent until the seller adds a card that works). `payment_status = charging` means Stripe’s answer is unknown: pressing **Charge card** again looks it up, and can’t charge twice.
+- We store only the latest charge’s id (`gift_orders.stripe_payment_intent_id`). Read its card, date and decline reason from Stripe’s API.
+- The team email ("New cookie order") is sent when an order is placed, and again when a missing address arrives. It doesn't mean paid.
 - Pointers: `api/README.md`, `api/.env.example`, `DECISIONS.md`.
 
 ## Preferences
@@ -33,15 +36,16 @@ alwaysApply: false
 
 ### Successes
 - Gift notes capped at 150 chars (`GIFT_NOTE_MAX_LENGTH`) to match Crumbl’s checkout sticker; CSV preferred header `Note: 150 char`; website/CSV reject, CRM auto-order truncates.
-- Amount check vs catalog before paid/capture stopped local state diverging from Stripe.
-- Fail-closed admin cancel avoided marking canceled when Stripe still held funds.
-- Duplicate signup returns generic 400 (no email enumeration).
+- Claiming a gift before calling Stripe, with a fixed idempotency key, made a double click one charge.
+- Refusing to cancel during a charge avoided a canceled gift that was paid.
+- Asking for a login link answers the same whether or not the account exists (no email enumeration).
 
 ### Failures
-- Ops new-order mail must still send when shipping_address is blank (mark “no address yet”); skipping left authorized CSV/address-request orders invisible to fulfillment.
+- closeandkeep.com and www both serve the app without a redirect and do not share cookies; any OAuth flow that sets a browser cookie must return to the host it started on.
+- Monthly billing shipped gifts before the month-end charge, so a declined card could not be collected; take payment before an order reaches fulfillment.
+- Card holds (manual capture) can be captured once and lapse after about 7 days, so they cannot carry an order that waits on the recipient; removed in favor of a saved card.
 - Workbook errors that only mention Google Sheets leave Excel users stuck; for .xlsx say Save As → CSV UTF-8, and say renaming the file to .csv does not convert a workbook.
-- A note in the header such as Number of Cookies(4 or 12) does not match the Cookies alias; keep the file header exactly Cookies and explain 4 or 12 in a title row and on the import page.
+- CSV import needs only Name and Email; every row is a cookies-4 order. A Cookies column from an older file is ignored like any unknown column.
 - Google Sheets CSV is not always comma-on-line-1 (semicolon/tab locale, title row, UTF-16); detect the header row and delimiter before rejecting the file.
-- Stripe coupons are amount-off (catalog − 1¢), not “set charge to $0.01”; one amount cannot leave 1¢ on both pack prices — keep TEST1C test-mode-only and size it to one pack.
 - Subscriptions are not in MVP; do not reintroduce `subscription_status` or a billing portal.
 - In-process rate limits do not share across workers without `REDIS_URL`.

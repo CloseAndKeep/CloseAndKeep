@@ -28,7 +28,7 @@ These IDs stay fixed even if section numbers shift. Other docs should cite **`TE
 
 ### Goals
 
-Confirm signup/login, one-time Checkout, **prospect → gift** flows (including recipient name, address or address-request, note on the gift), prospect outcomes, admin fulfillment, authz, and regression before release. Follow-up reminders are deferred and are not part of the current MVP gate.
+Confirm signup/login, card entry and charging at fulfillment, **prospect → gift** flows (including recipient name, address or address-request, note on the gift), prospect outcomes, admin fulfillment, authz, and regression before release. Follow-up reminders are deferred and are not part of the current MVP gate.
 
 ### Suggested tools
 
@@ -47,12 +47,12 @@ Confirm signup/login, one-time Checkout, **prospect → gift** flows (including 
 ### Reference fixtures (build data for tests)
 
 - [x] Fixture: authenticated user (pytest `auth_client`)
-- [ ] Fixture: individual unpaid order path (pending_payment)
+- [x] Fixture: placed, unpaid order (`place_order`)
 - [ ] Fixture: team owner + team member (if applicable)
 - [x] Fixture: internal admin (`admin_client`)
 - [x] Fixture: prospect with contact fields (`name` / `title` / `company` / `email`)
 - [ ] Fixture: prospect with minimal fields
-- [x] Fixture: gift order payment/status variants exercised in checkout + address-request suites
+- [x] Fixture: gift order payment/status variants exercised in review, charge and address-request suites
 - [ ] ~~Fixture: subscription states~~ — N/A (MVP is pay-per-order; no subscription gate)
 
 ---
@@ -64,19 +64,18 @@ Confirm signup/login, one-time Checkout, **prospect → gift** flows (including 
 **Unit**
 
 - [x] (U) Email format validation rejects invalid addresses
-- [x] (U) Password rules enforced when configured (length, complexity)
 - [x] (U) Duplicate email detection uses same normalization as persistence (e.g. lowercased)
 
 **Integration**
 
 - [x] (I) Valid signup creates user (or auth provider user) and DB row
-- [x] (I) Duplicate email returns 4xx without leaking which field failed
+- [x] (I) Signing up with an existing email logs in to that account without changing it
 - [x] (I) Invalid payload returns 4xx with field errors
 
 **End-to-end**
 
 - [ ] (E) User completes signup with valid data and lands in expected post-signup state
-- [ ] (E) User cannot sign up with duplicate email (message is safe and clear)
+- [ ] (E) Signing up with an existing email logs in to that account
 - [ ] (E) User is redirected or guided per product rules after signup
 
 ### 1.2 Login
@@ -88,13 +87,13 @@ Confirm signup/login, one-time Checkout, **prospect → gift** flows (including 
 **Integration**
 
 - [x] (I) Valid credentials return session/JWT and match user id
-- [x] (I) Invalid password returns generic failure
-- [x] (I) Unknown email returns same failure class as bad password (no enumeration)
+- [x] (I) Known and unknown emails get the same response (no enumeration)
+- [x] (I) Password routes are gone
 
 **End-to-end**
 
 - [ ] (E) User logs in and reaches dashboard (or intended landing)
-- [ ] (E) Wrong password shows safe error
+- [ ] (E) Expired link shows safe error
 - [ ] (E) Logged-in user hitting `/login` is redirected away if applicable
 
 ### 1.3 Logout
@@ -102,14 +101,54 @@ Confirm signup/login, one-time Checkout, **prospect → gift** flows (including 
 - [x] (I) Logout invalidates session server-side or clears refresh token path
 - [ ] (E) After logout, protected routes redirect to login
 
-### 1.4 Password reset
+### 1.4 Google sign-in
 
-**Deferred** — no reset tokens/emails/routes. Keep rows unchecked until the feature ships.
+See `api/tests/test_google_sign_in.py`.
 
-- [ ] (I) Reset request creates token or provider flow with expiry
-- [ ] (I) Expired token cannot set password
-- [ ] (I) Used token cannot be reused
-- [ ] (E) User completes reset and logs in with new password
+- [x] (I) Request to Google has the documented parameters, state, and nonce
+- [x] (I) Missing, forged, or reused state is rejected
+- [x] (I) ID token with a bad signature, audience, issuer, expiry, or nonce is rejected
+- [x] (I) Existing account is linked by email only when Google controls the address
+- [x] (I) Linking an unverified account removes the details entered before
+- [x] (I) Connecting from Profile works only in the same user's session
+- [x] (I) An address Google does not control is refused, with the same answer with or without an account
+- [x] (I) Connecting or disconnecting needs a recent login and sends an email
+- [ ] (E) User signs in with a real Google account and lands where they started
+
+### 1.4b Microsoft sign-in
+
+See `api/tests/test_microsoft_sign_in.py`.
+
+- [x] (I) Request to Microsoft has the documented parameters
+- [x] (I) Tokens with a wrong signature, audience, organization, issuer, nonce, or date are rejected
+- [x] (I) First sign-in works only when Microsoft verified the email; later ones do not need it
+- [x] (I) A faked email does not open someone else's account
+- [x] (I) Response does not reveal whether an account exists
+- [x] (I) Connect and disconnect from Profile
+- [ ] (E) User signs in with a real work account and a real personal account
+
+### 1.5 Email login link and code
+
+See `api/tests/test_magic_link.py`.
+
+- [x] (I) Link logs in to an existing account, or asks someone new for a name and company
+- [x] (I) Used, expired, and unknown links are rejected
+- [x] (I) Response does not reveal whether an account exists
+- [x] (I) Emails to one address are rate-limited
+- [x] (I) Using a link on an unverified account removes the details entered before
+- [x] (I) Link needs the email it was sent to
+- [x] (I) Code logs in or signs up, once, and only in the browser that asked
+- [x] (I) Wrong codes are limited per email sent and per address; the link still works
+- [x] (I) Code is stored hashed and salted
+- [ ] (E) User receives a real email and logs in
+
+### 1.6 Finishing a sign-up
+
+See `api/tests/test_pending_signup.py`.
+
+- [x] (I) No account and no login until the name and company are filled in
+- [x] (I) Works once, expires, and only in the browser that confirmed the email
+- [x] (I) Does not open an account someone made in the meantime
 
 ---
 
@@ -135,32 +174,33 @@ Confirm signup/login, one-time Checkout, **prospect → gift** flows (including 
 
 ### 2.3 Subscription gate
 
-- [x] (I) N/A for MVP — no subscription gate; gift create requires auth + payment at Checkout (covered by gift-order / checkout suites)
-- [ ] (E) Unpaid / abandoned Checkout leaves order unfulfilled (staging smoke)
+- [x] (I) N/A for MVP — no subscription gate; placing an order requires auth and a card (`test_review.py`)
+- [x] (I) An order that isn't placed is never sent, emailed or charged
 
 ---
 
 ## 3. Stripe billing
 
-### 3.1 Checkout
+### 3.1 Cards, placing and charging
 
-- [x] (I) Checkout session created with correct price id for gift pack
-- [x] (I) Successful checkout webhook / fulfill marks order paid (or authorized when deferring address)
-- [x] (I) Amount above catalog price is rejected (order stays unpaid / not advanced)
-- [x] (I) Below-catalog / promo amounts (including 1¢) are accepted (order advances to paid/queued or authorized)
-- [ ] (E) User completes test checkout in browser
+- [x] (I) Placing an order, receiving an address or adding a card charges nothing (`test_review.py`, `test_charges.py`)
+- [x] (I) The order form creates and places a gift together or not at all; sending it twice orders once (`test_order_form.py`)
+- [x] (I) **Charge card** charges one gift once, at the locked price
+- [x] (I) Declined and bank approval paths
+- [x] (I) Ordering in Claude (`test_mcp_order_messages.py`)
+- [ ] (E) Apple Pay, Google Pay and Link on a real device (staging)
 
 ### 3.2 Webhooks
 
 - [x] (I) Signature invalid → 400 and no DB change
-- [x] (I) `payment_intent.canceled` cancels authorized order and clears address token
-- [x] (I) Replay / duplicate `checkout.session.completed` is idempotent (`test_webhook_replay_does_not_double_process`)
+- [x] (I) Replayed `payment_intent.succeeded` is idempotent
 
-### 3.3 Authorize / capture and admin cancel
+### 3.3 Deferred address and admin cancel
 
-- [x] (I) Deferred-address path authorizes then captures after address submit
-- [x] (I) Admin cancel fails closed when Stripe PaymentIntent.cancel fails
-- [ ] (E) Recipient completes `/ship/[token]` and order becomes queued
+- [x] (I) Deferred-address submit moves the order to `ready` and charges nothing
+- [x] (I) Expired address link cancels the order
+- [x] (I) A gift can't be canceled while its charge is in progress
+- [ ] (E) Recipient completes `/ship/[token]` and order becomes `ready`
 
 ### 3.4 Billing portal / subscriptions
 
@@ -246,7 +286,7 @@ Confirm signup/login, one-time Checkout, **prospect → gift** flows (including 
 **End-to-end**
 
 - [ ] (E) Prefill from prospect works; user can override
-- [ ] (E) Review step shows all three before submit
+- [ ] (E) Order form shows the gift, total and card before **Place order**
 - [ ] (E) Submit creates queued order and confirmation UI
 
 ### 7.2 Status lifecycle
@@ -332,7 +372,6 @@ Confirm signup/login, one-time Checkout, **prospect → gift** flows (including 
 
 ### 12.3 Auth / tokens / rate limits
 
-- [x] (I) Signup password complexity enforced
 - [x] (I) Duplicate signup does not enumerate emails
 - [x] (I) Address-request token expires after TTL
 - [x] (I) Auth / sensitive routes rate-limited (see `test_rate_limit.py`)
@@ -353,7 +392,7 @@ Confirm signup/login, one-time Checkout, **prospect → gift** flows (including 
 **Smoke — run in staging**
 
 - [ ] (E) Signup or login
-- [ ] (E) Stripe checkout (test mode)
+- [ ] (E) Place an order and charge it (test mode)
 - [ ] (E) Create prospect → gift order with name, address (or address-request), note
 - [ ] (E) Admin moves order to shipped; user sees update
 - [ ] (E) Logout and authz spot-check
@@ -385,8 +424,8 @@ Confirm signup/login, one-time Checkout, **prospect → gift** flows (including 
 
 Double-check after billing or auth changes:
 
-- [x] Unpaid / amount-mismatched Checkout never advances to fulfilled payment state
-- [x] Authorized hold cancel fails closed if Stripe cancel fails
+- [x] A gift is marked paid only after Stripe confirms its charge
+- [x] A canceled gift is never charged
 - [ ] Gift never ships with wrong address or missing note on gift for fulfillment
 - [x] No cross-tenant data in API responses
 - [x] Webhook replay or duplicate does not double-charge state

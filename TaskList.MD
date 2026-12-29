@@ -20,15 +20,15 @@ Deeper context: `README.md`, `Architecture.MD`, `SoftwareRequirements.MD`, `Test
 ## Current status (refreshed 2026-07-21)
 
 **Built and working:**
-- Backend (FastAPI) with app-managed sessions: signup, login, logout, guest, `/auth/me`, admin-role sync via `ADMIN_EMAILS`.
-- Password policy (min length + letter/digit) and anti-enumeration on duplicate signup.
+- Backend (FastAPI) with app-managed sessions: signup, login, logout, `/auth/me`, admin-role sync via `ADMIN_EMAILS`.
+- Login by emailed code or link, Google, or Microsoft (no passwords), with anti-enumeration.
 - Postgres (Neon) schema + Alembic migrations through `0011_address_request_expiry`.
 - Prospects: list / create / get / **update (deal outcome)**, all user-scoped.
 - Dashboard summary metrics (open / won / lost / total) wired to live data.
-- Gift orders: create / list / get + **one-time Stripe Checkout** + webhook + amount verification vs catalog prices.
-- Deferred recipient address (authorize hold + public token + capture) with token TTL.
+- Gift orders: create / list / get + review page + **one charge per gift, when we send it** + webhooks.
+- Deferred recipient address (public token) with token TTL.
 - CSV gift-order import (template/example + size/row caps).
-- **Admin fulfillment:** `/admin` order queue + order detail; cancel of authorized orders fails closed if Stripe cancel fails.
+- **Admin fulfillment:** `/admin` order queue + order detail; **Charge card** button; a gift can't be canceled while its charge is in progress.
 - Frontend (Next.js) wired via `apiFetch`; gift labels in `gift-catalog.ts`; `/ship/[token]` address form.
 - Rate limits: in-process + optional Redis (`REDIS_URL`); `SESSION_COOKIE_SECURE` defaults true in production.
 - Automated API pytest suite (`api/tests/`, including medium-hardening coverage).
@@ -36,7 +36,7 @@ Deeper context: `README.md`, `Architecture.MD`, `SoftwareRequirements.MD`, `Test
 **Deferred (explicitly on hold):**
 - Follow-ups feature backend (table, reminder email job); UI scaffold remains.
 - Status-change emails to customers (only the internal new-order email exists).
-- Auth gaps: password reset and account settings.
+- Auth gaps: account settings.
 
 **Placeholder / pre-launch:** legal pages (real copy), E2E browser suite, production monitoring polish.
 
@@ -123,7 +123,7 @@ Deeper context: `README.md`, `Architecture.MD`, `SoftwareRequirements.MD`, `Test
 - [x] Gifts (catalog) — static cookie packs in API `GIFT_CATALOG` + `web/lib/gift-catalog.ts` (prices from Stripe via `GET /gifts`)
 - [x] Gift orders table (recipient name, shipping address or address-request token+expiry, note, FK to prospect, status, payment, tracking, admin notes)
 - [ ] Follow-ups table — **deferred**
-- [x] Stripe fields on user/order — per-order payment fields on `gift_orders`; `users.stripe_customer_id` populated at checkout
+- [x] Stripe fields on user/order — per-order payment fields on `gift_orders`; `users.stripe_customer_id` set with the first card
 - [ ] Seed script or admin SQL for first test gifts (optional)
 
 ---
@@ -160,7 +160,6 @@ Deeper context: `README.md`, `Architecture.MD`, `SoftwareRequirements.MD`, `Test
 - [x] Login API / server action
 - [x] Login page
 - [x] Logout
-- [ ] Forgot password flow — **deferred**
 - [x] Session handling verified (protected routes work via `AuthGuard` + `/auth/me`)
 - [ ] Account settings page: profile fields — **deferred**
 
@@ -168,21 +167,16 @@ Deeper context: `README.md`, `Architecture.MD`, `SoftwareRequirements.MD`, `Test
 
 ## Payments (one-time per gift order — NOT subscription)
 
-Billing is **one-time per gift order** via Stripe Checkout (`mode: payment`). No subscription, no plan tiers, no weekly caps. See `DECISIONS.md`.
+Billing is **one charge per gift, when we send it**. No subscription, no plan tiers, no weekly caps. See `DECISIONS.md`.
 
 - [x] Create Stripe account (test mode)
 - [x] Create one-time Price in Stripe (`STRIPE_PRICE_ID`)
 - [x] Pricing page shows per-order pricing correctly
-- [x] Checkout: start one-time session from app (on order submit + retry)
-- [x] Checkout: success and cancel URLs handled (`/orders/[id]?payment=...`)
-- [x] Webhook endpoint implemented and secured (signature) + fetch-time fallback sync
-- [x] Persist Stripe customer ID on first checkout (`users.stripe_customer_id`)
-- [x] Mark order paid → queued on `checkout.session.completed` (with catalog amount verification)
-- [x] Test: successful payment / webhook sync (API integration suite)
-- [x] Test: canceled checkout / unpaid remains unpaid
-- [x] Test: amount mismatch does not mark paid
-- [x] Test: admin cancel fails closed when Stripe cancel fails
-- [x] Test: `payment_intent.canceled` expires authorization + clears address token
+- [x] Card form on our own page (Setup Intents), saved only if the seller chooses
+- [x] Order form and review page: place an order without being charged
+- [x] Webhook endpoint implemented and secured (signature)
+- [x] Admin **Charge card** button: one gift, one charge
+- [x] Declined card and bank approval: not sent until there's a card that works
 - [ ] Refund policy UX (admin can set `canceled`; card refunds still manual in Stripe Dashboard)
 
 ---
@@ -198,7 +192,6 @@ Billing is **one-time per gift order** via Stripe Checkout (`mode: payment`). No
 - [x] `/gifts` (redirects to `/orders/new`)
 - [x] `/orders`, `/orders/new`, `/orders/[id]` (wired to API)
 - [x] `/follow-ups` — placeholder “coming soon” (**deferred** backend; no mock data)
-- [x] `/billing` (payment history, wired to API)
 - [x] `/ship/[token]` (public recipient address form)
 - [x] `/support` and `/developers/ai` (marketing)
 - [x] `/admin` and `/admin/orders/[id]` (admin-only)
@@ -247,7 +240,7 @@ Billing is **one-time per gift order** via Stripe Checkout (`mode: payment`). No
 - [x] Enter **note to leave on the gift** (required)
 - [x] Validate: block submit if name, note, or (when not deferred) address is missing/blank
 - [x] Review step shows recipient, address (or address-request), and note clearly
-- [x] Submit creates order (`pending_payment` → paid/`queued`, or authorize/`no_address` then capture)
+- [x] Submit creates a `draft`; placing it → `ready`, or `no_address` → `ready` after the address
 - [x] User-facing confirmation / order detail state
 - [x] User can see order status on the orders list and order detail
 - [x] CSV import at `/orders/import` (API capped by bytes/rows)
@@ -316,9 +309,9 @@ Billing is **one-time per gift order** via Stripe Checkout (`mode: payment`). No
 - [x] Confirm TLS terminated in production (Vercel + Render) — verify headers / HSTS as needed
 - [x] Secrets only in env / secret manager
 - [x] Rate limit auth, order create (optional Redis)
-- [x] Validate and sanitize all API inputs (incl. password policy)
+- [x] Validate and sanitize all API inputs
 - [x] Authorization checks on every id-scoped resource
-- [x] Stripe webhook signature verification + amount verification
+- [x] Stripe webhook signature verification
 - [x] CSV import size/row caps; address-request token TTL
 - [ ] Database backups enabled (provider settings)
 - [ ] Basic error logging (Sentry or provider logs)

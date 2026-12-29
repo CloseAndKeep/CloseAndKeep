@@ -23,7 +23,7 @@ export const metadata: Metadata = {
 };
 
 const EXAMPLE_LINK =
-  "https://www.closeandkeep.com/send?name=Dana%20Lee&email=dana%40acme.com&pack=4&ask_address=1&note=Thanks%20for%20the%20demo%20%E2%80%94%20enjoy%20these%20cookies%21";
+  "https://www.closeandkeep.com/send?name=Dana%20Lee&email=dana%40acme.com&ask_address=1&note=Thanks%20for%20the%20demo%20%E2%80%94%20enjoy%20these%20cookies%21";
 
 // Public MCP URL must be reachable by Claude/ChatGPT/Cursor clouds.
 // Production API is the Render service (api.closeandkeep.com is not DNS'd yet).
@@ -56,7 +56,7 @@ const EXAMPLE_PROMPTS = [
     prompt:
       "Send 4 cookies to Dana Lee at dana@acme.com. Say thanks for the demo, and ask for the address by email.",
     result:
-      "Finds or adds Dana as a prospect and drafts the gift. After you say yes, it places the order and gives you the Stripe link. Dana gets the email once you finish checkout.",
+      "Finds or adds Dana as a prospect and drafts the gift. After you say yes, it places the order with your saved card, and Dana gets the email. Your card is charged when we send the gift.",
   },
   {
     prompt: "Which of my gifts are still waiting for an address?",
@@ -66,8 +66,8 @@ const EXAMPLE_PROMPTS = [
 
 const TROUBLESHOOTING = [
   {
-    problem: "It says guest accounts can’t connect, or asks you to verify your email",
-    fix: "Sign up for a full CloseAndKeep account, click the link in the verification email, then connect again.",
+    problem: "It asks you to log in",
+    fix: "Log in or sign up with your email, Google or Microsoft. You then go back to the Connect page.",
   },
   {
     problem: "“We could not verify the app asking to connect”",
@@ -90,8 +90,12 @@ const TROUBLESHOOTING = [
     fix: "Drafts last 10 minutes and work once. Ask the AI to draft the gift again.",
   },
   {
+    problem: "The AI gives you a link instead of placing the order",
+    fix: "You don’t have a saved card. Open the link, add a card and tick “Save this payment method”. Next time, the AI can place the order when you say yes.",
+  },
+  {
     problem: "The recipient didn’t get the address email",
-    fix: "It’s sent after you finish the Stripe checkout. Ask the AI for the order’s status, and have the recipient check spam.",
+    fix: "It’s sent once the order is placed. If the AI gave you a link, open it and press Place order. Ask the AI for the order’s status, and have the recipient check spam.",
   },
   {
     problem: "You need to change or cancel an order",
@@ -114,7 +118,7 @@ export default function DevelopersAiPage() {
       <section className="mt-12 space-y-4">
         <h2 className="font-display text-2xl text-espresso">Connect your AI</h2>
         <p className="text-sm text-stone-600">
-          MCP URL (same for every host). You need a verified CloseAndKeep account (not guest).
+          MCP URL (same for every host). You need a verified CloseAndKeep account.
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <code className="rounded-md bg-cream/80 px-3 py-2 text-xs text-espresso">{MCP_URL}</code>
@@ -163,9 +167,9 @@ export default function DevelopersAiPage() {
         </div>
 
         <p className="text-sm text-stone-600">
-          Ask for a gift in your own words. The AI drafts it, you confirm, then you get a Stripe pay
-          link. If you use monthly billing, there is no pay link: the gift is queued as soon as you
-          confirm.
+          Ask for a gift in your own words. The AI shows you the gift, the total and your saved card.
+          Say yes to place the order. Your card is charged when we send the gift, not when you order
+          it. No saved card yet? You get a link to add one and place the order.
         </p>
         <div className="text-sm text-stone-700">
           <p>Once connected, your AI can:</p>
@@ -173,7 +177,7 @@ export default function DevelopersAiPage() {
             <li>Show the cookie packs and current prices</li>
             <li>Find your prospects, or add a new one</li>
             <li>Draft a gift for you to check, then place the order when you say yes</li>
-            <li>Look up your orders and check whether one is paid</li>
+            <li>Look up your orders and check whether one is paid or sent</li>
           </ul>
           <p className="mt-2">
             It can&rsquo;t change or cancel an order. To stop access, use{" "}
@@ -251,8 +255,8 @@ export default function DevelopersAiPage() {
         <h2 className="font-display text-2xl text-espresso">Privacy</h2>
         <p>
           Recipient name, email, address, and gift note go to the AI host you connect (and to
-          CloseAndKeep when an order is created). Cards stay with Stripe. Prefer per-order Checkout
-          while using AI.
+          CloseAndKeep when an order is created). The AI sees your saved card’s brand and last 4
+          digits, never the full number.
         </p>
       </section>
     </div>

@@ -1,4 +1,4 @@
-"""Dashboard aggregates. Gifted = money authorized or fulfillment underway."""
+"""Dashboard aggregates. Gifted = paid, waiting on the recipient, or fulfillment underway."""
 
 from __future__ import annotations
 
@@ -9,14 +9,13 @@ from sqlalchemy.orm import Session
 
 from .models import GiftOrderModel, ProspectModel
 
-GIFTED_PAYMENT_STATUSES = frozenset({"authorized", "paid", "owed"})
-GIFTED_ORDER_STATUSES = frozenset({"queued", "shipped", "delivered", "no_address"})
+GIFTED_ORDER_STATUSES = frozenset({"queued", "shipped", "delivered", "no_address", "ready", "needs_card"})
 
 
 def gifted_order_filter():
     """True when an order progressed past an unpaid draft."""
     return or_(
-        GiftOrderModel.payment_status.in_(GIFTED_PAYMENT_STATUSES),
+        GiftOrderModel.payment_status == "paid",
         GiftOrderModel.status.in_(GIFTED_ORDER_STATUSES),
     )
 
@@ -71,8 +70,6 @@ def summarize_dashboard(db: Session, owner_user_id: int) -> dict[str, int]:
 
 NEEDS_ATTENTION_LIMIT = 8
 _SHIPPED_LOOKBACK_DAYS = 7
-_UNPAID_STATUSES = frozenset({"pending_payment", "no_address"})
-_ACTIVE_HOLD_PAYMENTS = frozenset({"authorized", "owed"})
 
 
 def _attention_item(order: GiftOrderModel) -> dict:
@@ -96,7 +93,7 @@ def _just_shipped_clauses(now: datetime):
 def list_needs_attention(
     db: Session, owner_user_id: int, *, limit: int = NEEDS_ATTENTION_LIMIT
 ) -> dict[str, list[dict]]:
-    """Owner-scoped unpaid / no-address / just-shipped lists (capped)."""
+    """Owner-scoped waiting-on-you / no-address / just-shipped lists (capped)."""
     now = datetime.now(UTC)
     owner = GiftOrderModel.owner_user_id == owner_user_id
 
@@ -104,8 +101,7 @@ def list_needs_attention(
         select(GiftOrderModel)
         .where(
             owner,
-            GiftOrderModel.payment_status == "pending",
-            GiftOrderModel.status.in_(_UNPAID_STATUSES),
+            GiftOrderModel.status.in_(["draft", "needs_card"]),
         )
         .order_by(GiftOrderModel.requested_at.desc())
         .limit(limit)
@@ -116,7 +112,6 @@ def list_needs_attention(
         .where(
             owner,
             GiftOrderModel.status == "no_address",
-            GiftOrderModel.payment_status.in_(_ACTIVE_HOLD_PAYMENTS),
             or_(
                 GiftOrderModel.address_request_expires_at.is_(None),
                 GiftOrderModel.address_request_expires_at > now,

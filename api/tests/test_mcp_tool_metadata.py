@@ -5,6 +5,8 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import event
 
+from conftest import create_order
+
 READ = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
 
 EXPECTED_HINTS = {
@@ -13,8 +15,7 @@ EXPECTED_HINTS = {
     "list_gift_orders": READ,
     "create_prospect": {**READ, "readOnlyHint": False},
     "draft_gift_order": {**READ, "readOnlyHint": False, "idempotentHint": False},
-    # Can save a new payment and email the recipient for an address.
-    "get_gift_order": {**READ, "readOnlyHint": False, "openWorldHint": True},
+    "get_gift_order": READ,
     "confirm_gift_order": {
         "readOnlyHint": False,
         "destructiveHint": True,
@@ -65,12 +66,18 @@ def test_descriptions_do_not_tell_the_model_how_to_behave(rpc):
 def test_instructions_ask_for_a_yes_between_draft_and_confirm(rpc):
     text = rpc("initialize")["instructions"]
     assert text.index("draft_gift_order") < text.index("explicit yes") < text.index("confirm_gift_order")
-    assert "monthly billing" in text
+
+
+def test_instructions_ask_for_one_review_link_for_several_gifts(rpc):
+    assert "one link with all their order numbers, like /review/12,13,14" in rpc("initialize")["instructions"]
 
 
 @pytest.mark.parametrize("name", [n for n, h in EXPECTED_HINTS.items() if h["readOnlyHint"]])
-def test_read_only_tools_do_not_write(rpc, prospect_id, name):
+def test_read_only_tools_do_not_write(auth_client, rpc, prospect_id, stripe_stub, name):
     from app.db import engine
+
+    order = create_order(auth_client, prospect_id)
+    arguments = {"order_id": order["id"]} if name == "get_gift_order" else {}
 
     writes: list[str] = []
 
@@ -81,7 +88,7 @@ def test_read_only_tools_do_not_write(rpc, prospect_id, name):
 
     event.listen(engine, "before_cursor_execute", record)
     try:
-        assert rpc("tools/call", {"name": name, "arguments": {}})["isError"] is False
+        assert rpc("tools/call", {"name": name, "arguments": arguments})["isError"] is False
     finally:
         event.remove(engine, "before_cursor_execute", record)
     assert writes == []

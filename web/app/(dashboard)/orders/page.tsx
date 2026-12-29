@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
-import { ExpiredHolds } from "@/components/dashboard/expired-holds";
-import { CheckoutCanceledNotice } from "@/components/orders/checkout-notices";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { ExpiredAddressRequests } from "@/components/dashboard/expired-address-requests";
+import { NewOrderLink } from "@/components/orders/new-order-link";
+import { OrderPlacedNotice } from "@/components/orders/order-placed";
 import { PageHeader } from "@/components/ui/page-header";
 import { apiFetch } from "@/lib/api";
 import { labelForGiftId } from "@/lib/gift-catalog";
+import { formatGiftPrice, formatMoney, useGiftPrices } from "@/lib/gifts";
+import { orderStatusLabel } from "@/lib/order-status";
 
 type GiftOrder = {
   id: number;
@@ -17,8 +19,9 @@ type GiftOrder = {
   shipping_address: string;
   note: string;
   status: string;
-  payment_status: string;
+  price_cents: number | null;
   requested_at: string;
+  review_url: string | null;
 };
 
 type Prospect = {
@@ -28,13 +31,20 @@ type Prospect = {
 };
 
 export default function OrdersPage() {
-  const searchParams = useSearchParams();
-  const paymentNotice = searchParams.get("payment");
   const [orders, setOrders] = useState<GiftOrder[]>([]);
   const [prospects, setProspects] = useState<Prospect[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const { byId: priceById } = useGiftPrices();
+
+  // The price is locked when the order is placed; until then it's today's price.
+  // Orders from before we saved prices have none.
+  function amountLabel(order: GiftOrder): string {
+    if (order.price_cents != null) return formatMoney(order.price_cents);
+    const today = order.status === "draft" ? formatGiftPrice(priceById.get(order.gift_id)) : null;
+    return today ?? "—";
+  }
 
   useEffect(() => {
     async function loadData() {
@@ -88,22 +98,20 @@ export default function OrdersPage() {
             >
               Import CSV
             </Link>
-            <Link
-              href="/orders/new"
+            <NewOrderLink
               className="rounded-full bg-wood px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-wood-dark"
             >
               New cookie order
-            </Link>
+            </NewOrderLink>
           </div>
         }
       />
 
-      {paymentNotice === "success" ? (
-        <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          Payment authorized.
-        </p>
-      ) : null}
-      {paymentNotice === "cancel" ? <CheckoutCanceledNotice /> : null}
+      {/* Reading the address bar needs a Suspense boundary on a prerendered page. */}
+      <Suspense>
+        <OrderPlacedNotice />
+      </Suspense>
+
       {error ? (
         <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
           {error}
@@ -111,7 +119,7 @@ export default function OrdersPage() {
       ) : null}
 
       <div className="mb-6">
-        <ExpiredHolds />
+        <ExpiredAddressRequests />
       </div>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -133,13 +141,13 @@ export default function OrdersPage() {
               key={status}
               type="button"
               onClick={() => setStatusFilter(status)}
-              className={`rounded-full px-3 py-1 text-xs font-medium capitalize ${
+              className={`rounded-full px-3 py-1 text-xs font-medium ${
                 statusFilter === status
                   ? "bg-wood/20 text-wood-dark"
                   : "bg-stone-100 text-stone-700 hover:bg-stone-200"
               }`}
             >
-              {status} ({count})
+              {orderStatusLabel(status)} ({count})
             </button>
           );
         })}
@@ -153,7 +161,7 @@ export default function OrdersPage() {
               <th className="px-4 py-3">Prospect</th>
               <th className="px-4 py-3 hidden sm:table-cell">Cookies</th>
               <th className="px-4 py-3 hidden md:table-cell">Recipient</th>
-              <th className="px-4 py-3">Payment</th>
+              <th className="px-4 py-3">Amount</th>
               <th className="px-4 py-3">Status</th>
             </tr>
           </thead>
@@ -172,14 +180,13 @@ export default function OrdersPage() {
                     <>
                       <p className="font-medium text-espresso">No orders yet</p>
                       <p className="mt-1 text-sm text-stone-500">
-                        Send cookies after a pitch — pay once at checkout.
+                        Send cookies after a pitch.
                       </p>
-                      <Link
-                        href="/orders/new"
+                      <NewOrderLink
                         className="mt-4 inline-flex rounded-full bg-wood px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-wood-dark"
                       >
                         Create your first order
-                      </Link>
+                      </NewOrderLink>
                     </>
                   ) : (
                     <p className="text-stone-500">No orders match this status filter.</p>
@@ -208,21 +215,19 @@ export default function OrdersPage() {
                     {labelForGiftId(order.gift_id)}
                   </td>
                   <td className="px-4 py-3 text-stone-600 hidden md:table-cell">{order.recipient_name}</td>
+                  <td className="px-4 py-3 text-stone-600">{amountLabel(order)}</td>
                   <td className="px-4 py-3">
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${
-                        order.payment_status === "paid"
-                          ? "bg-emerald-100 text-emerald-800"
-                          : "bg-amber-100 text-amber-900"
-                      }`}
-                    >
-                      {order.payment_status}
+                    <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-700">
+                      {orderStatusLabel(order.status)}
                     </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-700 capitalize">
-                      {order.status.replace("_", " ")}
-                    </span>
+                    {order.review_url ? (
+                      <a
+                        href={order.review_url}
+                        className="ml-2 text-xs font-medium text-wood-dark hover:underline"
+                      >
+                        Review
+                      </a>
+                    ) : null}
                   </td>
                 </tr>
               );

@@ -4,45 +4,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from conftest import create_prospect, signup
+from conftest import create_prospect, order_with_unknown_address, signup
 from sqlalchemy import select
 
 from app.db import SessionLocal
 from app.models import AddressLinkEventModel, GiftOrderModel
-
-
-def _request_payload(prospect_id: int, **overrides) -> dict:
-    payload = {
-        "prospect_id": prospect_id,
-        "gift_id": "cookies-4",
-        "recipient_name": "Dana Buyer",
-        "note": "Thanks for the great meeting!",
-        "request_recipient_address": True,
-        "recipient_email": "dana@example.com",
-    }
-    payload.update(overrides)
-    return payload
-
-
-def _authorize_order(order_id: int) -> None:
-    import app.stripe_payments as sp
-
-    with SessionLocal() as db:
-        order = db.get(GiftOrderModel, order_id)
-        session = {
-            "id": order.stripe_checkout_session_id or "cs_test_created",
-            "mode": "payment",
-            "status": "complete",
-            "payment_status": "unpaid",
-            "payment_intent": "pi_test_123",
-            "amount_total": 100,
-            "currency": "usd",
-            "metadata": {
-                "gift_order_id": str(order_id),
-                "defer_capture": "true",
-            },
-        }
-        sp.fulfill_order_from_checkout_session(session, db)
 
 
 def _token_for(order_id: int) -> str:
@@ -54,24 +20,17 @@ def _token_for(order_id: int) -> str:
 
 
 def test_address_request_is_marked_requested(
-    auth_client, prospect_id, stripe_stub, monkeypatch
+    auth_client, prospect_id, stripe_stub
 ):
-    import app.stripe_payments as sp
-
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
     assert order["address_requested"] is True
     assert order["address_link_open_count"] == 0
 
 
 def test_open_counts_link_visit_and_debounces_refresh(
-    auth_client, prospect_id, stripe_stub, monkeypatch
+    auth_client, prospect_id, stripe_stub
 ):
-    import app.stripe_payments as sp
-
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    _authorize_order(order["id"])
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
     token = _token_for(order["id"])
 
     first = auth_client.post(f"/public/address-requests/{token}/opened")
@@ -119,13 +78,9 @@ def test_open_counts_link_visit_and_debounces_refresh(
 
 
 def test_redeem_open_submit_and_decline_are_counted(
-    auth_client, prospect_id, stripe_stub, monkeypatch
+    auth_client, prospect_id, stripe_stub
 ):
-    import app.stripe_payments as sp
-
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    _authorize_order(order["id"])
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
     code = order["redeem_code"]
     assert code
 
@@ -144,13 +99,12 @@ def test_redeem_open_submit_and_decline_are_counted(
     refreshed = auth_client.get(f"/gift-orders/{order['id']}").json()
     assert refreshed["address_link_open_count"] == 1
     assert refreshed["address_submitted_at"]
-    assert refreshed["status"] == "queued"
+    assert refreshed["status"] == "ready"
 
     other = create_prospect(auth_client, name="Riley Stone", email="riley@example.com")
-    declined_order = auth_client.post(
-        "/gift-orders", json=_request_payload(other["id"], recipient_name="Riley Stone")
-    ).json()
-    _authorize_order(declined_order["id"])
+    declined_order = order_with_unknown_address(
+        auth_client, stripe_stub, other["id"], recipient_name="Riley Stone"
+    )
     token = _token_for(declined_order["id"])
     decline = auth_client.post(f"/public/address-requests/{token}/decline")
     assert decline.status_code == 200, decline.text
@@ -164,18 +118,14 @@ def test_redeem_open_submit_and_decline_are_counted(
 
 
 def test_analytics_stay_on_the_owners_gifts(
-    auth_client, prospect_id, stripe_stub, monkeypatch, make_client, admin_client
+    auth_client, prospect_id, stripe_stub, make_client, admin_client
 ):
-    import app.stripe_payments as sp
-
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    _authorize_order(order["id"])
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
     token = _token_for(order["id"])
     assert auth_client.post(f"/public/address-requests/{token}/opened").status_code == 204
 
     other = make_client()
-    signup(other, "other-seller@example.com", "hunter2-correct-horse", name="Other Seller")
+    signup(other, "other-seller@example.com", name="Other Seller")
     other_summary = other.get("/dashboard/analytics").json()
     assert other_summary["link_opens"] == 0
     assert other_summary["gifts_sent"] == 0
@@ -208,14 +158,10 @@ def test_analytics_stay_on_the_owners_gifts(
 
 
 def test_admin_sees_open_counts_only_for_own_orders(
-    admin_client, stripe_stub, monkeypatch
+    admin_client, stripe_stub
 ):
-    import app.stripe_payments as sp
-
-    monkeypatch.setattr(sp, "send_recipient_address_request", lambda **kw: None)
     prospect = create_prospect(admin_client, name="Admin Prospect", email="admin-prospect@example.com")
-    order = admin_client.post("/gift-orders", json=_request_payload(prospect["id"])).json()
-    _authorize_order(order["id"])
+    order = order_with_unknown_address(admin_client, stripe_stub, prospect["id"])
     token = _token_for(order["id"])
     assert admin_client.post(f"/public/address-requests/{token}/opened").status_code == 204
 

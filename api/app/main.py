@@ -1,23 +1,56 @@
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
-from hashlib import sha256
-from secrets import compare_digest, randbelow, token_urlsafe
+from secrets import compare_digest, token_urlsafe
+from urllib.parse import urlencode
+from typing import Literal
 import logging
 import re
 
 logger = logging.getLogger(__name__)
 
-import bcrypt
-from fastapi import Depends, FastAPI, File, HTTPException, Query, Response, Request, UploadFile
+from fastapi import (
+    BackgroundTasks,
+    Depends,
+    FastAPI,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, RedirectResponse
-from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, EmailStr, Field, field_validator, model_validator
 import stripe
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, inspect, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .auth_email import send_email_verification
-from .config import is_known_gift, settings
+from .address_requests import (
+    expire_address_request,
+    list_expired_address_requests,
+)
+from .accounts import AccountExistsError, link_identity, verified_account
+from .auth_email import (
+    send_magic_link,
+    send_sign_in_notice,
+)
+from .charges import (
+    APPROVAL,
+    PaymentDetails,
+    approval_details,
+    cancel_unpaid_gift,
+    change_card,
+    charge_gift,
+    check_approval,
+    orders_needing_card,
+    payment_details,
+    payment_succeeded_at_stripe,
+    tell_team_address_arrived,
+    tell_team_orders_placed,
+)
+from .config import GIFT_ID, settings
 from .analytics import record_address_open, record_address_outcome, summarize_analytics
 from .dashboard import list_needs_attention, summarize_dashboard
 from .csv_import import (
@@ -29,7 +62,9 @@ from .csv_import import (
     workbook_upload_message,
 )
 from .gift_notes import GIFT_NOTE_MAX_LENGTH
-from .db import SessionLocal
+from .db import SessionLocal, database_url
+from . import dev_seed, google_auth, magic_link, microsoft_auth, oidc, pending_signup
+from .oidc import SignInError
 from .integrations import hubspot as hs
 from .integrations import salesforce as sf
 from .integrations.reminders import (
@@ -43,28 +78,35 @@ from .integrations.reminders import (
     process_stage_completed_reminder,
     retry_failed_auto_order,
 )
+from .cards import (
+    Card,
+    confirm_card,
+    count_unpaid_orders,
+    delete_card_if_unneeded,
+    remove_saved_card,
+    save_card,
+    saved_card,
+    start_card_setup,
+)
 from .models import (
     CrmReminderEventModel,
     GiftOrderModel,
     IntegrationConnectionModel,
     NoteTemplateModel,
+    PromoCodeModel,
     ProspectModel,
     UserModel,
 )
 from .fulfillment import notify_seller_status_change
-from .hold_resend import list_expired_address_holds, resend_address_request
 from .jobs.address_request_followups import send_due_address_request_followups
-from .jobs.monthly_billing import run_monthly_billing_job
 from .jobs.notify_dead_letters import retry_notify_dead_letters
 from .notify_dead_letter import list_ops_notify_dead_letters
 from .order_email import send_orderer_gift_declined
 from .rate_limit import client_ip, limiter
 from .session_store import (
-    create_session,
     delete_session,
     get_session,
     purge_expired_sessions,
-    purge_orphaned_guests,
     refresh_session_if_needed,
     rotate_session,
 )
@@ -76,70 +118,29 @@ from .shipping_address import (
     parts_from_shipping_payload,
     shipping_address_values,
 )
-from .stripe_payments import (
-    AUTO_ORDER_GIFT_IDS,
-    BILLING_MODE_MONTHLY,
-    BILLING_MODE_PER_ORDER,
-    _gift_label,
-    assert_spending_limit_allows,
-    cancel_payment_authorization,
-    capture_authorized_order,
-    charge_owed_balance,
-    close_checkout_before_cancel,
-    create_checkout_session_for_order,
-    create_checkout_session_for_orders,
-    create_setup_checkout_session,
-    ensure_stripe_webhook_configured,
-    expire_address_request_hold,
-    expire_authorization_for_payment_intent,
-    fulfill_order_from_checkout_session,
-    notify_seller_address_hold_expired,
-    list_gift_prices,
-    list_owed_orders_for_user,
-    monthly_balance_for_user,
-    prepare_monthly_owed_order,
-    queue_owed_order_for_fulfillment,
-    sync_order_payment_from_stripe,
-    user_has_saved_payment_method,
-    user_uses_monthly_billing,
+from .orders import (
+    find_same_order,
+    next_step_url,
+    orders_to_review,
+    place_orders,
+    receive_address,
+    review_url,
+    send_address_requests,
 )
-
-
-# bcrypt only uses the first 72 bytes of a password and modern versions raise
-# ValueError instead of silently truncating, so we truncate here before hashing
-# and verifying. Existing `$2b$` hashes produced by passlib remain compatible.
-_BCRYPT_MAX_PASSWORD_BYTES = 72
-
-
-def _password_bytes(password: str) -> bytes:
-    return password.encode("utf-8")[:_BCRYPT_MAX_PASSWORD_BYTES]
-
-
-def hash_password(password: str) -> str:
-    return bcrypt.hashpw(_password_bytes(password), bcrypt.gensalt()).decode("utf-8")
-
-
-def verify_password(password: str, password_hash: str) -> bool:
-    try:
-        return bcrypt.checkpw(_password_bytes(password), password_hash.encode("utf-8"))
-    except ValueError:
-        return False
-
-
-def validate_password_policy(value: str) -> str:
-    if len(value) < settings.password_min_length:
-        raise ValueError(
-            f"Password must be at least {settings.password_min_length} characters."
-        )
-    if not re.search(r"[A-Za-z]", value) or not re.search(r"\d", value):
-        raise ValueError("Password must include at least one letter and one number.")
-    return value
+from .promo_codes import discounted, find_promo_code, order_counts
+from .stripe_payments import (
+    gift_price,
+    _gift_label,
+    ensure_stripe_webhook_configured,
+    list_gift_prices,
+    log_late_checkout_payment,
+)
+from .web_urls import DEFAULT_NEXT_PATH, web_origin
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     purge_expired_sessions()
-    purge_orphaned_guests()
     yield
 
 
@@ -176,47 +177,33 @@ from .mcp_routes import (  # noqa: E402
 app.include_router(mcp_router)
 
 
-class LoginRequest(BaseModel):
+class MagicLinkRequest(BaseModel):
     email: EmailStr
-    password: str
+    next: str | None = None
+    origin: str | None = None
 
 
-class SignupRequest(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=1)
-    name: str = Field(min_length=1, max_length=255)
-    company: str = Field(min_length=1, max_length=255)
-
-    @field_validator("password")
-    @classmethod
-    def _password_policy(cls, value: str) -> str:
-        return validate_password_policy(value)
-
-    @field_validator("name", "company")
-    @classmethod
-    def _required_text(cls, value: str) -> str:
-        stripped = value.strip()
-        if not stripped:
-            raise ValueError("must not be blank")
-        return stripped
-
-
-class ChangePasswordRequest(BaseModel):
-    current_password: str = Field(min_length=1)
-    new_password: str = Field(min_length=1)
-
-    @field_validator("new_password")
-    @classmethod
-    def _password_policy(cls, value: str) -> str:
-        return validate_password_policy(value)
-
-
-class VerifyEmailRequest(BaseModel):
+class MagicLinkConfirmRequest(BaseModel):
     token: str = Field(min_length=1, max_length=512)
-
-
-class ResendVerificationRequest(BaseModel):
     email: EmailStr
+
+
+class LoginCodeConfirmRequest(BaseModel):
+    request_id: str = Field(min_length=1, max_length=512)
+    code: str = Field(min_length=1, max_length=20)
+
+
+class SignupDetailsRequest(BaseModel):
+    name: str = Field(max_length=255)
+    company: str = Field(max_length=255)
+
+
+SignInProvider = Literal["google", "microsoft"]
+SIGN_IN_PROVIDERS = {"google": google_auth, "microsoft": microsoft_auth}
+
+
+class ProviderLinkRequest(BaseModel):
+    origin: str | None = None
 
 
 class ProspectCreateRequest(BaseModel):
@@ -315,7 +302,6 @@ def _strip_optional_text(value: str | None) -> str | None:
 
 class GiftOrderCreateRequest(BaseModel):
     prospect_id: int
-    gift_id: str = Field(min_length=1, max_length=64)
     recipient_name: str = Field(min_length=1, max_length=255)
     shipping_company: str | None = Field(default=None, max_length=255)
     shipping_street: str | None = Field(default=None, max_length=255)
@@ -327,8 +313,8 @@ class GiftOrderCreateRequest(BaseModel):
     # Legacy blob. Prefer structured street/city/state/postal fields.
     shipping_address: str | None = Field(default=None, max_length=1000)
     note: str = Field(min_length=1, max_length=GIFT_NOTE_MAX_LENGTH)
-    # When true, authorize payment at checkout, then collect shipping via email
-    # link and/or redeem code. Guests cannot use this.
+    # When true, collect shipping from the recipient via email link and/or
+    # redeem code.
     request_recipient_address: bool = False
     recipient_email: EmailStr | None = None
 
@@ -395,10 +381,15 @@ class GiftOrderResponse(BaseModel):
     address_link_last_opened_at: datetime | None = None
     address_submitted_at: datetime | None = None
     address_declined_at: datetime | None = None
-
-
-class GiftOrderCreateResponse(GiftOrderResponse):
-    checkout_url: str | None = None
+    # Locked when the order is placed; empty until then.
+    price_cents: int | None = None
+    # Read from Stripe, and only for one order at a time; lists leave them empty.
+    card_label: str | None = None
+    paid_at: datetime | None = None
+    # declined | approval | removed, while the seller has to fix their card.
+    card_problem: str | None = None
+    # Where the seller finishes this order, when it needs them.
+    review_url: str | None = None
 
 
 class GiftOrderImportRowError(BaseModel):
@@ -407,53 +398,89 @@ class GiftOrderImportRowError(BaseModel):
 
 
 class GiftOrderImportResponse(BaseModel):
-    created: list[GiftOrderCreateResponse]
-    # Single Checkout URL covering every imported row that already has an address.
-    batch_checkout_url: str | None = None
+    created: list[GiftOrderResponse]
+    # One page to place every order in the file.
+    review_url: str
     errors: list[GiftOrderImportRowError] = []
 
 
-class StripeCheckoutResponse(BaseModel):
-    checkout_url: str
-
-
 class BillingPrefsUpdateRequest(BaseModel):
-    billing_mode: str | None = None
     auto_order_enabled: bool | None = None
-    auto_order_gift_id: str | None = None
-    # Null clears the limit when the field is present in the PATCH body.
-    max_spending_cents: int | None = None
 
-    @field_validator("billing_mode")
-    @classmethod
-    def _valid_billing_mode(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        normalized = value.strip().lower()
-        if normalized not in {BILLING_MODE_PER_ORDER, BILLING_MODE_MONTHLY}:
-            raise ValueError("billing_mode must be 'per_order' or 'monthly'")
-        return normalized
 
-    @field_validator("auto_order_gift_id")
-    @classmethod
-    def _valid_auto_order_gift(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        normalized = value.strip()
-        if normalized not in AUTO_ORDER_GIFT_IDS:
-            raise ValueError("auto_order_gift_id must be 'cookies-4' or 'cookies-12'")
-        return normalized
+class SavedCardResponse(BaseModel):
+    label: str | None = None
+    # Gifts already ordered with this card and not charged yet.
+    gifts_waiting: int = 0
 
-    @field_validator("max_spending_cents")
-    @classmethod
-    def _valid_max_spending(cls, value: int | None) -> int | None:
-        if value is None:
-            return None
-        if value < 100:
-            raise ValueError("max_spending_cents must be at least 100 ($1.00)")
-        if value > 10_000_000:
-            raise ValueError("max_spending_cents must be at most 10000000 ($100,000.00)")
-        return value
+
+class ReviewGift(BaseModel):
+    id: int
+    gift_id: str
+    recipient_name: str
+    recipient_email: str | None = None
+    prospect_email: str | None = None
+    # Empty when we ask the recipient for it.
+    shipping_address: str | None = None
+    note: str
+    status: str
+    price_cents: int
+    needs_approval: bool = False
+
+
+class ReviewResponse(BaseModel):
+    # draft | needs_card (placed, but a charge didn't go through) | placed | canceled
+    state: str
+    gifts: list[ReviewGift]
+    total_cents: int
+    # The code in the total, and what it takes off.
+    promo_code: str | None = None
+    discount_cents: int = 0
+    # The seller's saved card, if the order needs a card.
+    card_label: str | None = None
+
+
+class PlaceOrderRequest(BaseModel):
+    # The total the seller saw; the order isn't placed if it changed.
+    total_cents: int = Field(ge=0)
+    # The saved card they saw. Refused if they've changed it since.
+    card_label: str | None = Field(default=None, max_length=100)
+    # A finished card form. Leave out to use the saved card.
+    setup_intent_id: str | None = Field(default=None, min_length=1, max_length=255)
+    save_card: bool = False
+    promo_code: str | None = Field(default=None, max_length=100)
+
+
+class OrderQuoteResponse(BaseModel):
+    """What the order form shows beside the card."""
+
+    total_cents: int
+    promo_code: str | None = None
+    discount_cents: int = 0
+    card_label: str | None = None
+
+
+class PlaceGiftRequest(PlaceOrderRequest):
+    gift: GiftOrderCreateRequest
+
+
+class PlaceGiftResponse(BaseModel):
+    order_id: int
+
+
+class ApprovalResponse(BaseModel):
+    client_secret: str
+    payment_method_id: str
+    publishable_key: str
+
+
+class CardSetupResponse(BaseModel):
+    client_secret: str
+    publishable_key: str
+
+
+class SaveCardRequest(BaseModel):
+    setup_intent_id: str = Field(min_length=1, max_length=255)
 
 
 class AddressRequestPublicResponse(BaseModel):
@@ -575,7 +602,7 @@ _ADMIN_SHIPPING_FIELDS = frozenset(
 class AdminOrderUpdateRequest(BaseModel):
     status: str | None = Field(
         default=None,
-        pattern="^(no_address|pending_payment|queued|ordered|shipped|delivered|canceled)$",
+        pattern="^(draft|no_address|ready|queued|ordered|shipped|delivered|canceled)$",
     )
     tracking_number: str | None = Field(default=None, max_length=255)
     admin_notes: str | None = Field(default=None, max_length=2000)
@@ -626,11 +653,34 @@ class AdminGiftOrderResponse(GiftOrderResponse):
     owner_company: str | None = None
     prospect_name: str
     prospect_email: str
+    # The code this order used. Its discount is already in price_cents.
+    promo_code: str | None = None
+    discount_percentage: int | None = None
+
+
+class PromoCodeCreateRequest(BaseModel):
+    code: str = Field(min_length=3, max_length=40, pattern=r"^[A-Za-z0-9-]+$")
+    discount_percentage: int = Field(ge=1, le=99)
+    # Empty if it never ends.
+    expires_at: AwareDatetime | None = None
+
+
+class PromoCodeUpdateRequest(BaseModel):
+    # Now turns the code off. Empty turns it on, with no end date.
+    expires_at: AwareDatetime | None
+
+
+class PromoCodeResponse(BaseModel):
+    id: int
+    code: str
+    discount_percentage: int
+    expires_at: datetime | None
+    is_active: bool
+    order_count: int
 
 
 class StageRecipeItem(BaseModel):
     stage_name: str = Field(min_length=1, max_length=255)
-    gift_id: str
     note: str | None = Field(default=None, max_length=GIFT_NOTE_MAX_LENGTH)
 
     @field_validator("stage_name")
@@ -640,14 +690,6 @@ class StageRecipeItem(BaseModel):
         if not stripped:
             raise ValueError("stage_name must not be blank")
         return stripped
-
-    @field_validator("gift_id")
-    @classmethod
-    def _valid_recipe_gift(cls, value: str) -> str:
-        normalized = (value or "").strip()
-        if normalized not in AUTO_ORDER_GIFT_IDS:
-            raise ValueError("gift_id must be 'cookies-4' or 'cookies-12'")
-        return normalized
 
     @field_validator("note")
     @classmethod
@@ -786,93 +828,27 @@ def get_db() -> Session:
         db.close()
 
 
-def _set_session_cookie(response: Response, session_id: str, *, persistent: bool = True) -> None:
-    # Guest sessions use a browser session cookie (no max_age) so closing the
-    # browser ends access; registered users get a durable TTL cookie.
-    cookie_kwargs: dict = {
-        "key": settings.session_cookie_name,
-        "value": session_id,
-        "httponly": True,
-        "secure": settings.session_cookie_secure,
-        "samesite": "lax",
-    }
-    if persistent:
-        cookie_kwargs["max_age"] = 60 * 60 * settings.session_ttl_hours
-    response.set_cookie(**cookie_kwargs)
+def _set_session_cookie(response: Response, session_id: str) -> None:
+    response.set_cookie(
+        key=settings.session_cookie_name,
+        value=session_id,
+        httponly=True,
+        secure=settings.session_cookie_secure,
+        samesite="lax",
+        max_age=60 * 60 * 24 * settings.session_ttl_days,
+    )
 
 
 def _normalize_email(email: str) -> str:
     return email.strip().lower()
 
 
-def _hash_email_verification_token(token: str) -> str:
-    return sha256(token.encode("utf-8")).hexdigest()
-
-
-def _email_verification_expiry() -> datetime:
-    hours = max(1, int(settings.email_verification_ttl_hours))
-    return datetime.now(UTC) + timedelta(hours=hours)
-
-
-def _mint_email_verification_token() -> tuple[str, str, datetime]:
-    """Return (raw_token, token_hash, expires_at)."""
-    raw = token_urlsafe(32)
-    return raw, _hash_email_verification_token(raw), _email_verification_expiry()
-
-
-def _verification_url(raw_token: str) -> str:
-    base = settings.web_base_url.rstrip("/")
-    return f"{base}/verify-email?token={raw_token}"
-
-
-def _issue_email_verification(user: UserModel, db: Session) -> bool:
-    """Mint a verification token and email it. Returns whether Resend accepted the send."""
-    raw, token_hash, expires_at = _mint_email_verification_token()
-    user.email_verification_token_hash = token_hash
-    user.email_verification_expires_at = expires_at
-    db.add(user)
-    db.commit()
-    sent = send_email_verification(
-        to_email=user.email,
-        verify_url=_verification_url(raw),
-        name=user.name,
-    )
-    if not sent:
-        logger.error(
-            "Verification email was not sent for user_id=%s email=%s "
-            "(check RESEND_API_KEY, RESEND_FROM, and Resend domain status).",
-            user.id,
-            user.email,
-        )
-    return sent
-
-
 def _user_email_verified(user: UserModel) -> bool:
-    return user.role == "guest" or user.email_verified_at is not None
+    return user.email_verified_at is not None
 
 
 def _clear_session_cookie(response: Response) -> None:
     response.delete_cookie(key=settings.session_cookie_name)
-
-
-def _address_request_expiry() -> datetime:
-    return datetime.now(UTC) + timedelta(days=settings.address_request_ttl_days)
-
-
-def _mint_address_request_token() -> tuple[str, datetime]:
-    return token_urlsafe(32), _address_request_expiry()
-
-
-def _mint_redeem_code(db: Session) -> str:
-    """Allocate a short human redeem code like CK-48291."""
-    for _ in range(40):
-        code = f"CK-{randbelow(100_000):05d}"
-        exists = db.scalar(
-            select(GiftOrderModel.id).where(GiftOrderModel.redeem_code == code).limit(1)
-        )
-        if exists is None:
-            return code
-    raise HTTPException(status_code=500, detail="Unable to allocate a redeem code.")
 
 
 def _normalize_redeem_code(raw: str) -> str:
@@ -888,17 +864,11 @@ def _clear_address_request_token(order: GiftOrderModel) -> None:
 def _address_request_is_expired(order: GiftOrderModel) -> bool:
     expires = order.address_request_expires_at
     if expires is None:
-        # Legacy rows without an expiry still work until a hold expires via webhook.
+        # Legacy rows without an expiry never expire.
         return False
     if expires.tzinfo is None:
         expires = expires.replace(tzinfo=UTC)
     return expires <= datetime.now(UTC)
-
-
-def _expire_address_request_order(order: GiftOrderModel, db: Session) -> None:
-    canceled = expire_address_request_hold(order, db)
-    if canceled:
-        notify_seller_address_hold_expired(order, db)
 
 
 def _get_order_by_address_token(token: str, db: Session) -> GiftOrderModel:
@@ -908,7 +878,7 @@ def _get_order_by_address_token(token: str, db: Session) -> GiftOrderModel:
     if not order:
         raise HTTPException(status_code=404, detail="This address link is invalid or has expired.")
     if _address_request_is_expired(order):
-        _expire_address_request_order(order, db)
+        expire_address_request(order, db)
         raise HTTPException(status_code=404, detail="This address link is invalid or has expired.")
     return order
 
@@ -923,7 +893,7 @@ def _get_order_by_redeem_code(code: str, db: Session) -> GiftOrderModel:
     if not order:
         raise HTTPException(status_code=404, detail="This redeem code is invalid or has expired.")
     if _address_request_is_expired(order):
-        _expire_address_request_order(order, db)
+        expire_address_request(order, db)
         raise HTTPException(status_code=404, detail="This redeem code is invalid or has expired.")
     return order
 
@@ -944,9 +914,6 @@ def _is_admin_email(email: str) -> bool:
 
 
 def _sync_admin_role(user: UserModel, db: Session) -> UserModel:
-    # Guest accounts stay guest — never promote/demote via ADMIN_EMAILS.
-    if user.role == "guest":
-        return user
     expected_role = "admin" if _is_admin_email(user.email) else "user"
     if user.role != expected_role:
         user.role = expected_role
@@ -956,26 +923,11 @@ def _sync_admin_role(user: UserModel, db: Session) -> UserModel:
     return user
 
 
-def _discard_empty_guest(user: UserModel | None, db: Session) -> None:
-    """Drop a guest account only when it has no gift orders to fulfill.
-
-    Guests who placed orders are kept (their session is already cleared) so
-    admins can still ship. The next guest gets a new user id and cannot see
-    those orders via owner-scoped list endpoints.
-    """
-    if user is None or user.role != "guest":
-        return
-    has_order = db.scalar(
-        select(GiftOrderModel.id).where(GiftOrderModel.owner_user_id == user.id).limit(1)
-    )
-    if has_order:
-        return
-    db.delete(user)
-    db.commit()
-
-
 def _gift_order_response(
-    order: GiftOrderModel, *, include_analytics: bool = False
+    order: GiftOrderModel,
+    *,
+    include_analytics: bool = False,
+    payment: PaymentDetails = PaymentDetails(),
 ) -> GiftOrderResponse:
     return GiftOrderResponse(
         id=order.id,
@@ -1007,6 +959,11 @@ def _gift_order_response(
         ),
         address_submitted_at=order.address_submitted_at if include_analytics else None,
         address_declined_at=order.address_declined_at if include_analytics else None,
+        price_cents=order.price_cents,
+        card_label=payment.card_label,
+        paid_at=payment.paid_at,
+        card_problem=payment.problem,
+        review_url=next_step_url(order),
     )
 
 
@@ -1016,6 +973,8 @@ def _admin_gift_order_response(
     prospect: ProspectModel,
     *,
     include_analytics: bool = False,
+    payment: PaymentDetails = PaymentDetails(),
+    promo: PromoCodeModel | None = None,
 ) -> AdminGiftOrderResponse:
     return AdminGiftOrderResponse(
         id=order.id,
@@ -1048,12 +1007,19 @@ def _admin_gift_order_response(
         ),
         address_submitted_at=order.address_submitted_at if include_analytics else None,
         address_declined_at=order.address_declined_at if include_analytics else None,
+        price_cents=order.price_cents,
+        card_label=payment.card_label,
+        paid_at=payment.paid_at,
+        card_problem=payment.problem,
+        review_url=next_step_url(order),
         owner_user_id=order.owner_user_id,
         owner_email=owner.email if owner else "",
         owner_name=owner.name if owner else None,
         owner_company=owner.company if owner else None,
         prospect_name=prospect.name if prospect else "",
         prospect_email=prospect.email if prospect else "",
+        promo_code=promo.code if promo else None,
+        discount_percentage=promo.discount_percentage if promo else None,
     )
 
 
@@ -1077,20 +1043,46 @@ def get_current_user(request: Request, response: Response, db: Session = Depends
     if not _user_email_verified(user):
         delete_session(session.session_id)
         _clear_session_cookie(response)
+        raise HTTPException(status_code=401, detail="Not authenticated.")
+
+    request.state.authenticated_at = session.authenticated_at
+    user = _sync_admin_role(user, db)
+    _set_session_cookie(response, session.session_id)
+    return user
+
+
+# Same default as https://docs.allauth.org/en/latest/account/configuration.html
+RECENT_LOGIN_SECONDS = 300
+
+
+def _require_recent_login(request: Request) -> None:
+    """Changing how someone logs in needs a fresh login, not just an open session."""
+    authenticated_at = request.state.authenticated_at
+    if authenticated_at is None or datetime.now(UTC) - authenticated_at > timedelta(
+        seconds=RECENT_LOGIN_SECONDS
+    ):
         raise HTTPException(
             status_code=403,
-            detail="Email verification required. Check your inbox for a confirmation link.",
+            detail={"code": "login_required", "message": "For your security, log in again first."},
         )
-
-    user = _sync_admin_role(user, db)
-    _set_session_cookie(response, session.session_id, persistent=user.role != "guest")
-    return user
 
 
 def get_current_admin(current_user: UserModel = Depends(get_current_user)) -> UserModel:
     if current_user.role != "admin":
         raise HTTPException(status_code=403, detail="Admin access required.")
     return current_user
+
+
+def _enforce_card_setup_rate_limit(request: Request, user: UserModel) -> None:
+    window = settings.rate_limit_card_setup_window_seconds
+    limiter.check(
+        f"card-setup:user:{user.id}", limit=settings.rate_limit_card_setup, window_seconds=window
+    )
+    limiter.check(
+        f"card-setup:ip:{client_ip(request)}",
+        limit=settings.rate_limit_card_setup_ip,
+        window_seconds=window,
+    )
 
 
 def _enforce_order_create_rate_limit(request: Request, user: UserModel) -> None:
@@ -1106,18 +1098,12 @@ def _enforce_order_create_rate_limit(request: Request, user: UserModel) -> None:
     )
 
 
-def _enforce_auth_rate_limit(request: Request, *, email: str | None = None) -> None:
+def _enforce_auth_rate_limit(request: Request) -> None:
     limiter.check(
         f"auth:ip:{client_ip(request)}",
         limit=settings.rate_limit_auth_ip,
         window_seconds=settings.rate_limit_auth_ip_window_seconds,
     )
-    if email:
-        limiter.check(
-            f"auth:email:{email}",
-            limit=settings.rate_limit_auth_email,
-            window_seconds=settings.rate_limit_auth_email_window_seconds,
-        )
 
 
 @app.get("/health")
@@ -1149,22 +1135,12 @@ def run_address_request_followups(
     return send_due_address_request_followups(db)
 
 
-@app.post("/internal/jobs/monthly-billing")
-def run_monthly_billing(
-    request: Request,
-    db: Session = Depends(get_db),
-) -> dict[str, int | str]:
-    """Charge monthly balances on month-end; remind a few days before."""
-    _require_cron_secret(request)
-    return run_monthly_billing_job(db)
-
-
 @app.post("/internal/jobs/notify-dead-letters")
 def run_notify_dead_letters(
     request: Request,
     db: Session = Depends(get_db),
 ) -> dict[str, int]:
-    """Retry failed ops new-order Resend emails for paid/authorized/owed orders."""
+    """Retry failed ops new-order Resend emails."""
     _require_cron_secret(request)
     return retry_notify_dead_letters(db)
 
@@ -1184,200 +1160,426 @@ def list_gifts() -> list[GiftCatalogItem]:
     return [GiftCatalogItem(**item) for item in list_gift_prices()]
 
 
-@app.post("/auth/login")
-def login(payload: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)) -> dict[str, str]:
-    email = _normalize_email(payload.email)
-    _enforce_auth_rate_limit(request, email=email)
-    user = db.scalar(select(UserModel).where(UserModel.email == email))
-    if not user or user.role == "guest" or not verify_password(payload.password, user.password_hash):
-        raise HTTPException(status_code=401, detail="Invalid email or password.")
-
-    if not _user_email_verified(user):
-        raise HTTPException(
-            status_code=403,
-            detail="Email verification required. Check your inbox for a confirmation link.",
-        )
-
+def _start_user_session(
+    user: UserModel, request: Request, response: Response, db: Session
+) -> None:
+    """Sign a verified user in, replacing any session the browser already has."""
     user = _sync_admin_role(user, db)
     previous_session_id = request.cookies.get(settings.session_cookie_name)
-    # Switching from guest → registered account: drop empty guests only.
-    previous = get_session(previous_session_id)
-    if previous and previous.user_id != user.id:
-        previous_user = db.get(UserModel, previous.user_id)
-        _discard_empty_guest(previous_user, db)
     session = rotate_session(previous_session_id, user.id)
-    _set_session_cookie(response, session.session_id, persistent=True)
-    return {"message": "Logged in."}
+    _set_session_cookie(response, session.session_id)
 
 
-@app.post("/auth/signup")
-def signup(
-    payload: SignupRequest,
-    request: Request,
-    response: Response,
-    db: Session = Depends(get_db),
-) -> dict[str, str | bool]:
-    email = _normalize_email(payload.email)
-    _enforce_auth_rate_limit(request, email=email)
-    existing = db.scalar(select(UserModel).where(UserModel.email == email))
-    if existing:
-        # Same status/message shape as a generic failure — avoid email enumeration.
-        raise HTTPException(
-            status_code=400,
-            detail="Unable to create account with these credentials.",
+def _enforce_login_email_limits(request: Request, email: str) -> None:
+    # The first limit stops one person from using up someone else's links. The
+    # second still protects the inbox from many senders.
+    for key, limit in (
+        (f"magic-link:email-ip:{email}:{client_ip(request)}", settings.rate_limit_magic_link_email),
+        (f"magic-link:email:{email}", settings.rate_limit_magic_link_email_total),
+    ):
+        limiter.check(
+            key, limit=limit, window_seconds=settings.rate_limit_magic_link_email_window_seconds
         )
 
-    role = "admin" if _is_admin_email(email) else "user"
-    user = UserModel(
-        email=email,
-        password_hash=hash_password(payload.password),
-        name=payload.name,
-        company=payload.company,
-        role=role,
-        email_verified_at=None,
+
+@app.post("/auth/magic-link")
+def request_magic_link(
+    payload: MagicLinkRequest, request: Request, db: Session = Depends(get_db)
+) -> dict[str, str]:
+    """Email a login link and code. Answers the same way whether or not an account exists."""
+    email = _normalize_email(payload.email)
+    _enforce_auth_rate_limit(request)
+    _enforce_login_email_limits(request, email)
+    login = magic_link.create_link(
+        db, email=email, next_path=payload.next, origin=payload.origin
     )
-    db.add(user)
+    if not send_magic_link(
+        to_email=email,
+        link_url=login.url,
+        code=login.code,
+        ttl_minutes=magic_link.LINK_TTL_MINUTES,
+    ):
+        raise HTTPException(
+            status_code=503, detail="We could not send the email right now. Try again."
+        )
+    return {"message": "Check your email for a login code.", "request_id": login.request_id}
+
+
+def _set_signup_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        key=pending_signup.cookie_name(),
+        value=token,
+        max_age=pending_signup.TTL_SECONDS,
+        httponly=True,
+        secure=settings.session_cookie_secure,
+        samesite="lax",
+    )
+
+
+def _finish_email_login(
+    confirmed: magic_link.ConfirmedEmail, request: Request, response: Response, db: Session
+) -> dict[str, str]:
+    """Log in, or start a sign-up. ``details_required`` sends the browser to the signup page."""
+    user = verified_account(db, confirmed.email)
+    if user is None:
+        token = pending_signup.create(
+            db, email=confirmed.email, name=None, next_path=confirmed.next_path
+        )
+        db.commit()
+        _set_signup_cookie(response, token)
+        return {"status": "details_required"}
     db.commit()
     db.refresh(user)
-    email_sent = _issue_email_verification(user, db)
-
-    # Drop any prior guest session; do not authenticate until email is verified.
-    previous_session_id = request.cookies.get(settings.session_cookie_name)
-    previous = get_session(previous_session_id)
-    if previous:
-        previous_user = db.get(UserModel, previous.user_id)
-        delete_session(previous_session_id)
-        if previous_user and previous_user.id != user.id:
-            _discard_empty_guest(previous_user, db)
-        _clear_session_cookie(response)
-
-    return {
-        "message": (
-            "Check your email to verify your account."
-            if email_sent
-            else "Account created, but we could not send the verification email. Use Resend on the next screen."
-        ),
-        "verification_required": True,
-        "email_sent": email_sent,
-    }
+    _start_user_session(user, request, response, db)
+    return {"status": "ok", "next_path": confirmed.next_path}
 
 
-INVALID_VERIFICATION_LINK = "This link is invalid. Please resend and try again."
-
-
-@app.post("/auth/verify-email")
-def verify_email(
-    payload: VerifyEmailRequest,
+@app.post("/auth/magic-link/confirm")
+def confirm_magic_link(
+    payload: MagicLinkConfirmRequest,
     request: Request,
     response: Response,
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
-    token = (payload.token or "").strip()
-    if not token:
-        raise HTTPException(status_code=400, detail=INVALID_VERIFICATION_LINK)
-
-    token_hash = _hash_email_verification_token(token)
-    user = db.scalar(
-        select(UserModel).where(UserModel.email_verification_token_hash == token_hash)
-    )
-    now = datetime.now(UTC)
-    expires = user.email_verification_expires_at if user else None
-    if expires is not None and expires.tzinfo is None:
-        expires = expires.replace(tzinfo=UTC)
-    if (
-        not user
-        or user.role == "guest"
-        or expires is None
-        or expires < now
-    ):
-        raise HTTPException(status_code=400, detail=INVALID_VERIFICATION_LINK)
-
-    user.email_verified_at = now
-    user.email_verification_token_hash = None
-    user.email_verification_expires_at = None
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-
-    user = _sync_admin_role(user, db)
-    previous_session_id = request.cookies.get(settings.session_cookie_name)
-    previous = get_session(previous_session_id)
-    if previous and previous.user_id != user.id:
-        previous_user = db.get(UserModel, previous.user_id)
-        _discard_empty_guest(previous_user, db)
-    session = rotate_session(previous_session_id, user.id)
-    _set_session_cookie(response, session.session_id, persistent=True)
-    return {"message": "Email verified."}
-
-
-@app.post("/auth/resend-verification")
-def resend_verification(
-    payload: ResendVerificationRequest,
-    request: Request,
-    db: Session = Depends(get_db),
-) -> dict[str, str | bool]:
-    email = _normalize_email(payload.email)
-    _enforce_auth_rate_limit(request, email=email)
-    user = db.scalar(select(UserModel).where(UserModel.email == email))
-    email_sent = False
-    if user and user.role != "guest" and user.email_verified_at is None:
-        email_sent = _issue_email_verification(user, db)
-        if not email_sent:
-            # Account exists and needs verification, but mail failed — surface that
-            # so the user is not stuck on a silent no-op.
-            raise HTTPException(
-                status_code=503,
-                detail=(
-                    "We could not send the verification email right now. "
-                    "Confirm RESEND_API_KEY / RESEND_FROM on the API, then try again."
-                ),
-            )
-    # Same success response whether or not an account needs verification (anti-enumeration).
-    return {
-        "message": "If an account needs verification, we sent an email.",
-        "email_sent": email_sent,
-    }
-
-
-@app.post("/auth/guest")
-def guest_login(request: Request, response: Response, db: Session = Depends(get_db)) -> dict[str, str]:
-    """Start an ephemeral guest session.
-
-    Each guest gets a fresh user id (so they cannot see prior guest data).
-    Gift orders are retained after logout for fulfillment; empty guests are
-    cleaned up. Follow-ups are not offered to guests.
-    """
+    """Use a login link."""
     _enforce_auth_rate_limit(request)
-    previous_session_id = request.cookies.get(settings.session_cookie_name)
-    previous = get_session(previous_session_id)
-    if previous:
-        previous_user = db.get(UserModel, previous.user_id)
-        delete_session(previous_session_id)
-        _discard_empty_guest(previous_user, db)
+    try:
+        confirmed = magic_link.use_link(
+            db, token=payload.token.strip(), email=_normalize_email(payload.email)
+        )
+        return _finish_email_login(confirmed, request, response, db)
+    except magic_link.WrongEmailError as exc:
+        raise HTTPException(
+            status_code=403, detail="This link was sent to a different email address."
+        ) from exc
+    except magic_link.InvalidLinkError as exc:
+        raise HTTPException(
+            status_code=400, detail="This login link has expired or was already used."
+        ) from exc
 
-    now = datetime.now(UTC)
-    user = UserModel(
-        email=f"guest-{token_urlsafe(12).lower()}@guest.example.com",
-        password_hash=hash_password(token_urlsafe(32)),
-        role="guest",
-        email_verified_at=now,
+
+@app.post("/auth/magic-link/code")
+def confirm_login_code(
+    payload: LoginCodeConfirmRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Use the code from a login email, in the browser that asked for it."""
+    _enforce_auth_rate_limit(request)
+    try:
+        confirmed = magic_link.use_code(
+            db, request_id=payload.request_id, code=re.sub(r"[\s-]", "", payload.code)
+        )
+        return _finish_email_login(confirmed, request, response, db)
+    except magic_link.WrongCodeError as exc:
+        raise HTTPException(
+            status_code=400, detail="That code is not right. Use the code from our newest email."
+        ) from exc
+    except magic_link.TooManyCodesError as exc:
+        raise HTTPException(
+            status_code=429, detail="Too many tries. Click the link in the email instead."
+        ) from exc
+    except magic_link.InvalidLinkError as exc:
+        raise HTTPException(
+            status_code=400, detail="This code has expired or was already used. Send a new one."
+        ) from exc
+
+
+SIGNUP_EXPIRED = "Your sign-up timed out. Start again."
+
+
+@app.get("/auth/signup/details")
+def get_signup_details(
+    request: Request, response: Response, db: Session = Depends(get_db)
+) -> dict[str, str | None]:
+    """What we already know about the unfinished sign-up in this browser."""
+    pending = pending_signup.find(db, request.cookies.get(pending_signup.cookie_name()))
+    if pending is None:
+        raise HTTPException(status_code=404, detail=SIGNUP_EXPIRED)
+    response.headers["Cache-Control"] = "no-store"
+    return {"name": pending.name}
+
+
+@app.post("/auth/signup/details")
+def finish_signup(
+    payload: SignupDetailsRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Create the account for the unfinished sign-up in this browser."""
+    _enforce_auth_rate_limit(request)
+    name, company = payload.name.strip(), payload.company.strip()
+    if not (name and company):
+        raise HTTPException(status_code=400, detail="Enter your name and company.")
+    cookie_name = pending_signup.cookie_name()
+    try:
+        finished = pending_signup.finish(
+            db, request.cookies.get(cookie_name), name=name, company=company
+        )
+        db.commit()
+    except (AccountExistsError, IntegrityError) as exc:
+        # They made the account another way, such as in a second tab.
+        db.rollback()
+        raise HTTPException(
+            status_code=409, detail="This email already has an account. Log in instead."
+        ) from exc
+    if finished is None:
+        raise HTTPException(status_code=404, detail=SIGNUP_EXPIRED)
+    user, next_path = finished
+    db.refresh(user)
+    response.delete_cookie(
+        cookie_name, httponly=True, secure=settings.session_cookie_secure, samesite="lax"
     )
-    db.add(user)
+    _start_user_session(user, request, response, db)
+    return {"status": "ok", "next_path": next_path}
+
+
+_LOOPBACK_HOSTS = {"127.0.0.1", "::1"}
+
+
+def _dev_login_allowed(request: Request) -> bool:
+    """Local login needs development mode, a local SQLite database, and a request from this machine."""
+    host = request.client.host if request.client else ""
+    return (
+        settings.app_env.lower() == "development"
+        and database_url.startswith("sqlite")
+        and host in _LOOPBACK_HOSTS
+    )
+
+
+@app.post("/auth/dev-login", include_in_schema=False)
+def dev_login(request: Request, response: Response, db: Session = Depends(get_db)) -> dict[str, str]:
+    """Sign in as the local dev user (scripts/setup.sh). Anywhere else this route answers 404."""
+    if not _dev_login_allowed(request):
+        raise HTTPException(status_code=404, detail="Not Found")
+    user = db.query(UserModel).filter(UserModel.email == dev_seed.DEV_EMAIL).first()
+    if user is None:
+        raise HTTPException(
+            status_code=404, detail="No local dev user yet. Run scripts/setup.sh first."
+        )
+    _start_user_session(user, request, response, db)
+    return {"status": "ok"}
+
+
+def _sign_in_redirect(origin: str, path: str, **params: str) -> RedirectResponse:
+    query = f"?{urlencode(params)}" if params else ""
+    return RedirectResponse(
+        f"{origin}{path}{query}", status_code=303, headers={"Cache-Control": "no-store"}
+    )
+
+
+def _sign_in_error_code(provider: str, exc: Exception) -> str:
+    """Log why sign-in stopped and return the code the web app explains to the user."""
+    if isinstance(exc, SignInError):
+        # %r escapes line breaks: the detail can hold text from the request.
+        logger.warning("%s sign-in stopped: %s (%r)", provider, exc.code, str(exc)[:300])
+        return exc.code
+    # The only HTTPException here is a rate limit. An IntegrityError means two
+    # callbacks raced for the same account; its text holds user data.
+    logger.warning("%s sign-in stopped: %s", provider, type(exc).__name__)
+    return f"{provider}_{'rate_limited' if isinstance(exc, HTTPException) else 'failed'}"
+
+
+def _set_state_cookie(response: Response, provider: str, pending: oidc.PendingSignIn) -> None:
+    response.set_cookie(
+        key=oidc.state_cookie_name(provider),
+        value=oidc.encode_pending(pending),
+        max_age=oidc.STATE_TTL_SECONDS,
+        httponly=True,
+        secure=settings.session_cookie_secure,
+        samesite="lax",
+    )
+
+
+@app.get("/auth/{provider}/start")
+def provider_sign_in_start(
+    provider: SignInProvider,
+    request: Request,
+    origin: str | None = None,
+    next: str | None = None,
+) -> RedirectResponse:
+    """Send the browser to Google or Microsoft. ``origin`` is the web host the user is on."""
+    auth = SIGN_IN_PROVIDERS[provider]
+    pending = oidc.new_pending_sign_in(origin=origin, next_path=next)
+    try:
+        if not auth.is_configured():
+            raise SignInError(f"{provider}_unavailable")
+        _enforce_auth_rate_limit(request)
+        url = auth.authorization_url(pending)
+    except (SignInError, HTTPException) as exc:
+        return _sign_in_redirect(
+            pending.origin,
+            "/login",
+            error=_sign_in_error_code(provider, exc),
+            next=pending.next_path,
+        )
+    response = RedirectResponse(url, status_code=303, headers={"Cache-Control": "no-store"})
+    _set_state_cookie(response, provider, pending)
+    return response
+
+
+@app.post("/auth/{provider}/link")
+def provider_link_start(
+    provider: SignInProvider,
+    payload: ProviderLinkRequest,
+    request: Request,
+    response: Response,
+    current_user: UserModel = Depends(get_current_user),
+) -> dict[str, str]:
+    """Start connecting a provider to the signed-in account. Returns the provider's URL."""
+    label = provider.title()
+    if getattr(current_user, f"{provider}_sub") is not None:
+        raise HTTPException(status_code=409, detail=f"{label} is already connected.")
+    _require_recent_login(request)
+    auth = SIGN_IN_PROVIDERS[provider]
+    if not auth.is_configured():
+        raise HTTPException(status_code=503, detail=f"{label} sign-in is not available.")
+    _enforce_auth_rate_limit(request)
+    pending = oidc.new_pending_sign_in(
+        origin=payload.origin, next_path="/profile", link_user_id=current_user.id
+    )
+    try:
+        url = auth.authorization_url(pending)
+    except SignInError as exc:
+        logger.warning("%s connect could not start: %s", provider, exc)
+        raise HTTPException(
+            status_code=502, detail=f"Could not reach {label}. Try again."
+        ) from exc
+    _set_state_cookie(response, provider, pending)
+    return {"url": url}
+
+
+@app.post("/auth/{provider}/disconnect")
+def provider_disconnect(
+    provider: SignInProvider,
+    request: Request,
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Remove a provider from the signed-in account. Email login always still works."""
+    label = provider.title()
+    if getattr(current_user, f"{provider}_sub") is None:
+        raise HTTPException(status_code=409, detail=f"{label} is not connected.")
+    _require_recent_login(request)
+    setattr(current_user, f"{provider}_sub", None)
+    db.commit()
+    _notify_sign_in_changed(current_user, provider, added=False)
+    return {"message": f"{label} disconnected."}
+
+
+@app.get("/auth/{provider}/callback")
+def provider_sign_in_callback(
+    provider: SignInProvider,
+    request: Request,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    """The provider sends the browser back here. Always answers with a redirect to the web app."""
+    cookie_name = oidc.state_cookie_name(provider)
+    pending = oidc.decode_pending(request.cookies.get(cookie_name))
+    try:
+        # State ties this response to the browser that started sign-in.
+        if pending is None or not oidc.matches(pending.state, state):
+            raise SignInError(f"{provider}_expired")
+        if error:
+            reason = "cancelled" if error == "access_denied" else "failed"
+            raise SignInError(f"{provider}_{reason}", error)
+        if not code:
+            raise SignInError(f"{provider}_failed", "callback has no code")
+        _enforce_auth_rate_limit(request)
+        identity = SIGN_IN_PROVIDERS[provider].fetch_identity(code=code, pending=pending)
+        if pending.link_user_id is not None:
+            response = _finish_provider_link(provider, identity.sub, pending, request, db)
+        else:
+            response = _finish_provider_sign_in(provider, identity, pending, request, db)
+    except (SignInError, HTTPException, IntegrityError) as exc:
+        db.rollback()
+        error_code = _sign_in_error_code(provider, exc)
+        if pending is not None and pending.link_user_id is not None:
+            response = _sign_in_redirect(pending.origin, "/profile", error=error_code)
+        else:
+            response = _sign_in_redirect(
+                pending.origin if pending else web_origin(None),
+                "/login",
+                error=error_code,
+                next=pending.next_path if pending else DEFAULT_NEXT_PATH,
+            )
+    # State is single use.
+    response.delete_cookie(
+        cookie_name,
+        httponly=True,
+        secure=settings.session_cookie_secure,
+        samesite="lax",
+    )
+    return response
+
+
+def _notify_sign_in_changed(user: UserModel, provider: str, *, added: bool) -> None:
+    if not send_sign_in_notice(
+        to_email=user.email,
+        provider=provider.title(),
+        added=added,
+        contact_url=f"{settings.web_base_url.rstrip('/')}/contact",
+    ):
+        logger.error("%s sign-in notice was not sent for user_id=%s", provider, user.id)
+
+
+def _finish_provider_sign_in(
+    provider: str,
+    identity: google_auth.GoogleIdentity | microsoft_auth.MicrosoftIdentity,
+    pending: oidc.PendingSignIn,
+    request: Request,
+    db: Session,
+) -> RedirectResponse:
+    user = SIGN_IN_PROVIDERS[provider].user_for_identity(db, identity)
+    if user is None:
+        token = pending_signup.create(
+            db,
+            email=identity.email,
+            name=identity.name,
+            next_path=pending.next_path,
+            **{f"{provider}_sub": identity.sub},
+        )
+        db.commit()
+        response = _sign_in_redirect(pending.origin, pending_signup.PAGE_PATH)
+        _set_signup_cookie(response, token)
+        return response
+    added = inspect(user).attrs[f"{provider}_sub"].history.has_changes()
     db.commit()
     db.refresh(user)
+    if added:
+        _notify_sign_in_changed(user, provider, added=True)
+    response = _sign_in_redirect(pending.origin, pending.next_path)
+    _start_user_session(user, request, response, db)
+    return response
 
-    session = create_session(user.id)
-    _set_session_cookie(response, session.session_id, persistent=False)
-    return {"message": "Continuing as guest."}
+
+def _finish_provider_link(
+    provider: str,
+    sub: str,
+    pending: oidc.PendingSignIn,
+    request: Request,
+    db: Session,
+) -> RedirectResponse:
+    session = get_session(request.cookies.get(settings.session_cookie_name))
+    if session is None or session.user_id != pending.link_user_id:
+        raise SignInError(f"{provider}_expired")
+    user = db.get(UserModel, session.user_id)
+    if user is None:
+        raise SignInError(f"{provider}_expired")
+    link_identity(db, user, provider=provider, sub=sub)
+    db.commit()
+    _notify_sign_in_changed(user, provider, added=True)
+    return _sign_in_redirect(pending.origin, "/profile", **{provider: "connected"})
 
 
 @app.post("/auth/logout")
-def logout(request: Request, response: Response, db: Session = Depends(get_db)) -> dict[str, str]:
-    session_id = request.cookies.get(settings.session_cookie_name)
-    record = get_session(session_id)
-    user = db.get(UserModel, record.user_id) if record else None
-    delete_session(session_id)
-    _discard_empty_guest(user, db)
+def logout(request: Request, response: Response) -> dict[str, str]:
+    delete_session(request.cookies.get(settings.session_cookie_name))
     _clear_session_cookie(response)
     return {"message": "Logged out."}
 
@@ -1398,15 +1600,6 @@ def _user_has_oauth_crm_connection(user_id: int, db: Session) -> bool:
     return row is not None
 
 
-def _user_can_manage_monthly_billing(user: UserModel, db: Session) -> bool:
-    """A CRM unlocks it. Without one, users already on it, or still owing, can manage it."""
-    return (
-        _user_has_oauth_crm_connection(user.id, db)
-        or user_uses_monthly_billing(user)
-        or bool(list_owed_orders_for_user(user.id, db))
-    )
-
-
 def _me_response(
     user: UserModel,
     db: Session | None = None,
@@ -1417,23 +1610,15 @@ def _me_response(
         "name": user.name,
         "company": user.company,
         "role": user.role,
-        "is_guest": user.role == "guest",
         "email_verified": _user_email_verified(user),
+        "google_connected": user.google_sub is not None,
+        "microsoft_connected": user.microsoft_sub is not None,
         "has_avatar": bool(user.avatar_data),
-        "billing_mode": user.billing_mode or BILLING_MODE_PER_ORDER,
         "auto_order_enabled": bool(user.auto_order_enabled),
-        "auto_order_gift_id": user.auto_order_gift_id,
-        "has_payment_method": user_has_saved_payment_method(user),
         "crm_connected": False,
-        "monthly_balance_cents": 0,
-        "monthly_order_count": 0,
-        "max_spending_cents": user.max_spending_cents,
     }
     if db is not None:
         payload["crm_connected"] = _user_has_oauth_crm_connection(user.id, db)
-        amount, _currency, count = monthly_balance_for_user(user.id, db)
-        payload["monthly_balance_cents"] = amount
-        payload["monthly_order_count"] = count
     return payload
 
 
@@ -1451,63 +1636,21 @@ def update_billing_prefs(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, str | int | bool | None]:
-    if current_user.role == "guest":
-        raise HTTPException(
-            status_code=403,
-            detail="Guest accounts cannot change billing preferences.",
-        )
-
     oauth_crm = _user_has_oauth_crm_connection(current_user.id, db)
-    monthly_ok = _user_can_manage_monthly_billing(current_user, db)
-    wants_monthly = (
-        payload.billing_mode == BILLING_MODE_MONTHLY
-        if payload.billing_mode is not None
-        else user_uses_monthly_billing(current_user)
+    wants_auto = (
+        payload.auto_order_enabled
+        if payload.auto_order_enabled is not None
+        else bool(current_user.auto_order_enabled)
     )
 
-    updating_limit = "max_spending_cents" in payload.model_fields_set
-    if wants_monthly and not monthly_ok:
-        raise HTTPException(
-            status_code=400,
-            detail="Connect Salesforce or HubSpot before enabling monthly billing.",
-        )
-    if payload.auto_order_enabled and not oauth_crm:
+    if wants_auto and not oauth_crm:
         raise HTTPException(
             status_code=400,
             detail="Connect Salesforce or HubSpot before enabling auto-order.",
         )
-    if updating_limit and not monthly_ok:
-        raise HTTPException(
-            status_code=400,
-            detail="Connect Salesforce or HubSpot before setting a max spending limit.",
-        )
-
-    if payload.billing_mode is not None:
-        if payload.billing_mode == BILLING_MODE_MONTHLY and not user_has_saved_payment_method(
-            current_user
-        ):
-            raise HTTPException(
-                status_code=400,
-                detail="Add a payment method before enabling monthly billing.",
-            )
-        current_user.billing_mode = payload.billing_mode
-
-    if payload.auto_order_gift_id is not None:
-        current_user.auto_order_gift_id = payload.auto_order_gift_id
 
     if payload.auto_order_enabled is not None:
-        if payload.auto_order_enabled:
-            gift_id = current_user.auto_order_gift_id
-            if gift_id not in AUTO_ORDER_GIFT_IDS:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Choose a 4-cookie or 12-cookie pack before enabling auto-order.",
-                )
         current_user.auto_order_enabled = payload.auto_order_enabled
-
-    if updating_limit:
-        current_user.max_spending_cents = payload.max_spending_cents
-        current_user.spending_limit_notified_at = None
 
     db.add(current_user)
     db.commit()
@@ -1515,37 +1658,47 @@ def update_billing_prefs(
     return _me_response(current_user, db)
 
 
-@app.post("/auth/me/billing/setup-payment-method")
-def setup_billing_payment_method(
+@app.get("/auth/me/card", response_model=SavedCardResponse)
+def get_my_card(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict[str, str]:
-    if current_user.role == "guest":
-        raise HTTPException(
-            status_code=403,
-            detail="Guest accounts cannot save a payment method.",
-        )
-    if not _user_can_manage_monthly_billing(current_user, db):
-        raise HTTPException(
-            status_code=400,
-            detail="Connect Salesforce or HubSpot before saving a card for monthly billing.",
-        )
-    setup_url = create_setup_checkout_session(current_user, db)
-    return {"setup_url": setup_url}
+) -> SavedCardResponse:
+    card = saved_card(current_user)
+    if card is None:
+        return SavedCardResponse()
+    return SavedCardResponse(label=card.label, gifts_waiting=count_unpaid_orders(card, db))
 
 
-@app.post("/auth/me/billing/pay-balance")
-def pay_monthly_balance(
+@app.post("/auth/me/card/setup", response_model=CardSetupResponse)
+def set_up_my_card(
+    request: Request,
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict:
-    if current_user.role == "guest":
-        raise HTTPException(
-            status_code=403,
-            detail="Guest accounts cannot pay a monthly balance.",
-        )
-    # Allow payoff even after switching back to per_order while owed orders remain.
-    return charge_owed_balance(current_user, db, notify_on_failure=False)
+) -> CardSetupResponse:
+    """Open the card form. Makes no charge."""
+    _enforce_card_setup_rate_limit(request, current_user)
+    return CardSetupResponse(**start_card_setup(current_user, db))
+
+
+@app.put("/auth/me/card", response_model=SavedCardResponse)
+def save_my_card(
+    payload: SaveCardRequest,
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> SavedCardResponse:
+    """Save the card from a finished form, replacing any saved one. Makes no charge."""
+    card = confirm_card(current_user, payload.setup_intent_id)
+    save_card(current_user, card, db)
+    return SavedCardResponse(label=card.label)
+
+
+@app.delete("/auth/me/card", response_model=SavedCardResponse)
+def delete_my_card(
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> SavedCardResponse:
+    remove_saved_card(current_user, db)
+    return SavedCardResponse()
 
 
 @app.get("/auth/me/avatar")
@@ -1601,30 +1754,6 @@ def delete_my_avatar(
     return _me_response(current_user, db)
 
 
-@app.post("/auth/me/password")
-def change_my_password(
-    payload: ChangePasswordRequest,
-    current_user: UserModel = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> dict[str, str]:
-    if current_user.role == "guest":
-        raise HTTPException(
-            status_code=403,
-            detail="Guest accounts cannot change a password.",
-        )
-    if not verify_password(payload.current_password, current_user.password_hash):
-        raise HTTPException(status_code=400, detail="Current password is incorrect.")
-    if payload.current_password == payload.new_password:
-        raise HTTPException(
-            status_code=400,
-            detail="New password must be different from the current password.",
-        )
-    current_user.password_hash = hash_password(payload.new_password)
-    db.add(current_user)
-    db.commit()
-    return {"message": "Password updated."}
-
-
 @app.post("/billing/webhook")
 async def stripe_webhook(request: Request, db: Session = Depends(get_db)) -> dict[str, bool]:
     ensure_stripe_webhook_configured()
@@ -1640,11 +1769,11 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)) -> dic
         # Raised by construct_event when the request body is not valid JSON.
         raise HTTPException(status_code=400, detail="Invalid Stripe webhook payload.")
 
-    if event["type"] == "checkout.session.completed":
-        fulfill_order_from_checkout_session(event["data"]["object"], db)
-    elif event["type"] == "payment_intent.canceled":
-        # Stripe drops uncaptured authorizations (~7 days); keep local state in sync.
-        expire_authorization_for_payment_intent(event["data"]["object"], db)
+    event_type, payload_object = event["type"], event["data"]["object"]
+    if event_type in {"checkout.session.completed", "checkout.session.async_payment_succeeded"}:
+        log_late_checkout_payment(payload_object)
+    elif event_type == "payment_intent.succeeded":
+        payment_succeeded_at_stripe(payload_object, db)
 
     return {"received": True}
 
@@ -1924,138 +2053,227 @@ def delete_note_template(
     db.commit()
 
 
-@app.post("/gift-orders", response_model=GiftOrderCreateResponse, status_code=201)
+@app.post("/gift-orders", response_model=GiftOrderResponse, status_code=201)
 def create_gift_order(
     payload: GiftOrderCreateRequest,
     request: Request,
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> GiftOrderCreateResponse:
+) -> GiftOrderResponse:
+    """Create a draft gift. The seller places it at its ``review_url``."""
     _enforce_order_create_rate_limit(request, current_user)
-    if not is_known_gift(payload.gift_id.strip()):
-        raise HTTPException(status_code=400, detail="Unknown gift selection.")
+    order = _new_gift(payload, current_user, db)
+    db.add(order)
+    db.commit()
+    db.refresh(order)
+    return _gift_order_response(order, include_analytics=True)
 
+
+def _new_gift(
+    payload: GiftOrderCreateRequest, current_user: UserModel, db: Session
+) -> GiftOrderModel:
+    """Check what the seller entered. Saves nothing."""
     prospect = db.get(ProspectModel, payload.prospect_id)
     if not prospect or prospect.owner_user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Prospect not found.")
 
-    monthly = (
-        user_uses_monthly_billing(current_user)
-        and user_has_saved_payment_method(current_user)
-    )
-
     if payload.request_recipient_address:
-        if current_user.role == "guest":
-            raise HTTPException(
-                status_code=403,
-                detail="Guest accounts cannot request a shipping address from the recipient.",
-            )
-        token, expires_at = _mint_address_request_token()
-        redeem_code = _mint_redeem_code(db)
-        order = GiftOrderModel(
-            owner_user_id=current_user.id,
-            prospect_id=payload.prospect_id,
-            gift_id=payload.gift_id.strip(),
-            recipient_name=payload.recipient_name.strip(),
-            **empty_shipping_address_values(),
-            recipient_email=(
-                str(payload.recipient_email).strip().lower()
-                if payload.recipient_email
-                else None
-            ),
-            note=payload.note.strip(),
-            status="no_address",
-            payment_status="pending",
-            address_request_token=token,
-            redeem_code=redeem_code,
-            address_request_expires_at=expires_at,
-            # Email is sent after Stripe authorization succeeds — or immediately for monthly.
-            address_request_sent_at=None,
-            address_requested=True,
+        address_values = empty_shipping_address_values()
+    else:
+        address_values = shipping_address_values(
+            parts=parts_from_shipping_payload(payload),
+            blob=payload.shipping_address,
         )
-        db.add(order)
-        db.commit()
-        db.refresh(order)
 
-        if monthly:
-            try:
-                order = prepare_monthly_owed_order(order, db)
-            except HTTPException:
-                db.delete(order)
-                db.commit()
-                raise
-            response = _gift_order_response(
-                order, include_analytics=True
-            )
-            return GiftOrderCreateResponse(**response.model_dump(), checkout_url=None)
-
-        try:
-            checkout_url = create_checkout_session_for_order(
-                order,
-                current_user,
-                db,
-                origin=request.headers.get("origin"),
-            )
-        except HTTPException:
-            db.delete(order)
-            db.commit()
-            raise
-
-        db.refresh(order)
-        response = _gift_order_response(
-                order, include_analytics=True
-            )
-        return GiftOrderCreateResponse(**response.model_dump(), checkout_url=checkout_url)
-
-    address_values = shipping_address_values(
-        parts=parts_from_shipping_payload(payload),
-        blob=payload.shipping_address,
-    )
-    order = GiftOrderModel(
+    return GiftOrderModel(
         owner_user_id=current_user.id,
         prospect_id=payload.prospect_id,
-        gift_id=payload.gift_id.strip(),
+        gift_id=GIFT_ID,
         recipient_name=payload.recipient_name.strip(),
         **address_values,
+        recipient_email=(
+            str(payload.recipient_email).strip().lower()
+            if payload.request_recipient_address and payload.recipient_email
+            else None
+        ),
         note=payload.note.strip(),
-        status="pending_payment",
-        payment_status="pending",
+        address_requested=payload.request_recipient_address,
     )
-    db.add(order)
-    db.commit()
-    db.refresh(order)
 
-    if monthly:
-        try:
-            order = prepare_monthly_owed_order(order, db)
-        except HTTPException:
-            db.delete(order)
-            db.commit()
-            raise
-        response = _gift_order_response(
-                order, include_analytics=True
+
+def _review_response(
+    orders: list[GiftOrderModel],
+    user: UserModel,
+    db: Session,
+    promo: PromoCodeModel | None = None,
+) -> ReviewResponse:
+    drafts = [order for order in orders if order.status == "draft"]
+    if drafts:
+        state, orders = "draft", drafts
+        prices = [gift_price(order.gift_id) for order in orders]
+        total = sum(discounted(price, promo) for price in prices)
+    else:
+        # Placed orders already have their final price.
+        promo = None
+        failed = orders_needing_card(orders, db)
+        if failed:
+            state, orders = "needs_card", failed
+        else:
+            state = "canceled" if all(o.status == "canceled" for o in orders) else "placed"
+        prices = [order.price_cents or 0 for order in orders]
+        total = sum(prices)
+    card = saved_card(user) if state in {"draft", "needs_card"} else None
+    prospect_emails = dict(
+        db.execute(
+            select(ProspectModel.id, ProspectModel.email).where(
+                ProspectModel.id.in_([order.prospect_id for order in orders])
             )
-        return GiftOrderCreateResponse(**response.model_dump(), checkout_url=None)
+        ).tuples().all()
+    )
+    return ReviewResponse(
+        state=state,
+        gifts=[
+            ReviewGift(
+                id=order.id,
+                gift_id=order.gift_id,
+                recipient_name=order.recipient_name,
+                recipient_email=order.recipient_email,
+                prospect_email=prospect_emails.get(order.prospect_id),
+                shipping_address=order.shipping_address,
+                note=order.note,
+                status=order.status,
+                price_cents=price,
+                needs_approval=payment_details(order, db).problem == APPROVAL
+                if order.status == "needs_card"
+                else False,
+            )
+            for order, price in zip(orders, prices, strict=True)
+        ],
+        total_cents=total,
+        promo_code=promo.code if promo else None,
+        discount_cents=sum(prices) - total,
+        card_label=card.label if card else None,
+    )
 
-    try:
-        checkout_url = create_checkout_session_for_order(
-            order,
-            current_user,
-            db,
-            origin=request.headers.get("origin"),
+
+def _chosen_card(payload: PlaceOrderRequest, user: UserModel) -> Card:
+    """The card the seller typed in or, if they didn't, the saved one they were shown."""
+    if payload.setup_intent_id:
+        return confirm_card(user, payload.setup_intent_id)
+    card = saved_card(user)
+    if card is None:
+        raise HTTPException(status_code=400, detail="Please add a card first.")
+    if card.label != payload.card_label:
+        raise HTTPException(
+            status_code=409,
+            detail="Your saved card changed since you opened this page. Please check it again.",
         )
-    except HTTPException:
-        # Checkout could not be created (e.g. Stripe not configured). Don't leave
-        # behind an unpayable pending order.
-        db.delete(order)
-        db.commit()
-        raise
+    return card
 
-    db.refresh(order)
-    response = _gift_order_response(
-                order, include_analytics=True
-            )
-    return GiftOrderCreateResponse(**response.model_dump(), checkout_url=checkout_url)
+
+def _save_chosen_card(
+    payload: PlaceOrderRequest, card: Card, user: UserModel, db: Session
+) -> None:
+    if payload.setup_intent_id and payload.save_card:
+        save_card(user, card, db)
+
+
+@app.get("/order-quote", response_model=OrderQuoteResponse)
+def quote_order_form(
+    promo_code: str | None = Query(default=None, max_length=100),
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> OrderQuoteResponse:
+    """The price and saved card for a gift the seller is still filling in. Saves nothing."""
+    promo = find_promo_code(promo_code, current_user, db)
+    price = gift_price(GIFT_ID)
+    total = discounted(price, promo)
+    card = saved_card(current_user)
+    return OrderQuoteResponse(
+        total_cents=total,
+        promo_code=promo.code if promo else None,
+        discount_cents=price - total,
+        card_label=card.label if card else None,
+    )
+
+
+@app.post("/gift-orders/place", response_model=PlaceGiftResponse)
+def place_gift(
+    payload: PlaceGiftRequest,
+    request: Request,
+    background: BackgroundTasks,
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> PlaceGiftResponse:
+    """Create and place a gift from the order form, or do neither. Makes no charge."""
+    _enforce_order_create_rate_limit(request, current_user)
+    order = _new_gift(payload.gift, current_user, db)
+    same = find_same_order(order, db)
+    if same:
+        return PlaceGiftResponse(order_id=same.id)
+    promo = find_promo_code(payload.promo_code, current_user, db)
+    card = _chosen_card(payload, current_user)
+    db.add(order)
+    db.flush()
+    # Saves the order too. If this refuses, nothing is saved.
+    placed = place_orders(
+        [order], card=card, expected_total_cents=payload.total_cents, db=db, promo=promo
+    )
+    _save_chosen_card(payload, card, current_user, db)
+    background.add_task(send_address_requests, placed)
+    background.add_task(tell_team_orders_placed, placed)
+    return PlaceGiftResponse(order_id=order.id)
+
+
+@app.get("/reviews/{numbers}", response_model=ReviewResponse)
+def get_review(
+    numbers: str,
+    promo_code: str | None = Query(default=None, max_length=100),
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ReviewResponse:
+    """The orders in a review link: one number, or several separated by commas."""
+    orders = orders_to_review(numbers, current_user, db)
+    promo = find_promo_code(promo_code, current_user, db)
+    return _review_response(orders, current_user, db, promo)
+
+
+@app.post("/reviews/{numbers}/place", response_model=ReviewResponse)
+def place_reviewed_orders(
+    numbers: str,
+    payload: PlaceOrderRequest,
+    background: BackgroundTasks,
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ReviewResponse:
+    """Place the orders. Makes no charge: each gift is charged when we send it."""
+    orders = orders_to_review(numbers, current_user, db)
+    promo = find_promo_code(payload.promo_code, current_user, db)
+    card = _chosen_card(payload, current_user)
+    placed = place_orders(
+        orders, card=card, expected_total_cents=payload.total_cents, db=db, promo=promo
+    )
+    if placed:
+        _save_chosen_card(payload, card, current_user, db)
+        background.add_task(send_address_requests, placed)
+        background.add_task(tell_team_orders_placed, placed)
+    return _review_response(orders, current_user, db)
+
+
+@app.post("/reviews/{numbers}/card", response_model=ReviewResponse)
+def change_order_card(
+    numbers: str,
+    payload: PlaceOrderRequest,
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ReviewResponse:
+    """Use another card for orders whose card didn't work. Makes no charge."""
+    orders = orders_to_review(numbers, current_user, db)
+    card = _chosen_card(payload, current_user)
+    ready = change_card(orders, card=card, expected_total_cents=payload.total_cents, db=db)
+    if ready:
+        _save_chosen_card(payload, card, current_user, db)
+    return _review_response(orders, current_user, db)
 
 
 @app.get("/gift-orders/import/template")
@@ -2097,18 +2315,11 @@ async def import_gift_orders_csv(
 ) -> GiftOrderImportResponse:
     """Create multiple cookie orders from a CSV upload.
 
-    Columns: Name, Email, Cookies (4 or 12), Note: 150 char (optional), Address
+    Columns: Name, Email, Note: 150 char (optional), Address
     (optional). Blank comments use the default gift note. Rows without an
-    address request shipping from the recipient via email after payment is
-    authorized. Guests cannot import.
+    address request shipping from the recipient.
     """
     _enforce_order_create_rate_limit(request, current_user)
-    if current_user.role == "guest":
-        raise HTTPException(
-            status_code=403,
-            detail="Guest accounts cannot import orders. Please create an account.",
-        )
-
     filename = (file.filename or "").strip().lower()
     raw = await file.read()
     if not raw:
@@ -2136,145 +2347,39 @@ async def import_gift_orders_csv(
             },
         )
 
-    created: list[GiftOrderCreateResponse] = []
     staged_orders: list[GiftOrderModel] = []
-    batch_checkout_url: str | None = None
-    monthly = (
-        user_uses_monthly_billing(current_user)
-        and user_has_saved_payment_method(current_user)
+    for row in parsed_rows:
+        prospect, _ = _find_or_create_prospect(
+            owner=current_user,
+            name=row.recipient_name,
+            email=row.recipient_email
+            or f"import-{token_urlsafe(8).lower()}@{IMPORT_NO_EMAIL_DOMAIN}",
+            db=db,
+        )
+        address_values = (
+            empty_shipping_address_values()
+            if row.request_recipient_address
+            else shipping_address_values(parts=row.address_parts, blob=row.shipping_address)
+        )
+        staged_orders.append(
+            GiftOrderModel(
+                owner_user_id=current_user.id,
+                prospect_id=prospect.id,
+                gift_id=row.gift_id,
+                recipient_name=row.recipient_name,
+                **address_values,
+                recipient_email=row.recipient_email,
+                note=row.note,
+                address_requested=row.request_recipient_address,
+            )
+        )
+    db.add_all(staged_orders)
+    db.commit()
+
+    return GiftOrderImportResponse(
+        created=[_gift_order_response(order, include_analytics=True) for order in staged_orders],
+        review_url=review_url(staged_orders),
     )
-
-    try:
-        for row in parsed_rows:
-            prospect, _ = _find_or_create_prospect(
-                owner=current_user,
-                name=row.recipient_name,
-                email=row.recipient_email
-                or f"import-{token_urlsafe(8).lower()}@{IMPORT_NO_EMAIL_DOMAIN}",
-                db=db,
-            )
-            if row.request_recipient_address:
-                token, expires_at = _mint_address_request_token()
-                order = GiftOrderModel(
-                    owner_user_id=current_user.id,
-                    prospect_id=prospect.id,
-                    gift_id=row.gift_id,
-                    recipient_name=row.recipient_name,
-                    **empty_shipping_address_values(),
-                    recipient_email=row.recipient_email,
-                    note=row.note,
-                    status="no_address",
-                    payment_status="pending",
-                    address_request_token=token,
-                    redeem_code=_mint_redeem_code(db),
-                    address_request_expires_at=expires_at,
-                    address_request_sent_at=None,
-                    address_requested=True,
-                )
-            else:
-                order = GiftOrderModel(
-                    owner_user_id=current_user.id,
-                    prospect_id=prospect.id,
-                    gift_id=row.gift_id,
-                    recipient_name=row.recipient_name,
-                    **shipping_address_values(
-                        parts=row.address_parts,
-                        blob=row.shipping_address,
-                    ),
-                    recipient_email=row.recipient_email,
-                    note=row.note,
-                    status="pending_payment",
-                    payment_status="pending",
-                )
-            db.add(order)
-            staged_orders.append(order)
-
-        db.commit()
-        for order in staged_orders:
-            db.refresh(order)
-
-        checkout_by_id: dict[int, str | None] = {}
-
-        if monthly:
-            assert_spending_limit_allows(
-                current_user,
-                db,
-                additional_gift_ids=[order.gift_id for order in staged_orders],
-                blocked_recipient_names=[
-                    order.recipient_name for order in staged_orders
-                ],
-            )
-            # One ops digest for the whole CSV — including rows still waiting
-            # on a recipient address — instead of one email per line.
-            notify_each = len(staged_orders) == 1
-            for order in staged_orders:
-                order = prepare_monthly_owed_order(
-                    order, db, notify_ops=notify_each
-                )
-                checkout_by_id[order.id] = None
-            if not notify_each:
-                from .fulfillment import dispatch_queued_fulfillment_batch
-
-                batch_items = []
-                for order in staged_orders:
-                    db.refresh(order)
-                    prospect = db.get(ProspectModel, order.prospect_id)
-                    if prospect is not None:
-                        batch_items.append((order, prospect))
-                dispatch_queued_fulfillment_batch(
-                    batch_items, owner=current_user, db=db
-                )
-        else:
-            known_address = [
-                o
-                for o in staged_orders
-                if o.status == "pending_payment" and o.shipping_address
-            ]
-            needs_address = [o for o in staged_orders if o.status == "no_address"]
-
-            if known_address:
-                batch_checkout_url = create_checkout_session_for_orders(
-                    known_address,
-                    current_user,
-                    db,
-                    origin=request.headers.get("origin"),
-                )
-                for order in known_address:
-                    db.refresh(order)
-                    checkout_by_id[order.id] = batch_checkout_url
-
-            for order in needs_address:
-                checkout_url = create_checkout_session_for_order(
-                    order,
-                    current_user,
-                    db,
-                    origin=request.headers.get("origin"),
-                )
-                db.refresh(order)
-                checkout_by_id[order.id] = checkout_url
-
-        for order in staged_orders:
-            db.refresh(order)
-            response = _gift_order_response(
-                order, include_analytics=True
-            )
-            created.append(
-                GiftOrderCreateResponse(
-                    **response.model_dump(),
-                    checkout_url=checkout_by_id.get(order.id),
-                )
-            )
-    except Exception:
-        # Roll back any orders created for this batch so a failed Stripe setup
-        # does not leave unpaid orphans behind.
-        for order in staged_orders:
-            db_order = db.get(GiftOrderModel, order.id) if order.id else None
-            if db_order:
-                db.delete(db_order)
-        db.commit()
-        raise
-
-    return GiftOrderImportResponse(created=created, batch_checkout_url=batch_checkout_url)
 
 
 def _submit_shipping_for_order(
@@ -2291,11 +2396,6 @@ def _submit_shipping_for_order(
             note=order.note,
             already_submitted=True,
         )
-    if order.payment_status not in {"authorized", "owed"}:
-        raise HTTPException(
-            status_code=400,
-            detail="This gift is not ready for an address yet. Please try again later.",
-        )
 
     address_values = shipping_address_values(
         parts=parts_from_shipping_payload(payload),
@@ -2305,15 +2405,12 @@ def _submit_shipping_for_order(
     if payload.recipient_name:
         values["recipient_name"] = payload.recipient_name.strip()
 
-    payment_status = order.payment_status
-
     # Atomic claim: only one concurrent submit can transition no_address → address set.
     result = db.execute(
         update(GiftOrderModel)
         .where(
             GiftOrderModel.id == order.id,
             GiftOrderModel.status == "no_address",
-            GiftOrderModel.payment_status == payment_status,
             or_(
                 GiftOrderModel.shipping_address.is_(None),
                 GiftOrderModel.shipping_address == "",
@@ -2321,8 +2418,8 @@ def _submit_shipping_for_order(
         )
         .values(**values)
     )
-    db.commit()
     if result.rowcount == 0:
+        db.rollback()
         db.refresh(order)
         return AddressRequestPublicResponse(
             recipient_name=order.recipient_name,
@@ -2333,37 +2430,14 @@ def _submit_shipping_for_order(
 
     db.refresh(order)
 
-    if payment_status == "owed":
-        order = queue_owed_order_for_fulfillment(order, db)
-        record_address_outcome(order, "submit", channel, db)
-        _clear_address_request_token(order)
-        db.add(order)
-        db.commit()
-        db.refresh(order)
-        return AddressRequestPublicResponse(
-            recipient_name=order.recipient_name,
-            gift_id=order.gift_id,
-            note=order.note,
-            already_submitted=True,
-        )
-
-    try:
-        # Capture the held payment now that we have a ship-to address.
-        order = capture_authorized_order(order, db)
-    except HTTPException:
-        # Keep the link usable if capture fails (e.g. expired auth hold).
-        apply_shipping_address(order, empty_shipping_address_values())
-        db.add(order)
-        db.commit()
-        raise
-
-    # One-time link: clear token/code after successful capture so PII is not re-fetchable.
-    # Buyer receipt is sent from mark_order_paid (via capture_authorized_order).
+    receive_address(order, db)
+    # One-time link: clear token/code so PII is not re-fetchable.
     record_address_outcome(order, "submit", channel, db)
     _clear_address_request_token(order)
     db.add(order)
     db.commit()
     db.refresh(order)
+    tell_team_address_arrived(order, db)
 
     return AddressRequestPublicResponse(
         recipient_name=order.recipient_name,
@@ -2383,10 +2457,6 @@ def _decline_gift_order(
             note=order.note,
             already_submitted=True,
         )
-    close_checkout_before_cancel(order, db)
-    if order.payment_status == "authorized":
-        cancel_payment_authorization(order)
-
     order.payment_status = "canceled"
     order.status = "canceled"
     record_address_outcome(order, "decline", channel, db)
@@ -2397,6 +2467,7 @@ def _decline_gift_order(
 
     owner = db.get(UserModel, order.owner_user_id)
     if owner:
+        delete_card_if_unneeded(owner, order.stripe_payment_method_id, db)
         send_orderer_gift_declined(
             order_id=order.id,
             orderer_email=owner.email,
@@ -2525,27 +2596,6 @@ def decline_redeem_request(code: str, db: Session = Depends(get_db)) -> AddressR
     return _decline_gift_order(order, db, channel="redeem")
 
 
-@app.post("/gift-orders/{order_id}/checkout", response_model=StripeCheckoutResponse)
-def checkout_gift_order(
-    order_id: int,
-    request: Request,
-    current_user: UserModel = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> StripeCheckoutResponse:
-    _enforce_order_create_rate_limit(request, current_user)
-    order = db.get(GiftOrderModel, order_id)
-    if not order or order.owner_user_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Gift order not found.")
-
-    checkout_url = create_checkout_session_for_order(
-        order,
-        current_user,
-        db,
-        origin=request.headers.get("origin"),
-    )
-    return StripeCheckoutResponse(checkout_url=checkout_url)
-
-
 @app.get("/gift-orders", response_model=list[GiftOrderResponse])
 def list_gift_orders(
     current_user: UserModel = Depends(get_current_user),
@@ -2563,37 +2613,15 @@ def list_gift_orders(
 
 
 @app.get("/gift-orders/expired-holds", response_model=list[GiftOrderResponse])
-def list_expired_hold_orders(
+def list_expired_address_request_orders(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[GiftOrderResponse]:
-    records = list_expired_address_holds(current_user.id, db)
+    records = list_expired_address_requests(current_user.id, db)
     return [
         _gift_order_response(record, include_analytics=True)
         for record in records
     ]
-
-
-@app.post("/gift-orders/{order_id}/resend-address", response_model=GiftOrderCreateResponse)
-def resend_gift_order_address(
-    order_id: int,
-    request: Request,
-    current_user: UserModel = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> GiftOrderCreateResponse:
-    _enforce_order_create_rate_limit(request, current_user)
-    order, checkout_url = resend_address_request(
-        order_id,
-        current_user,
-        db,
-        origin=request.headers.get("origin"),
-    )
-    return GiftOrderCreateResponse(
-        **_gift_order_response(
-            order, include_analytics=True
-        ).model_dump(),
-        checkout_url=checkout_url,
-    )
 
 
 @app.get("/gift-orders/{order_id}", response_model=GiftOrderResponse)
@@ -2605,8 +2633,94 @@ def get_gift_order(
     order = db.get(GiftOrderModel, order_id)
     if not order or order.owner_user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Gift order not found.")
-    order = sync_order_payment_from_stripe(order, db)
-    return _gift_order_response(order, include_analytics=True)
+    return _gift_order_response(
+        order, include_analytics=True, payment=payment_details(order, db)
+    )
+
+
+def _get_own_order(order_id: int, user: UserModel, db: Session) -> GiftOrderModel:
+    return orders_to_review(str(order_id), user, db)[0]
+
+
+@app.post("/gift-orders/{order_id}/approval", response_model=ApprovalResponse)
+def start_approval(
+    order_id: int,
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ApprovalResponse:
+    """Let the seller approve, with their bank, the charge our team already started."""
+    return ApprovalResponse(**approval_details(_get_own_order(order_id, current_user, db)))
+
+
+@app.post("/gift-orders/{order_id}/approval/check", status_code=204)
+def finish_approval(
+    order_id: int,
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    check_approval(_get_own_order(order_id, current_user, db), db)
+
+
+def _promo_code_response(promo: PromoCodeModel, order_count: int) -> PromoCodeResponse:
+    expires_at = promo.expires_at
+    if expires_at and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=UTC)
+    return PromoCodeResponse(
+        id=promo.id,
+        code=promo.code,
+        discount_percentage=promo.discount_percentage,
+        expires_at=expires_at,
+        is_active=expires_at is None or expires_at > datetime.now(UTC),
+        order_count=order_count,
+    )
+
+
+@app.get("/admin/promo-codes", response_model=list[PromoCodeResponse])
+def admin_list_promo_codes(
+    _admin: UserModel = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> list[PromoCodeResponse]:
+    counts = order_counts(db)
+    codes = db.scalars(select(PromoCodeModel).order_by(PromoCodeModel.id.desc()))
+    return [_promo_code_response(promo, counts.get(promo.id, 0)) for promo in codes]
+
+
+@app.post("/admin/promo-codes", response_model=PromoCodeResponse, status_code=201)
+def admin_create_promo_code(
+    payload: PromoCodeCreateRequest,
+    _admin: UserModel = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> PromoCodeResponse:
+    promo = PromoCodeModel(
+        code=payload.code.upper(),
+        discount_percentage=payload.discount_percentage,
+        expires_at=payload.expires_at,
+    )
+    db.add(promo)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409, detail=f"{payload.code.upper()} already exists."
+        ) from exc
+    return _promo_code_response(promo, 0)
+
+
+@app.patch("/admin/promo-codes/{promo_code_id}", response_model=PromoCodeResponse)
+def admin_update_promo_code(
+    promo_code_id: int,
+    payload: PromoCodeUpdateRequest,
+    _admin: UserModel = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> PromoCodeResponse:
+    """Change when a code ends. Its percentage can't change, so past orders stay true."""
+    promo = db.get(PromoCodeModel, promo_code_id)
+    if not promo:
+        raise HTTPException(status_code=404, detail="Promo code not found.")
+    promo.expires_at = payload.expires_at
+    db.commit()
+    return _promo_code_response(promo, order_counts(db).get(promo.id, 0))
 
 
 @app.get("/admin/gift-orders", response_model=list[AdminGiftOrderResponse])
@@ -2651,6 +2765,8 @@ def admin_get_gift_order(
         owner,
         prospect,
         include_analytics=order.owner_user_id == _admin.id,
+        payment=payment_details(order, db),
+        promo=db.get(PromoCodeModel, order.promo_code_id) if order.promo_code_id else None,
     )
 
 
@@ -2663,7 +2779,7 @@ def _admin_apply_shipping_address(
     payload: AdminOrderUpdateRequest,
     db: Session,
 ) -> GiftOrderModel:
-    """Set or correct ship-to. Capture / queue when the order was waiting on address."""
+    """Set or correct ship-to. An order waiting on its address moves on."""
     if order.status == "canceled":
         raise HTTPException(
             status_code=400,
@@ -2678,45 +2794,33 @@ def _admin_apply_shipping_address(
         raise HTTPException(status_code=400, detail=MISSING_ADDRESS_MESSAGE)
 
     was_waiting = order.status == "no_address" and not (order.shipping_address or "").strip()
-    payment_status = order.payment_status
     apply_shipping_address(order, values)
+    if was_waiting:
+        receive_address(order, db)
+        _clear_address_request_token(order)
     db.add(order)
     db.commit()
     db.refresh(order)
-
-    if not was_waiting:
-        return order
-
-    if payment_status == "owed":
-        order = queue_owed_order_for_fulfillment(order, db)
-        _clear_address_request_token(order)
-        db.add(order)
-        db.commit()
-        db.refresh(order)
-        return order
-
-    if payment_status == "authorized":
-        try:
-            order = capture_authorized_order(order, db)
-        except HTTPException:
-            apply_shipping_address(order, empty_shipping_address_values())
-            order.status = "no_address"
-            db.add(order)
-            db.commit()
-            raise
-        _clear_address_request_token(order)
-        db.add(order)
-        db.commit()
-        db.refresh(order)
-        return order
-
-    if payment_status == "pending":
-        order.status = "pending_payment"
-        _clear_address_request_token(order)
-        db.add(order)
-        db.commit()
-        db.refresh(order)
+    if was_waiting:
+        tell_team_address_arrived(order, db)
     return order
+
+
+@app.post("/admin/gift-orders/{order_id}/charge", response_model=AdminGiftOrderResponse)
+def admin_charge_gift_order(
+    order_id: int,
+    _admin: UserModel = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> AdminGiftOrderResponse:
+    """Charge the seller's card for one gift, right before placing its order.
+
+    This is the only place a charge starts. Pressing it again never charges twice.
+    """
+    order = db.get(GiftOrderModel, order_id)
+    if not order:
+        raise HTTPException(status_code=404, detail="Gift order not found.")
+    charge_gift(order, db)
+    return admin_get_gift_order(order_id, _admin, db)
 
 
 @app.patch("/admin/gift-orders/{order_id}", response_model=AdminGiftOrderResponse)
@@ -2736,28 +2840,26 @@ def admin_update_gift_order(
     if _admin_shipping_provided(payload):
         order = _admin_apply_shipping_address(order, payload, db)
 
-    if payload.status is not None:
-        # Unpaid orders stay in pre-pay statuses (or can be canceled). Paid
-        # orders — and monthly owed orders — move through fulfillment statuses.
-        unpaid_allowed = {"no_address", "pending_payment", "canceled"}
-        fulfillment_ok = order.payment_status in {"paid", "owed"}
-        if not fulfillment_ok and payload.status not in unpaid_allowed:
+    # The admin form always sends a status, so one that wasn't changed isn't a request.
+    if payload.status is not None and payload.status != previous_status:
+        # Unpaid orders move on by themselves; an admin can only cancel them.
+        is_paid = order.payment_status == "paid"
+        if not is_paid and payload.status != "canceled":
             raise HTTPException(
                 status_code=400,
                 detail="Order must be paid before it can move through fulfillment.",
             )
-        if fulfillment_ok and payload.status in {"no_address", "pending_payment"}:
+        if is_paid and payload.status in {"draft", "no_address", "ready", "needs_card"}:
             raise HTTPException(
                 status_code=400,
-                detail="Paid or monthly owed orders cannot return to a pre-payment status.",
+                detail="Paid orders cannot return to a pre-payment status.",
             )
-        if payload.status == "canceled":
-            close_checkout_before_cancel(order, db)
-        if payload.status == "canceled" and order.payment_status == "authorized":
-            cancel_payment_authorization(order)
-            order.payment_status = "canceled"
-            _clear_address_request_token(order)
-        order.status = payload.status
+        if is_paid:
+            if payload.status == "canceled":
+                _clear_address_request_token(order)
+            order.status = payload.status
+        else:
+            cancel_unpaid_gift(order, db)
     # Use fields_set so blank strings (stripped to None) still clear the column.
     if "tracking_number" in payload.model_fields_set:
         order.tracking_number = payload.tracking_number
@@ -2786,15 +2888,13 @@ def admin_update_gift_order(
         owner,
         prospect,
         include_analytics=order.owner_user_id == _admin.id,
+        payment=payment_details(order, db),
+        promo=db.get(PromoCodeModel, order.promo_code_id) if order.promo_code_id else None,
     )
 
 
-def _integration_response(
-    row: IntegrationConnectionModel,
-    *,
-    fallback_gift_id: str | None = None,
-) -> IntegrationConnectionResponse:
-    recipes = effective_stage_recipes(row, fallback_gift_id=fallback_gift_id)
+def _integration_response(row: IntegrationConnectionModel) -> IntegrationConnectionResponse:
+    recipes = effective_stage_recipes(row)
     return IntegrationConnectionResponse(
         id=row.id,
         provider=row.provider,
@@ -2809,14 +2909,6 @@ def _integration_response(
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
-
-
-def _require_registered_user(user: UserModel) -> None:
-    if user.role == "guest":
-        raise HTTPException(
-            status_code=403,
-            detail="Integrations are not available for guest accounts.",
-        )
 
 
 def _integration_event_response(
@@ -2841,14 +2933,13 @@ def list_integrations(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[IntegrationConnectionResponse]:
-    _require_registered_user(current_user)
     rows = db.scalars(
         select(IntegrationConnectionModel).where(
             IntegrationConnectionModel.owner_user_id == current_user.id
         )
     ).all()
     return [
-        _integration_response(row, fallback_gift_id=current_user.auto_order_gift_id)
+        _integration_response(row)
         for row in rows
     ]
 
@@ -2861,7 +2952,6 @@ def list_integration_events(
     limit: int = Query(default=20, ge=1, le=50),
 ) -> list[IntegrationEventResponse]:
     """Last N CRM journal events (stage hits + token expiry). Supports retryable filter."""
-    _require_registered_user(current_user)
     rows = list_crm_reminder_events(
         db,
         owner_user_id=current_user.id,
@@ -2889,7 +2979,6 @@ def retry_integration_event(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    _require_registered_user(current_user)
     event = db.get(CrmReminderEventModel, event_id)
     if not event or event.owner_user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Integration event not found.")
@@ -2900,7 +2989,6 @@ def retry_integration_event(
 def salesforce_connect(
     current_user: UserModel = Depends(get_current_user),
 ) -> SalesforceConnectResponse:
-    _require_registered_user(current_user)
     if not sf.salesforce_configured():
         raise HTTPException(
             status_code=503,
@@ -2947,7 +3035,6 @@ def update_integration(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> IntegrationConnectionResponse:
-    _require_registered_user(current_user)
     row = db.get(IntegrationConnectionModel, connection_id)
     if not row or row.owner_user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Integration not found.")
@@ -2965,7 +3052,7 @@ def update_integration(
     row.updated_at = datetime.now(UTC)
     db.commit()
     db.refresh(row)
-    return _integration_response(row, fallback_gift_id=current_user.auto_order_gift_id)
+    return _integration_response(row)
 
 
 @app.delete("/integrations/{connection_id}", response_model=IntegrationConnectionResponse)
@@ -2974,11 +3061,10 @@ def disconnect_integration(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> IntegrationConnectionResponse:
-    _require_registered_user(current_user)
     row = db.get(IntegrationConnectionModel, connection_id)
     if not row or row.owner_user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Integration not found.")
-    response = _integration_response(row, fallback_gift_id=current_user.auto_order_gift_id)
+    response = _integration_response(row)
     db.delete(row)
     db.commit()
     return response
@@ -3044,7 +3130,6 @@ def salesforce_sync(
     db: Session = Depends(get_db),
 ) -> dict:
     """Poll Salesforce for recent Demo Completed opportunities (near-immediate fallback)."""
-    _require_registered_user(current_user)
     connection = db.scalar(
         select(IntegrationConnectionModel).where(
             IntegrationConnectionModel.owner_user_id == current_user.id,
@@ -3068,7 +3153,6 @@ def salesforce_check_setup(
     db: Session = Depends(get_db),
 ) -> IntegrationCheckSetupResponse:
     """Inspect Salesforce Opportunity metadata for Cookie_* fields and the trigger stage."""
-    _require_registered_user(current_user)
     if not sf.salesforce_configured():
         raise HTTPException(
             status_code=503,
@@ -3100,7 +3184,6 @@ def salesforce_check_setup(
 def hubspot_connect(
     current_user: UserModel = Depends(get_current_user),
 ) -> HubSpotConnectResponse:
-    _require_registered_user(current_user)
     if not hs.hubspot_configured():
         raise HTTPException(
             status_code=503,
@@ -3199,7 +3282,6 @@ def hubspot_sync(
     db: Session = Depends(get_db),
 ) -> dict:
     """Poll HubSpot for recent Demo Completed deals (near-immediate fallback)."""
-    _require_registered_user(current_user)
     connection = db.scalar(
         select(IntegrationConnectionModel).where(
             IntegrationConnectionModel.owner_user_id == current_user.id,
@@ -3223,7 +3305,6 @@ def hubspot_check_setup(
     db: Session = Depends(get_db),
 ) -> IntegrationCheckSetupResponse:
     """Inspect HubSpot deal metadata for cookie_* properties and the trigger stage."""
-    _require_registered_user(current_user)
     if not hs.hubspot_configured():
         raise HTTPException(
             status_code=503,

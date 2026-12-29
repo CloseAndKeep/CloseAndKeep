@@ -1,15 +1,28 @@
-"""What the AI is told about payment and the address email when an order is placed."""
+"""Placing an order in Claude: what the seller sees, agrees to, and what happens then."""
 
 from __future__ import annotations
 
 import pytest
+from sqlalchemy import func, select
+
+from conftest import place_order, save_card
+
+ASK = {"request_recipient_address": True}
+SHIP = {
+    "shipping_street": "123 Main St",
+    "shipping_city": "Austin",
+    "shipping_state": "TX",
+    "shipping_postal_code": "78701",
+}
 
 
 @pytest.fixture
-def call(mcp_headers, make_client, stripe_stub):
+def claude(mcp_headers, make_client, stripe_stub):
+    """Calls a tool as Claude, connected to the seller's account."""
+    stripe_stub.retrieved_price["unit_amount"] = 6400
     mcp_client = make_client()
 
-    def _call(name: str, arguments: dict) -> dict:
+    def _claude(name: str, arguments: dict) -> dict:
         res = mcp_client.post(
             "/mcp",
             headers=mcp_headers,
@@ -21,112 +34,185 @@ def call(mcp_headers, make_client, stripe_stub):
             },
         )
         assert res.status_code == 200, res.text
-        result = res.json()["result"]
-        assert result["isError"] is False, result
-        return result["structuredContent"]
+        return res.json()["result"]
 
-    return _call
+    return _claude
 
 
-@pytest.fixture
-def address_emails(monkeypatch) -> list[str]:
-    import app.stripe_payments as sp
-
-    sent: list[str] = []
-    monkeypatch.setattr(
-        sp, "send_recipient_address_request", lambda **kw: sent.append(kw["recipient_email"])
-    )
-    return sent
-
-
-@pytest.fixture
-def monthly_billing(auth_client) -> None:
-    from app.db import SessionLocal
-    from app.models import UserModel
-
-    with SessionLocal() as db:
-        user = db.get(UserModel, auth_client.get("/auth/me").json()["user_id"])
-        user.billing_mode = "monthly"
-        user.stripe_customer_id = "cus_test_123"
-        user.stripe_default_payment_method_id = "pm_test_card"
-        db.commit()
-
-
-def _place(call, prospect_id: int, **details) -> tuple[str, dict]:
-    """Draft and confirm; return the draft summary and the confirm result."""
-    draft = call(
+def _draft(claude, prospect_id: int, **details) -> dict:
+    result = claude(
         "draft_gift_order",
         {
             "prospect_id": prospect_id,
-            "gift_id": "cookies-4",
             "recipient_name": "Dana Buyer",
             "note": "Thanks for the demo!",
             **details,
         },
     )
-    return draft["summary"], call("confirm_gift_order", {"draft_id": draft["draft_id"]})
+    assert result["isError"] is False, result
+    return result["structuredContent"]
 
 
-ASK = {"request_recipient_address": True}
-SHIP = {
-    "shipping_street": "123 Main St",
-    "shipping_city": "Springfield",
-    "shipping_state": "IL",
-    "shipping_postal_code": "62704",
-}
+def _confirm(claude, draft: dict, **changes) -> dict:
+    agreed = {key: draft[key] for key in ("draft_id", "total_cents", "card_last4")}
+    return claude("confirm_gift_order", {**agreed, **changes})
 
 
-def test_address_request_with_checkout(call, prospect_id, stripe_stub, address_emails):
-    summary, placed = _place(call, prospect_id, **ASK)
-
-    assert placed["checkout_url"]
-    assert placed["message"] == (
-        "The recipient has not been emailed yet. They are emailed for a shipping address "
-        "once the seller finishes Stripe Checkout. Checkout places a hold on the card, not "
-        "a charge. The card is charged when the recipient gives an address. If they decline, "
-        "the hold is released."
-    )
-    assert (
-        "After confirm you will get a Stripe Checkout link. Checkout holds your card and then "
-        "the address email goes out. Your card is charged when they give an address."
-    ) in summary.splitlines()
-    # The facts behind the message.
-    assert address_emails == []
-    params = stripe_stub.session_create_calls[-1]
-    assert params["payment_intent_data"] == {"capture_method": "manual"}
+def _placed(result: dict) -> dict:
+    assert result["isError"] is False, result
+    return result["structuredContent"]
 
 
-def test_full_address_with_checkout(call, prospect_id, stripe_stub):
-    summary, placed = _place(call, prospect_id, **SHIP)
-
-    assert placed["checkout_url"]
-    assert placed["message"] == (
-        "The gift is not paid for yet. Paying on the Stripe Checkout link charges the card "
-        "right away, and the gift is then queued."
-    )
-    assert "After confirm you will get a Stripe Checkout link to pay." in summary.splitlines()
-    assert "payment_intent_data" not in stripe_stub.session_create_calls[-1]
+def _refused(result: dict) -> str:
+    assert result["isError"] is True, result
+    return result["content"][0]["text"]
 
 
-def test_address_request_with_monthly_billing(call, prospect_id, address_emails, monthly_billing):
-    summary, placed = _place(call, prospect_id, **ASK)
+def _gifts() -> int:
+    from app.db import SessionLocal
+    from app.models import GiftOrderModel
 
-    assert placed["checkout_url"] is None
-    assert placed["message"] == (
-        "Monthly billing is on, so there is no Checkout link. The recipient has been emailed "
-        "for a shipping address, and the gift is queued when they give one."
-    )
-    assert "confirming will email the recipient right away without a Stripe Checkout click" in summary
-    assert address_emails == ["dana@example.com"]
+    with SessionLocal() as db:
+        return db.scalar(select(func.count()).select_from(GiftOrderModel))
+
+
+# --- With a saved card -----------------------------------------------------
+
+
+def test_the_summary_shows_what_the_seller_agrees_to(
+    auth_client, claude, prospect_id, stripe_stub
+):
+    save_card(auth_client, stripe_stub)
+    draft = _draft(claude, prospect_id, **SHIP)
+
+    assert (draft["total_cents"], draft["card_last4"]) == (6400, "4242")
+    for part in (
+        "Dana Buyer",
+        "Total: $64.00.",
+        "Card: Visa ending in 4242. It's charged when we send the gift, not now.",
+        "you agree to our Terms of Service: http://localhost:3000/terms",
+        "Reply yes to place this order",
+    ):
+        assert part in draft["summary"]
+    assert _gifts() == 0
+
+
+def test_a_yes_places_the_order_and_charges_nothing(
+    auth_client, claude, prospect_id, stripe_stub, outbox
+):
+    save_card(auth_client, stripe_stub)
+    draft = _draft(claude, prospect_id, **SHIP)
+
+    placed = _placed(_confirm(claude, draft))
+
+    assert placed["placed"] is True
+    assert placed["order"]["status"] == "ready"
+    assert "Nothing has been charged yet" in placed["message"]
+    assert stripe_stub.payments == {}
+    assert [email["to"] for email in outbox] == [["team@example.com"]]
+
+
+def test_the_recipient_is_asked_for_the_address_once_it_is_placed(
+    auth_client, claude, prospect_id, stripe_stub, outbox
+):
+    save_card(auth_client, stripe_stub)
+    draft = _draft(claude, prospect_id, **ASK)
+    assert outbox == []
+
+    placed = _placed(_confirm(claude, draft))
+
     assert placed["order"]["status"] == "no_address"
+    assert sorted(email["to"] for email in outbox) == [["dana@example.com"], ["team@example.com"]]
 
 
-def test_full_address_with_monthly_billing(call, prospect_id, monthly_billing):
-    summary, placed = _place(call, prospect_id, **SHIP)
+def test_asking_for_the_address_wins_over_an_address(
+    auth_client, claude, prospect_id, stripe_stub
+):
+    save_card(auth_client, stripe_stub)
+    draft = _draft(claude, prospect_id, **SHIP, **ASK)
+    assert _placed(_confirm(claude, draft))["order"]["status"] == "no_address"
 
-    assert placed["checkout_url"] is None
-    assert placed["message"] == (
-        "Monthly billing is on; the gift was queued without a Checkout link."
-    )
-    assert "confirming will queue the gift without a Stripe Checkout click" in summary
-    assert placed["order"]["status"] == "queued"
+
+@pytest.mark.parametrize("changes", [{"total_cents": 100}, {"card_last4": "1111"}, {"card_last4": None}])
+def test_a_total_or_card_that_does_not_match_the_draft_is_refused(
+    auth_client, claude, prospect_id, stripe_stub, changes
+):
+    save_card(auth_client, stripe_stub)
+    draft = _draft(claude, prospect_id, **SHIP)
+
+    assert "doesn't match the draft" in _refused(_confirm(claude, draft, **changes))
+    assert _gifts() == 0
+    # The seller's yes still counts for what they saw.
+    assert _placed(_confirm(claude, draft))["placed"] is True
+
+
+def test_a_changed_card_needs_a_new_yes(auth_client, claude, prospect_id, stripe_stub):
+    save_card(auth_client, stripe_stub)
+    draft = _draft(claude, prospect_id, **SHIP)
+    save_card(auth_client, stripe_stub)  # Another card with the same last 4 digits.
+
+    assert "saved card changed" in _refused(_confirm(claude, draft))
+    assert _gifts() == 0
+
+
+def test_a_changed_price_needs_a_new_yes(auth_client, claude, prospect_id, stripe_stub):
+    from app.stripe_payments import _PRICE_CACHE
+
+    save_card(auth_client, stripe_stub)
+    draft = _draft(claude, prospect_id, **SHIP)
+    stripe_stub.retrieved_price["unit_amount"] = 7000
+    _PRICE_CACHE.clear()
+
+    assert "price changed" in _refused(_confirm(claude, draft))
+    assert _gifts() == 0
+
+
+def test_one_yes_places_one_order(auth_client, claude, prospect_id, stripe_stub):
+    save_card(auth_client, stripe_stub)
+    draft = _draft(claude, prospect_id, **SHIP)
+    _placed(_confirm(claude, draft))
+    assert "already used" in _refused(_confirm(claude, draft))
+    assert _gifts() == 1
+
+
+def test_link_stands_in_for_missing_digits(auth_client, claude, prospect_id, stripe_stub):
+    save_card(auth_client, stripe_stub, brand="link", last4="0000", wallet="link")
+    draft = _draft(claude, prospect_id, **SHIP)
+    assert draft["card_last4"] == "Link"
+    assert "Card: Link. " in draft["summary"]
+    assert _placed(_confirm(claude, draft))["placed"] is True
+
+
+# --- Without a saved card --------------------------------------------------
+
+
+def test_without_a_card_nothing_is_placed_until_the_seller_clicks(
+    auth_client, claude, prospect_id, stripe_stub, outbox
+):
+    draft = _draft(claude, prospect_id, **ASK)
+    assert draft["card_last4"] is None
+    assert "Card: none saved." in draft["summary"]
+
+    saved = _placed(_confirm(claude, draft))
+
+    assert saved["placed"] is False
+    assert "one link for all of them" in saved["message"]
+    assert "Not placed yet" in saved["message"]
+    assert saved["order"]["status"] == "draft"
+    assert outbox == []
+
+    # The link outlives the draft.
+    outbox.clear()
+    place_order(auth_client, stripe_stub, saved["review_url"])
+    assert ["dana@example.com"] in [email["to"] for email in outbox]
+
+
+def test_the_order_list_shows_what_was_charged(
+    auth_client, claude, admin_client, prospect_id, stripe_stub
+):
+    save_card(auth_client, stripe_stub)
+    placed = _placed(_confirm(claude, _draft(claude, prospect_id, **SHIP)))
+    admin_client.post(f"/admin/gift-orders/{placed['order']['id']}/charge")
+
+    [seen] = _placed(claude("list_gift_orders", {}))["orders"]
+    assert (seen["payment_status"], seen["price_cents"]) == ("paid", stripe_stub.charged[0])

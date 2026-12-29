@@ -71,6 +71,11 @@ const nextConfig = {
   async headers() {
     // Force download (not inline preview) — mobile browsers otherwise show raw text.
     return [
+      // The page opened from the emailed link must not pass its address to other sites.
+      {
+        source: "/login/link",
+        headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
+      },
       {
         source: "/ai-helper-order-cookies/INSTRUCTIONS.txt",
         headers: [

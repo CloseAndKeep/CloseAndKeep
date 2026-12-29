@@ -2,16 +2,13 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
-import {
-  CheckoutCanceledNotice,
-  ORDER_NOT_PLACED_MESSAGE,
-} from "@/components/orders/checkout-notices";
+import { useParams } from "next/navigation";
+import { OrderPlacedNotice } from "@/components/orders/order-placed";
 import { PageHeader } from "@/components/ui/page-header";
-import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api";
 import { labelForGiftId } from "@/lib/gift-catalog";
-import { formatGiftPrice, useGiftPrices } from "@/lib/gifts";
+import { formatGiftPrice, formatMoney, useGiftPrices } from "@/lib/gifts";
+import { orderStatusLabel } from "@/lib/order-status";
 
 type GiftOrder = {
   id: number;
@@ -32,6 +29,10 @@ type GiftOrder = {
   address_link_last_opened_at?: string | null;
   address_submitted_at?: string | null;
   address_declined_at?: string | null;
+  price_cents: number | null;
+  card_label: string | null;
+  paid_at: string | null;
+  review_url: string | null;
 };
 
 type Prospect = {
@@ -42,13 +43,9 @@ type Prospect = {
 
 export default function OrderDetailPage() {
   const params = useParams<{ id: string }>();
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const paymentNotice = searchParams.get("payment");
   const [order, setOrder] = useState<GiftOrder | null>(null);
   const [prospect, setProspect] = useState<Prospect | null>(null);
   const [loading, setLoading] = useState(true);
-  const [payLoading, setPayLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { byId: priceById } = useGiftPrices();
 
@@ -79,34 +76,10 @@ export default function OrderDetailPage() {
   }, [params.id]);
 
   useEffect(() => {
-    if (paymentNotice === "success") {
-      router.replace("/orders?payment=success");
-    }
-  }, [paymentNotice, router]);
-
-  useEffect(() => {
     if (params.id) {
       void loadOrder();
     }
   }, [params.id, loadOrder]);
-
-  async function completePayment() {
-    if (!order) return;
-    setPayLoading(true);
-    setError(null);
-    try {
-      const data = await apiFetch<{ checkout_url: string }>(`/gift-orders/${order.id}/checkout`, {
-        method: "POST",
-        errorMessage: "Unable to start checkout.",
-      });
-      window.location.href = data.checkout_url;
-    } catch (payError) {
-      const message =
-        payError instanceof Error ? payError.message : "Unable to start checkout.";
-      setError(message);
-      setPayLoading(false);
-    }
-  }
 
   if (loading) {
     return <p className="text-sm text-stone-500">Loading order...</p>;
@@ -128,77 +101,54 @@ export default function OrderDetailPage() {
     );
   }
 
-  const priceLabel = formatGiftPrice(priceById.get(order.gift_id));
+  // The price is locked when the order is placed; until then it's today's price.
+  const priceLabel =
+    order.price_cents != null
+      ? formatMoney(order.price_cents)
+      : formatGiftPrice(priceById.get(order.gift_id));
   const awaitingAddress = order.status === "no_address";
-  const paymentAuthorized = order.payment_status === "authorized";
-  const needsAuthorization =
-    awaitingAddress && order.payment_status === "pending";
-  const needsPayment =
-    order.payment_status === "pending" && !awaitingAddress;
-  const needsCheckout = needsAuthorization || needsPayment;
 
   return (
     <>
       <PageHeader
         title={`Order #${order.id}`}
-        description={`Submitted ${new Date(order.requested_at).toLocaleString()}`}
+        description={`Created ${new Date(order.requested_at).toLocaleString()}`}
       />
 
-      {paymentNotice === "success" && order.payment_status === "paid" ? (
-        <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          Payment received. Your order is queued for fulfillment.
-        </p>
-      ) : null}
-      {paymentNotice === "success" && paymentAuthorized ? (
-        <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          Payment authorized. We emailed the recipient for their shipping address you are charged when they submit it.
-        </p>
-      ) : null}
-      {paymentNotice === "success" && needsAuthorization ? (
-        <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          Authorization is processing. Refresh in a moment if status does not update.
-        </p>
-      ) : null}
-      {paymentNotice === "success" && needsPayment ? (
-        <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          Payment is processing. Refresh in a moment if status does not update.
-        </p>
-      ) : null}
-      {/* The checkout panel below already carries this message; do not show it twice. */}
-      {paymentNotice === "cancel" && !needsCheckout ? <CheckoutCanceledNotice /> : null}
+      <OrderPlacedNotice />
+
       {error ? (
         <p className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           {error}
         </p>
       ) : null}
 
-      {needsCheckout ? (
+      {order.review_url ? (
         <div className="mb-6 rounded-2xl border border-amber-200/90 bg-amber-50/60 p-6">
-          <h2 className="font-medium text-espresso">Payment required</h2>
+          <h2 className="font-medium text-espresso">
+            {order.status === "draft" ? "This order isn't placed yet" : "This order needs a card"}
+          </h2>
           <p className="mt-2 text-sm text-stone-600">
-            {ORDER_NOT_PLACED_MESSAGE}
-            {needsAuthorization ? " After checkout, we will email the recipient for their address." : null}
+            {order.status === "draft"
+              ? "Check the gift and the total, then place the order."
+              : "We couldn't charge your card, so we haven't sent the gift."}
           </p>
-          <Button
-            type="button"
-            variant="primary"
-            className="mt-4"
-            disabled={payLoading}
-            onClick={completePayment}
+          <a
+            href={order.review_url}
+            className="mt-4 inline-flex rounded-full bg-wood px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-wood-dark"
           >
-            {payLoading ? "Redirecting..." : "Complete checkout"}
-          </Button>
+            {order.status === "draft" ? "Review order" : "Fix it"}
+          </a>
         </div>
       ) : null}
 
-      {awaitingAddress && paymentAuthorized ? (
+      {awaitingAddress ? (
         <div className="mb-6 rounded-2xl border border-orange-200/90 bg-orange-50/60 p-6">
           <h2 className="font-medium text-espresso">Waiting for shipping address</h2>
           <p className="mt-2 text-sm text-stone-600">
             {order.recipient_email
               ? "We emailed the recipient to enter their address."
-              : "Share the code below with the recipient so they can enter their address."}{" "}
-            You will be notified once we receive the address, and then your card will be charged.
+              : "Share the code below with the recipient so they can enter their address."}
           </p>
           {order.recipient_email ? (
             <p className="mt-2 text-sm text-stone-600">
@@ -232,16 +182,14 @@ export default function OrderDetailPage() {
             Status
           </h2>
           <p className="mt-2 flex flex-wrap gap-2">
-            <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-700 capitalize">
-              {order.status.replace("_", " ")}
+            <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-700">
+              {orderStatusLabel(order.status)}
             </span>
             <span
               className={`rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${
                 order.payment_status === "paid"
                   ? "bg-emerald-100 text-emerald-800"
-                  : order.payment_status === "authorized"
-                    ? "bg-sky-100 text-sky-800"
-                    : "bg-amber-100 text-amber-900"
+                  : "bg-amber-100 text-amber-900"
               }`}
             >
               Payment: {order.payment_status}
@@ -249,7 +197,14 @@ export default function OrderDetailPage() {
           </p>
           <p className="mt-4 text-sm text-stone-600">Cookies: {labelForGiftId(order.gift_id)}</p>
           {priceLabel ? (
-            <p className="mt-1 text-xs text-stone-500">Order total: {priceLabel}</p>
+            <p className="mt-1 text-sm text-stone-600">
+              {order.paid_at && order.price_cents != null
+                ? `Charged ${priceLabel} to ${order.card_label ?? "your card"} on ${new Date(order.paid_at).toLocaleDateString()}. Your statement shows ORDER ${order.id}.`
+                : `Price: ${priceLabel}`}
+            </p>
+          ) : null}
+          {order.card_label && !order.paid_at ? (
+            <p className="mt-1 text-sm text-stone-600">Card: {order.card_label}</p>
           ) : null}
           <p className="mt-1 text-sm text-stone-600">Recipient: {order.recipient_name}</p>
           {order.tracking_number ? (

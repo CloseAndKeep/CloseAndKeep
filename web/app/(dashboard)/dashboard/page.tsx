@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { ExpiredHolds } from "@/components/dashboard/expired-holds";
+import { ExpiredAddressRequests } from "@/components/dashboard/expired-address-requests";
 import { GiftedCloseRate } from "@/components/dashboard/gifted-close-rate";
 import { NeedsYouToday } from "@/components/dashboard/needs-you-today";
+import { NewOrderLink } from "@/components/orders/new-order-link";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 import { apiFetch } from "@/lib/api";
@@ -65,12 +66,11 @@ export default function DashboardPage() {
             >
               Analytics
             </Link>
-            <Link
-              href="/orders/new"
+            <NewOrderLink
               className="inline-flex items-center rounded-full bg-wood px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-wood-dark"
             >
               Send cookies
-            </Link>
+            </NewOrderLink>
           </div>
         }
       />
@@ -85,8 +85,7 @@ export default function DashboardPage() {
         <div className="mb-8 rounded-2xl border border-dashed border-stone-300 bg-white/80 px-6 py-10 text-center">
           <p className="font-display text-xl text-espresso">Start with a prospect</p>
           <p className="mx-auto mt-2 max-w-md text-sm text-stone-600">
-            Add someone you&apos;re working, then send cookies after the pitch — pay once at
-            checkout.
+            Add someone you&apos;re working, then send cookies after the pitch.
           </p>
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             <Link
@@ -95,12 +94,11 @@ export default function DashboardPage() {
             >
               Add a prospect
             </Link>
-            <Link
-              href="/orders/new"
+            <NewOrderLink
               className="inline-flex rounded-full border border-wood/40 bg-white px-5 py-2.5 text-sm font-medium text-wood-dark hover:bg-wood/5"
             >
               Send cookies
-            </Link>
+            </NewOrderLink>
           </div>
         </div>
       ) : (
@@ -132,7 +130,7 @@ export default function DashboardPage() {
 
       <NeedsYouToday />
 
-      <ExpiredHolds />
+      <ExpiredAddressRequests />
 
       <GiftedCloseRate
         gifted_won={summary.gifted_won}
@@ -161,9 +159,9 @@ export default function DashboardPage() {
             Place a cookie order after a pitch, or check status on what you&apos;ve already sent.
           </p>
           <div className="mt-4 flex flex-wrap gap-4 text-sm font-medium">
-            <Link href="/orders/new" className="text-wood-dark hover:underline">
+            <NewOrderLink className="text-wood-dark hover:underline">
               Start a cookie order →
-            </Link>
+            </NewOrderLink>
             <Link href="/orders" className="text-wood-dark hover:underline">
               View submitted orders →
             </Link>

@@ -58,7 +58,6 @@ def error(mcp):
 def _draft(prospect_id, **overrides):
     return {
         "prospect_id": prospect_id,
-        "gift_id": "cookies-4",
         "recipient_name": "Dana Buyer",
         "note": "Thanks for the demo!",
         "shipping_street": "123 Main St",
@@ -90,14 +89,18 @@ def _count(model_name):
         ("get_gift_order", {"order_id": None}, "Missing required field: order_id."),
         (
             "draft_gift_order",
-            {"gift_id": "cookies-4", "recipient_name": "Dana", "note": "Hi"},
+            {"recipient_name": "Dana", "note": "Hi"},
             "Missing required field: prospect_id.",
         ),
         ("create_prospect", {}, "Missing required fields: name, email."),
         ("list_gifts", {"color": "red"}, "Unknown field: color."),
         ("list_prospects", {"color": "red", "size": 1}, "Unknown fields: color, size."),
         ("list_prospects", {"q": 12}, "q must be a string."),
-        ("confirm_gift_order", {"draft_id": ["drf_1"]}, "draft_id must be a string."),
+        (
+            "confirm_gift_order",
+            {"draft_id": ["drf_1"], "total_cents": 1},
+            "draft_id must be a string.",
+        ),
         (
             "create_prospect",
             {"name": "Dana", "email": "dana@example.com", "deal_status": "maybe"},
@@ -110,7 +113,7 @@ def _count(model_name):
         ),
         (
             "draft_gift_order",
-            {"prospect_id": "abc", "gift_id": "cookies-4", "note": 5, "zip": "62704"},
+            {"prospect_id": "abc", "note": 5, "zip": "62704"},
             "Missing required field: recipient_name. Unknown field: zip. "
             "prospect_id must be a whole number. note must be a string.",
         ),
@@ -144,10 +147,6 @@ def test_unknown_tool_message_is_unchanged(error):
 def test_handler_http_errors_are_unchanged(error, prospect_id):
     assert error("get_gift_order", {"order_id": 999999}) == "Order not found."
     assert error("draft_gift_order", _draft(999999)) == "Prospect not found."
-    assert (
-        error("draft_gift_order", _draft(prospect_id, gift_id="cake"))
-        == "Unknown gift_id. Use cookies-4 or cookies-12."
-    )
 
 
 # --- Unexpected failures -----------------------------------------------------
@@ -220,8 +219,7 @@ def test_valid_calls_to_all_tools(ok):
     assert prospect["deal_status"] == "won"
     assert call("list_prospects", {"q": "dana"})["prospects"][0]["id"] == prospect["id"]
     draft = call("draft_gift_order", _draft(prospect["id"], request_recipient_address=False))
-    confirmed = call("confirm_gift_order", {"draft_id": draft["draft_id"]})
-    assert confirmed["checkout_url"]
+    confirmed = call("confirm_gift_order", {"draft_id": draft["draft_id"], "total_cents": draft["total_cents"]})
     order_id = confirmed["order"]["id"]
     assert call("get_gift_order", {"order_id": order_id})["id"] == order_id
     assert call("list_gift_orders", {"q": "dana", "limit": 5})["orders"][0]["id"] == order_id
@@ -258,5 +256,20 @@ def test_null_optional_fields_count_as_not_provided(ok, prospect_id):
 def test_out_of_range_limit_is_still_clamped(ok, prospect_id, limit, expected):
     for _ in range(2):
         draft = ok("draft_gift_order", _draft(prospect_id))
-        ok("confirm_gift_order", {"draft_id": draft["draft_id"]})
+        ok("confirm_gift_order", {"draft_id": draft["draft_id"], "total_cents": draft["total_cents"]})
     assert len(ok("list_gift_orders", {"limit": limit})["orders"]) == expected
+
+
+def test_draft_ignores_a_gift_id(mcp, ok):
+    from app.mcp_tools import TOOL_DEFINITIONS
+
+    prospect = ok("create_prospect", {"name": "Pat Buyer", "email": "pat@example.com"})
+    draft_tool = next(tool for tool in TOOL_DEFINITIONS if tool["name"] == "draft_gift_order")
+    assert "gift_id" not in draft_tool["inputSchema"]["properties"]
+
+    draft = ok("draft_gift_order", _draft(prospect["id"]) | {"gift_id": "cookies-12"})
+    assert "4-pack" in draft["summary"]
+
+    agreed = {"draft_id": draft["draft_id"], "total_cents": draft["total_cents"]}
+    confirmed = ok("confirm_gift_order", agreed)
+    assert confirmed["order"]["gift_id"] == "cookies-4"

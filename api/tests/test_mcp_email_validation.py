@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 
 
 @pytest.fixture
-def call(mcp_headers, make_client):
+def call(mcp_headers, make_client, stripe_stub):
     """Call an MCP tool through POST /mcp; return the result."""
     mcp_client = make_client()
 
@@ -59,7 +59,6 @@ def _error(result: dict) -> str:
 def _email_draft(prospect_id: int, **overrides) -> dict:
     return {
         "prospect_id": prospect_id,
-        "gift_id": "cookies-4",
         "recipient_name": "Dana Buyer",
         "note": "Thanks for the demo!",
         "request_recipient_address": True,
@@ -70,7 +69,6 @@ def _email_draft(prospect_id: int, **overrides) -> dict:
 def _ship_draft(prospect_id: int, **overrides) -> dict:
     return {
         "prospect_id": prospect_id,
-        "gift_id": "cookies-4",
         "recipient_name": "Dana Buyer",
         "note": "Thanks for the demo!",
         "shipping_street": "123 Main St",
@@ -181,12 +179,17 @@ def test_valid_draft_then_confirm(call, prospect_id, stripe_stub, build, overrid
     draft = call("draft_gift_order", build(prospect_id, **overrides))
     assert draft["isError"] is False, draft
     body = draft["structuredContent"]
-    assert set(body) == {"draft_id", "summary", "expires_in_seconds", "monthly_billing"}
+    assert set(body) == {
+        "draft_id",
+        "summary",
+        "total_cents",
+        "card_last4",
+        "expires_in_seconds",
+    }
     assert summary_line in body["summary"].splitlines()
 
-    confirm = call("confirm_gift_order", {"draft_id": body["draft_id"]})
+    confirm = call("confirm_gift_order", {"draft_id": body["draft_id"], "total_cents": body["total_cents"]})
     assert confirm["isError"] is False, confirm
-    assert confirm["structuredContent"]["checkout_url"]
     assert confirm["structuredContent"]["order"]["prospect_id"] == prospect_id
     assert _count("GiftOrderModel") == 1
 
