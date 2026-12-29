@@ -236,3 +236,32 @@ def test_copied_rows_catch_up_with_used_codes_and_revoked_tokens(old_data):
     assert [
         (t.access_token_revoked_at, t.refresh_token_revoked_at) for t in _all(conn, "oauth_tokens")
     ] == [(now, now), (None, None)]
+
+
+# --- Dropping the old tables -------------------------------------------------
+
+
+def _shape(conn) -> dict[str, tuple]:
+    inspector = sa.inspect(conn)
+    return {
+        table: (
+            [{**column, "type": repr(column["type"])} for column in inspector.get_columns(table)],
+            sorted(inspector.get_indexes(table), key=lambda index: index["name"]),
+            sorted(c["column_names"] for c in inspector.get_unique_constraints(table)),
+            inspector.get_foreign_keys(table),
+        )
+        for table in inspector.get_table_names()
+    }
+
+
+def test_old_tables_are_dropped_and_can_be_recreated(old_data):
+    conn = old_data
+    _run(conn, "0010_api_keys")
+    before = _shape(conn)
+
+    _run(conn, "0043_drop_old_oauth_tables")
+    assert _tables(conn) == {"users", "mcp_order_drafts", *NEW_TABLES}
+
+    _run(conn, "0043_drop_old_oauth_tables", "downgrade")
+    assert _shape(conn) == before
+    assert _all(conn, "mcp_oauth_clients") == []

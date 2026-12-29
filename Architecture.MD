@@ -458,7 +458,7 @@ Core tables (as-built):
 - prospects (`deal_status`: open / won / lost)
 - gift_orders (payment + fulfillment + address-request fields)
 - promo_codes
-- api_keys (unused; to be dropped)
+- oauth_clients, oauth_authorization_codes, oauth_tokens, mcp_order_drafts (AI connections)
 
 Future / deferred tables:
 - companies / company_users

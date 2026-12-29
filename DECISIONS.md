@@ -75,7 +75,7 @@ Locked behaviors after medium-severity review:
 ## Schema notes
 
 - Alembic revisions through `0012_salesforce_integrations` (CRM connections, prospect CRM ids, reminder events).
-- API keys: `0010_api_keys` — user-scoped keys for programmatic create paths.
+- API keys (`0010_api_keys`) were removed; `0043_drop_old_oauth_tables` drops the table. Outside apps connect through OAuth.
 
 ## CRM integrations (2026-07)
 
