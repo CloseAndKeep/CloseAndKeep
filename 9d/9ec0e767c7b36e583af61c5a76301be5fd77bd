@@ -1,0 +1,63 @@
+api/.env.example
+  s_77a2b553336a11::t_5f1d0ed5a9e5bd 31
+api/README.md
+  s_77a2b553336a11::t_d0b07a20abbd7d 3
+api/app/config.py
+  s_77a2b553336a11::t_d9ab3610be310e 59
+api/app/main.py
+  s_77a2b553336a11::t_d853ec95cfcae7 98,1065,1090,1401-1406,1461,1472,1474,1482,1528,1531
+api/app/mcp_oauth.py
+  s_77a2b553336a11::t_dbcb5c3fa8084b 559,563-565,567-574,577-579,582-583
+api/tests/conftest.py
+  s_77a2b553336a11::t_2db49a53ec6818 13-14,19,372-411,446-451
+api/tests/test_api_security.py
+  s_77a2b553336a11::t_b663d3e65c4dd1 1,5-6,9-15,17-19
+api/tests/test_canceled_order_sync.py
+  s_77a2b553336a11::t_181b215a71cd4d 46,57
+api/tests/test_mcp_connect.py
+  s_77a2b553336a11::t_f0dccd3b64a7b3 306-307,309,312-313
+api/tests/test_mcp_email_validation.py
+  s_77a2b553336a11::t_b09df3c94eeeeb 10-11,17
+api/tests/test_mcp_order_messages.py
+  s_77a2b553336a11::t_326362c17482e6 9,15
+api/tests/test_mcp_search.py
+  s_77a2b553336a11::t_60e6727d15fbb2 16-17,23
+api/tests/test_mcp_tool_errors.py
+  s_77a2b553336a11::t_87c7f3519c2a80 13-14,18
+api/tests/test_mcp_tool_metadata.py
+  s_77a2b553336a11::t_47f015487d3099 28,33,78-79
+api/tests/test_monthly_billing.py
+  s_77a2b553336a11::t_dbab156411178f 8,57,60-61,64-73,75-80,82-84,88-100,102-103,105-107,109-113,507
+web/README.md
+  s_77a2b553336a11::t_bd537cd1872d81 18-19
+web/app/(dashboard)/profile/page.tsx
+  s_77a2b553336a11::t_3de06464532567 404-410,418
+web/app/(marketing)/developers/ai/page.tsx
+  s_77a2b553336a11::t_e3c6638fc469c2 107
+web/app/(marketing)/privacy/page.tsx
+  s_77a2b553336a11::t_172961df470c97 64-66,171-172
+web/app/(marketing)/terms/page.tsx
+  s_77a2b553336a11::t_b3d51b4a2be86a 45-46
+web/app/llms.txt/route.ts
+  s_77a2b553336a11::t_a83ca2a2709fe9 18
+web/next.config.mjs
+  s_77a2b553336a11::t_8ad832a17c7b59 52,58-68,72
+web/public/ai-helper-order-cookies/INSTRUCTIONS.txt
+  s_77a2b553336a11::t_f185baad972202 51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9d9ec0e767c7b36e583af61c5a76301be5fd77bd",
+  "prompts": {},
+  "sessions": {
+    "s_77a2b553336a11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "84bcc3fc-0559-4661-b059-0b5d5a48e7f2",
+        "model": "unknown"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

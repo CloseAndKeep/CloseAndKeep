@@ -1,0 +1,39 @@
+.cursor/rules/api-integrations.mdc
+  s_77a2b553336a11::t_9ee42de7d95348 11,16,18
+.cursor/rules/api.mdc
+  s_77a2b553336a11::t_161ed8a3315f48 11,14
+.cursor/rules/web.mdc
+  s_77a2b553336a11::t_2eb2561db80b10 38,40
+AGENTS.md
+  s_77a2b553336a11::t_d9a0fadcb81e87 11
+Architecture.MD
+  s_77a2b553336a11::t_83d6cc4f0e8061 464,542
+SoftwareRequirements.MD
+  s_77a2b553336a11::t_d8c2bbb9ab4d59 420,526,579
+TaskList.MD
+  s_77a2b553336a11::t_c9184a97080921 203,318
+USER_GUIDE.md
+  s_77a2b553336a11::t_5b2607c7d5dd15 14,106,217,237,265,267,275,278,288,290
+ai-helper-order-cookies/INSTRUCTIONS.md
+  s_77a2b553336a11::t_874398a6fe4aab 50
+docs/mcp-orders.md
+  s_77a2b553336a11::t_ecf315605f6d0c 9,18,91,180,202,219,253,273
+docs/next-feature-brief.md
+  s_77a2b553336a11::t_a43eb26dd7292a 13,30,80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f92243fc905d0a53e62b6f85067b1b069e745b4e",
+  "prompts": {},
+  "sessions": {
+    "s_77a2b553336a11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "84bcc3fc-0559-4661-b059-0b5d5a48e7f2",
+        "model": "unknown"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
