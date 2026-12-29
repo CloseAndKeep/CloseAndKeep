@@ -1,46 +1,37 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { AccountDetailsFields } from "@/components/auth/account-details-fields";
 import { LoginCodeForm } from "@/components/auth/login-code-form";
 import { Button } from "@/components/ui/button";
 import { apiFetch, fetchErrorMessage } from "@/lib/api";
 import {
   clearPendingLogin,
   loadPendingLogin,
-  rememberLoginEmail,
   savePendingLogin,
   type PendingLogin,
 } from "@/lib/magic-link";
 
 /** Asks for an email, sends a one-time code and link to it, then takes the code. */
 export function MagicLinkForm({
-  isSignup = false,
-  getNextPath,
+  nextPath,
   error,
   onError,
 }: {
-  /** Also ask for the name and company a new account needs. */
-  isSignup?: boolean;
   /** Page to open after logging in. */
-  getNextPath: () => string;
+  nextPath: string;
   /** Owned by the page, so its other sign-in options can show errors here too. */
   error: string | null;
   onError: (message: string | null) => void;
 }) {
-  const [name, setName] = useState("");
-  const [company, setCompany] = useState("");
   const [email, setEmail] = useState("");
   const [pending, setPending] = useState<PendingLogin | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    const saved = loadPendingLogin();
-    if (saved && saved.isSignup === isSignup) {
-      setPending(saved);
-      setEmail(saved.email);
-    }
-  }, [isSignup]);
+    const saved = loadPendingLogin(nextPath);
+    setPending(saved);
+    if (saved) setEmail(saved.email);
+  }, [nextPath]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -52,14 +43,12 @@ export function MagicLinkForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           email,
-          next: getNextPath(),
+          next: nextPath,
           origin: window.location.origin,
-          ...(isSignup ? { name, company } : {}),
         }),
         errorMessage: "Could not send the email.",
       });
-      rememberLoginEmail(email.trim());
-      const sent = { requestId: result.request_id, email: email.trim(), isSignup };
+      const sent = { requestId: result.request_id, email: email.trim(), nextPath };
       savePendingLogin(sent);
       setPending(sent);
     } catch (submitError) {
@@ -86,15 +75,6 @@ export function MagicLinkForm({
 
   return (
     <form className="mt-6 space-y-4" onSubmit={onSubmit}>
-      {isSignup ? (
-        <AccountDetailsFields
-          name={name}
-          company={company}
-          onNameChange={setName}
-          onCompanyChange={setCompany}
-        />
-      ) : null}
-
       <div>
         <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="email">
           Email
@@ -117,7 +97,7 @@ export function MagicLinkForm({
       ) : null}
 
       <Button type="submit" className="w-full" disabled={loading}>
-        {loading ? "Sending..." : isSignup ? "Create account" : "Continue with email"}
+        {loading ? "Sending..." : "Continue with email"}
       </Button>
     </form>
   );

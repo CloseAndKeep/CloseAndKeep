@@ -77,7 +77,7 @@ export default function RoiPage() {
       <div className="mt-16 border-t border-stone-200/80 pt-10 text-center">
         <p className="text-stone-600">Ready to send cookies after the pitch?</p>
         <Link
-          href="/signup"
+          href="/login"
           className="mt-4 inline-flex rounded-full bg-wood px-6 py-3 text-sm font-medium text-white shadow-sm transition hover:bg-wood-dark"
         >
           Get started

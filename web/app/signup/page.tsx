@@ -1,20 +1,8 @@
-"use client";
-
-import { useState } from "react";
-import Link from "next/link";
-import { MagicLinkForm } from "@/components/auth/magic-link-form";
-import { ProviderSignInSection } from "@/components/auth/provider-sign-in-buttons";
+import { SignupDetailsForm } from "@/components/auth/signup-details-form";
 import { BrandLogo } from "@/components/brand-logo";
-import { safeInternalPath } from "@/lib/utils";
 
-/** Read on click, not while rendering, so this page can stay static for search engines. */
-function getNextPath() {
-  return safeInternalPath(new URLSearchParams(window.location.search).get("next"));
-}
-
+/** The login page sends someone new here once their email is confirmed. */
 export default function SignupPage() {
-  const [error, setError] = useState<string | null>(null);
-
   return (
     <main className="bg-cream px-4 py-16">
       <div className="mx-auto w-full max-w-md rounded-2xl border border-stone-200 bg-white/90 p-8 shadow-sm">
@@ -22,20 +10,7 @@ export default function SignupPage() {
           <BrandLogo priority />
         </div>
         <h1 className="font-display text-3xl text-espresso">Create account</h1>
-        <p className="mt-2 text-sm text-stone-600">
-          Start tracking prospects and gift follow-ups in one place.
-        </p>
-
-        <MagicLinkForm isSignup getNextPath={getNextPath} error={error} onError={setError} />
-
-        <ProviderSignInSection getNextPath={getNextPath} />
-
-        <p className="mt-4 text-sm text-stone-600">
-          Already have an account?{" "}
-          <Link className="font-medium text-wood-dark hover:underline" href="/login">
-            Sign in
-          </Link>
-        </p>
+        <SignupDetailsForm />
       </div>
     </main>
   );

@@ -17,7 +17,7 @@ from google.oauth2 import id_token as google_id_token
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .accounts import user_for_verified_email
+from .accounts import connect_by_verified_email
 from .config import settings
 from .models import UserModel
 from .oidc import (
@@ -136,30 +136,16 @@ def verify_identity(raw_id_token: str, *, nonce: str) -> GoogleIdentity:
 # --- Matching a Google user to an account ------------------------------------
 
 
-def user_for_identity(db: Session, identity: GoogleIdentity) -> UserModel:
-    """Find or create the account for a Google user. The caller commits.
+def user_for_identity(db: Session, identity: GoogleIdentity) -> UserModel | None:
+    """Find the account for a Google user, or None if they are new. The caller commits.
 
-    Accounts are keyed by Google's ``sub``. Email is only used to find an
-    existing account the first time, and only when Google controls the address.
+    Accounts are keyed by Google's ``sub``. The email is used only the first time,
+    and only when Google controls the address.
     """
     user = db.scalar(select(UserModel).where(UserModel.google_sub == identity.sub))
     if user is not None:
-        if (
-            user.email_verified_at is None
-            and identity.email_is_authoritative
-            and user.email == identity.email
-        ):
-            user.email_verified_at = datetime.now(UTC)
         return user
-
-    if identity.email_is_authoritative:
-        return user_for_verified_email(
-            db, provider=NAME, sub=identity.sub, email=identity.email, name=identity.name
-        )
-    if db.scalar(select(UserModel.id).where(UserModel.email == identity.email)) is not None:
+    if not identity.email_is_authoritative:
+        # The same answer whether or not an account exists, so it reveals nothing.
         raise SignInError("google_use_email")
-    user = UserModel(
-        email=identity.email, google_sub=identity.sub, name=identity.name, role="user"
-    )
-    db.add(user)
-    return user
+    return connect_by_verified_email(db, provider=NAME, sub=identity.sub, email=identity.email)

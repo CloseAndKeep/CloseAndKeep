@@ -64,6 +64,13 @@ Email login links and codes:
 | `Referrer-Policy: no-referrer` | [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html) |
 | Limit per email and IP, plus a higher limit per email | [Laravel Fortify](https://laravel.com/docs/12.x/fortify#authentication-throttling), [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html) |
 
+## Name and company
+
+There is one login page, `/login`, for everyone. Every account has a name and company. When someone new confirms their email with a code, a link, Google, or Microsoft, no account exists yet and they are not logged in. The API keeps an unfinished sign-up (`pending_signups`) and sends them to `/signup`. The account is created when they click **Create account**.
+
+- The browser holds a random token in an HttpOnly cookie; only its hash is stored. It works once and lasts 2 hours.
+- This is how [Clerk](https://clerk.com/docs/js-frontend/reference/objects/sign-up) does it: the user is created only when nothing is missing. [Devise](https://github.com/heartcombo/devise/wiki/OmniAuth:-Overview) also sends new Google users to the signup page.
+
 ## Account rules
 
 - Accounts are matched by Google's `sub`, never by email after the first sign-in.
@@ -71,12 +78,11 @@ Email login links and codes:
 
 | First Google sign-in | Google controls the email | It does not |
 |----------------------|---------------------------|-------------|
-| No account | Created, verified, signed in | Created, must verify by our email, then connect Google again from Profile |
-| Verified account | Connected and signed in | Log in by email link, connect from Profile |
-| Unverified account | Old name and company removed, then connected | Log in by email link first |
-| Account connected to another Google user | Refused | Log in by email link |
+| No account | Asked for name and company, then created and signed in | Refused: log in with email, then connect Google from Profile |
+| Verified account | Connected and signed in | Refused, with the same message |
+| Unverified account | Same as no account; the new details and login replace the old ones | Refused, with the same message |
+| Account connected to another Google user | Refused | Refused, with the same message |
 
-- Verifying an email removes any Google login added before it. Otherwise a stranger who signed up first would keep access.
 - Connecting or disconnecting Google needs a login in the last 5 minutes, and the user is emailed about either change.
 - After disconnecting, signing in with a Google account that controls the same email connects it again, because that proves they own the email.
 - Google tokens are used once to read the ID token and are never stored.

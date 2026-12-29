@@ -317,15 +317,14 @@ def signup(client, email: str, *, name: str = "Test User", company: str = "Acme 
 
     email = email.strip().lower()
     with SessionLocal() as db:
-        login = magic_link.create_link(
-            db, email=email, name=name, company=company, next_path=None, origin=None
-        )
+        login = magic_link.create_link(db, email=email, next_path=None, origin=None)
     resp = client.post(
         "/auth/magic-link/confirm",
         json={"token": login.url.split("#token=", 1)[1], "email": email},
     )
     assert resp.status_code == 200, resp.text
-    assert resp.json()["status"] == "ok"
+    if resp.json()["status"] == "details_required":
+        finish_signup(client, name=name, company=company)
     return client
 
 
@@ -415,3 +414,13 @@ def make_order_payload(prospect_id: int) -> dict:
         "shipping_address": "123 Main St\nSpringfield, IL 62704",
         "note": "Thanks for the great meeting!",
     }
+
+
+SIGNUP_PAGE = "http://localhost:3000/signup"
+
+
+def finish_signup(client, name="Riley Rep", company="Acme") -> str:
+    """Fill in the signup page after confirming an email. Returns the page to open next."""
+    resp = client.post("/auth/signup/details", json={"name": name, "company": company})
+    assert resp.status_code == 200, resp.text
+    return resp.json()["next_path"]

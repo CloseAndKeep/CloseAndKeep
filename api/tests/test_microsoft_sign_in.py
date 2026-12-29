@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import jwt
 import pytest
-from conftest import create_unverified_user, signup
+from conftest import SIGNUP_PAGE, create_unverified_user, finish_signup, signup
 from cryptography.hazmat.primitives.asymmetric import rsa
 from sqlalchemy import select, update
 
@@ -126,6 +126,12 @@ def _sign_in(client, microsoft, **params) -> str:
     return _callback(client, microsoft, _start(client, **params))
 
 
+def _sign_up(client, microsoft, **params) -> str:
+    """First sign-in with a new Microsoft account. Returns the page to open next."""
+    assert _sign_in(client, microsoft, **params) == SIGNUP_PAGE
+    return finish_signup(client)
+
+
 def _user(email: str) -> UserModel | None:
     with SessionLocal() as db:
         return db.scalar(select(UserModel).where(UserModel.email == email))
@@ -227,7 +233,7 @@ def test_key_for_one_organization_cannot_sign_for_another(client, microsoft):
     microsoft.keys = [_jwk("k1", issuer=_issuer(OTHER_TENANT))]
     assert "error=microsoft_failed" in _sign_in(client, microsoft)
     microsoft.user(tid=OTHER_TENANT)
-    assert _sign_in(client, microsoft) == f"{WEB}/dashboard"
+    assert _sign_in(client, microsoft) == SIGNUP_PAGE
 
 
 def test_keys_are_cached_and_a_new_key_is_fetched(client, microsoft):
@@ -235,7 +241,7 @@ def test_keys_are_cached_and_a_new_key_is_fetched(client, microsoft):
     _sign_in(client, microsoft)
     assert microsoft.key_requests == 1
     microsoft.keys, microsoft.kid = [_jwk("k2")], "k2"
-    assert _sign_in(client, microsoft) == f"{WEB}/dashboard"
+    assert _sign_in(client, microsoft) == SIGNUP_PAGE
     assert microsoft.key_requests == 2
 
 
@@ -248,7 +254,7 @@ def test_failed_code_exchange_is_reported(client, microsoft):
 
 
 def test_new_user_is_signed_in(client, microsoft, notices, make_client):
-    assert _sign_in(client, microsoft, next="/orders") == f"{WEB}/orders"
+    assert _sign_up(client, microsoft, next="/orders") == "/orders"
     me = client.get("/auth/me").json()
     assert (me["email"], me["name"], me["email_verified"]) == ("rep@acme.com", "Riley Rep", True)
     assert me["microsoft_connected"] is True
@@ -264,7 +270,7 @@ def test_new_user_is_signed_in(client, microsoft, notices, make_client):
 def test_personal_account_email_is_trusted(client, microsoft):
     """Microsoft does not send xms_edov for personal accounts."""
     microsoft.user(email="rep@outlook.com", tid=microsoft_auth.PERSONAL_ACCOUNTS_TID, xms_edov=None)
-    assert _sign_in(client, microsoft) == f"{WEB}/dashboard"
+    assert _sign_up(client, microsoft) == "/dashboard"
     assert client.get("/auth/me").json()["email"] == "rep@outlook.com"
 
 
@@ -312,13 +318,13 @@ def test_unverified_email_looks_the_same_without_an_account(client, microsoft, m
 
 def test_unverified_account_goes_to_the_person_microsoft_verified(client, microsoft):
     user_id = create_unverified_user("rep@acme.com", name="Attacker")
-    _sign_in(client, microsoft)
+    _sign_up(client, microsoft)
     me = client.get("/auth/me").json()
     assert (me["user_id"], me["name"], me["microsoft_connected"]) == (user_id, "Riley Rep", True)
 
 
 def test_second_microsoft_account_with_the_same_email_is_refused(client, microsoft, make_client):
-    _sign_in(client, microsoft)
+    _sign_up(client, microsoft)
     microsoft.user(sub="ms-2", tid=OTHER_TENANT)
     browser = make_client()
     assert "error=microsoft_other_account" in _sign_in(browser, microsoft)
@@ -360,7 +366,7 @@ def test_cannot_connect_a_microsoft_account_used_by_someone_else(
     auth_client, microsoft, make_client
 ):
     other = make_client()
-    _sign_in(other, microsoft)
+    _sign_up(other, microsoft)
     assert _link(auth_client, microsoft) == f"{WEB}/profile?error=microsoft_in_use"
 
 

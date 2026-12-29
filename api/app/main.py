@@ -1,6 +1,5 @@
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
-from hashlib import sha256
 from secrets import compare_digest, randbelow, token_urlsafe
 from urllib.parse import urlencode
 from typing import Literal
@@ -24,9 +23,8 @@ from .api_keys import (
     list_api_keys,
     revoke_api_key,
 )
-from .accounts import claim_unverified_account, link_identity
+from .accounts import AccountExistsError, link_identity, verified_account
 from .auth_email import (
-    send_email_verification,
     send_magic_link,
     send_sign_in_notice,
 )
@@ -43,7 +41,7 @@ from .csv_import import (
 )
 from .gift_notes import GIFT_NOTE_MAX_LENGTH
 from .db import SessionLocal, database_url
-from . import dev_seed, google_auth, magic_link, microsoft_auth, oidc
+from . import dev_seed, google_auth, magic_link, microsoft_auth, oidc, pending_signup
 from .oidc import SignInError
 from .integrations import hubspot as hs
 from .integrations import salesforce as sf
@@ -159,8 +157,6 @@ app.include_router(mcp_router)
 
 class MagicLinkRequest(BaseModel):
     email: EmailStr
-    name: str | None = Field(default=None, max_length=255)
-    company: str | None = Field(default=None, max_length=255)
     next: str | None = None
     origin: str | None = None
 
@@ -168,15 +164,16 @@ class MagicLinkRequest(BaseModel):
 class MagicLinkConfirmRequest(BaseModel):
     token: str = Field(min_length=1, max_length=512)
     email: EmailStr
-    name: str | None = Field(default=None, max_length=255)
-    company: str | None = Field(default=None, max_length=255)
 
 
 class LoginCodeConfirmRequest(BaseModel):
     request_id: str = Field(min_length=1, max_length=512)
     code: str = Field(min_length=1, max_length=20)
-    name: str | None = Field(default=None, max_length=255)
-    company: str | None = Field(default=None, max_length=255)
+
+
+class SignupDetailsRequest(BaseModel):
+    name: str = Field(max_length=255)
+    company: str = Field(max_length=255)
 
 
 SignInProvider = Literal["google", "microsoft"]
@@ -185,14 +182,6 @@ SIGN_IN_PROVIDERS = {"google": google_auth, "microsoft": microsoft_auth}
 
 class ProviderLinkRequest(BaseModel):
     origin: str | None = None
-
-
-class VerifyEmailRequest(BaseModel):
-    token: str = Field(min_length=1, max_length=512)
-
-
-class ResendVerificationRequest(BaseModel):
-    email: EmailStr
 
 
 class ProspectCreateRequest(BaseModel):
@@ -784,48 +773,6 @@ def _normalize_email(email: str) -> str:
     return email.strip().lower()
 
 
-def _hash_email_verification_token(token: str) -> str:
-    return sha256(token.encode("utf-8")).hexdigest()
-
-
-def _email_verification_expiry() -> datetime:
-    hours = max(1, int(settings.email_verification_ttl_hours))
-    return datetime.now(UTC) + timedelta(hours=hours)
-
-
-def _mint_email_verification_token() -> tuple[str, str, datetime]:
-    """Return (raw_token, token_hash, expires_at)."""
-    raw = token_urlsafe(32)
-    return raw, _hash_email_verification_token(raw), _email_verification_expiry()
-
-
-def _verification_url(raw_token: str) -> str:
-    base = settings.web_base_url.rstrip("/")
-    return f"{base}/verify-email?token={raw_token}"
-
-
-def _issue_email_verification(user: UserModel, db: Session) -> bool:
-    """Mint a verification token and email it. Returns whether Resend accepted the send."""
-    raw, token_hash, expires_at = _mint_email_verification_token()
-    user.email_verification_token_hash = token_hash
-    user.email_verification_expires_at = expires_at
-    db.add(user)
-    db.commit()
-    sent = send_email_verification(
-        to_email=user.email,
-        verify_url=_verification_url(raw),
-        name=user.name,
-    )
-    if not sent:
-        logger.error(
-            "Verification email was not sent for user_id=%s email=%s "
-            "(check RESEND_API_KEY, RESEND_FROM, and Resend domain status).",
-            user.id,
-            user.email,
-        )
-    return sent
-
-
 def _user_email_verified(user: UserModel) -> bool:
     return user.email_verified_at is not None
 
@@ -1044,7 +991,7 @@ def get_current_user(request: Request, response: Response, db: Session = Depends
         if not _user_email_verified(user):
             raise HTTPException(
                 status_code=403,
-                detail="Email verification required. Check your inbox for a confirmation link.",
+                detail="Log in on the website to confirm your email, then use this key again.",
             )
         request.state.auth_method = "api_key"
         return _sync_admin_role(user, db)
@@ -1063,10 +1010,7 @@ def get_current_user(request: Request, response: Response, db: Session = Depends
     if not _user_email_verified(user):
         delete_session(session.session_id)
         _clear_session_cookie(response)
-        raise HTTPException(
-            status_code=403,
-            detail="Email verification required. Check your inbox for a confirmation link.",
-        )
+        raise HTTPException(status_code=401, detail="Not authenticated.")
 
     request.state.auth_method = "session"
     request.state.authenticated_at = session.authenticated_at
@@ -1131,18 +1075,12 @@ def _enforce_order_create_rate_limit(request: Request, user: UserModel) -> None:
     )
 
 
-def _enforce_auth_rate_limit(request: Request, *, email: str | None = None) -> None:
+def _enforce_auth_rate_limit(request: Request) -> None:
     limiter.check(
         f"auth:ip:{client_ip(request)}",
         limit=settings.rate_limit_auth_ip,
         window_seconds=settings.rate_limit_auth_ip_window_seconds,
     )
-    if email:
-        limiter.check(
-            f"auth:email:{email}",
-            limit=settings.rate_limit_auth_email,
-            window_seconds=settings.rate_limit_auth_email_window_seconds,
-        )
 
 
 def _api_key_response(record: ApiKeyModel) -> ApiKeyResponse:
@@ -1250,30 +1188,48 @@ def request_magic_link(
     email = _normalize_email(payload.email)
     _enforce_auth_rate_limit(request)
     _enforce_login_email_limits(request, email)
-    name = (payload.name or "").strip() or None
-    company = (payload.company or "").strip() or None
-    # Only the signup page sends these. Whether an account exists must not matter here.
-    is_signup = bool(name and company)
     login = magic_link.create_link(
-        db,
-        email=email,
-        name=name,
-        company=company,
-        next_path=payload.next,
-        origin=payload.origin,
-        is_signup=is_signup,
+        db, email=email, next_path=payload.next, origin=payload.origin
     )
     if not send_magic_link(
         to_email=email,
         link_url=login.url,
         code=login.code,
         ttl_minutes=magic_link.LINK_TTL_MINUTES,
-        is_signup=is_signup,
     ):
         raise HTTPException(
             status_code=503, detail="We could not send the email right now. Try again."
         )
     return {"message": "Check your email for a login code.", "request_id": login.request_id}
+
+
+def _set_signup_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        key=pending_signup.cookie_name(),
+        value=token,
+        max_age=pending_signup.TTL_SECONDS,
+        httponly=True,
+        secure=settings.session_cookie_secure,
+        samesite="lax",
+    )
+
+
+def _finish_email_login(
+    confirmed: magic_link.ConfirmedEmail, request: Request, response: Response, db: Session
+) -> dict[str, str]:
+    """Log in, or start a sign-up. ``details_required`` sends the browser to the signup page."""
+    user = verified_account(db, confirmed.email)
+    if user is None:
+        token = pending_signup.create(
+            db, email=confirmed.email, name=None, next_path=confirmed.next_path
+        )
+        db.commit()
+        _set_signup_cookie(response, token)
+        return {"status": "details_required"}
+    db.commit()
+    db.refresh(user)
+    _start_user_session(user, request, response, db)
+    return {"status": "ok", "next_path": confirmed.next_path}
 
 
 @app.post("/auth/magic-link/confirm")
@@ -1283,32 +1239,21 @@ def confirm_magic_link(
     response: Response,
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
-    """Use a login link. New accounts may first be asked for a name and company."""
+    """Use a login link."""
     _enforce_auth_rate_limit(request)
     try:
-        user, next_path = magic_link.use_link(
-            db,
-            token=payload.token.strip(),
-            email=_normalize_email(payload.email),
-            name=(payload.name or "").strip() or None,
-            company=(payload.company or "").strip() or None,
+        confirmed = magic_link.use_link(
+            db, token=payload.token.strip(), email=_normalize_email(payload.email)
         )
-        db.commit()
-    except magic_link.DetailsRequiredError:
-        return {"status": "details_required"}
+        return _finish_email_login(confirmed, request, response, db)
     except magic_link.WrongEmailError as exc:
         raise HTTPException(
             status_code=403, detail="This link was sent to a different email address."
         ) from exc
-    except (magic_link.InvalidLinkError, IntegrityError) as exc:
-        # An IntegrityError means another sign-in just created the same account.
-        db.rollback()
+    except magic_link.InvalidLinkError as exc:
         raise HTTPException(
             status_code=400, detail="This login link has expired or was already used."
         ) from exc
-    db.refresh(user)
-    _start_user_session(user, request, response, db)
-    return {"status": "ok", "next_path": next_path}
 
 
 @app.post("/auth/magic-link/code")
@@ -1321,16 +1266,10 @@ def confirm_login_code(
     """Use the code from a login email, in the browser that asked for it."""
     _enforce_auth_rate_limit(request)
     try:
-        user, next_path = magic_link.use_code(
-            db,
-            request_id=payload.request_id,
-            code=re.sub(r"[\s-]", "", payload.code),
-            name=(payload.name or "").strip() or None,
-            company=(payload.company or "").strip() or None,
+        confirmed = magic_link.use_code(
+            db, request_id=payload.request_id, code=re.sub(r"[\s-]", "", payload.code)
         )
-        db.commit()
-    except magic_link.DetailsRequiredError:
-        return {"status": "details_required"}
+        return _finish_email_login(confirmed, request, response, db)
     except magic_link.WrongCodeError as exc:
         raise HTTPException(
             status_code=400, detail="That code is not right. Use the code from our newest email."
@@ -1339,12 +1278,58 @@ def confirm_login_code(
         raise HTTPException(
             status_code=429, detail="Too many tries. Click the link in the email instead."
         ) from exc
-    except (magic_link.InvalidLinkError, IntegrityError) as exc:
-        db.rollback()
+    except magic_link.InvalidLinkError as exc:
         raise HTTPException(
             status_code=400, detail="This code has expired or was already used. Send a new one."
         ) from exc
+
+
+SIGNUP_EXPIRED = "Your sign-up timed out. Start again."
+
+
+@app.get("/auth/signup/details")
+def get_signup_details(
+    request: Request, response: Response, db: Session = Depends(get_db)
+) -> dict[str, str | None]:
+    """What we already know about the unfinished sign-up in this browser."""
+    pending = pending_signup.find(db, request.cookies.get(pending_signup.cookie_name()))
+    if pending is None:
+        raise HTTPException(status_code=404, detail=SIGNUP_EXPIRED)
+    response.headers["Cache-Control"] = "no-store"
+    return {"name": pending.name}
+
+
+@app.post("/auth/signup/details")
+def finish_signup(
+    payload: SignupDetailsRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Create the account for the unfinished sign-up in this browser."""
+    _enforce_auth_rate_limit(request)
+    name, company = payload.name.strip(), payload.company.strip()
+    if not (name and company):
+        raise HTTPException(status_code=400, detail="Enter your name and company.")
+    cookie_name = pending_signup.cookie_name()
+    try:
+        finished = pending_signup.finish(
+            db, request.cookies.get(cookie_name), name=name, company=company
+        )
+        db.commit()
+    except (AccountExistsError, IntegrityError) as exc:
+        # They made the account another way, such as in a second tab.
+        db.rollback()
+        raise HTTPException(
+            status_code=409, detail="This email already has an account. Log in instead."
+        ) from exc
+    if finished is None:
+        raise HTTPException(status_code=404, detail=SIGNUP_EXPIRED)
+    user, next_path = finished
     db.refresh(user)
+    response.delete_cookie(
+        cookie_name, httponly=True, secure=settings.session_cookie_secure, samesite="lax"
+    )
     _start_user_session(user, request, response, db)
     return {"status": "ok", "next_path": next_path}
 
@@ -1553,17 +1538,23 @@ def _finish_provider_sign_in(
     db: Session,
 ) -> RedirectResponse:
     user = SIGN_IN_PROVIDERS[provider].user_for_identity(db, identity)
-    is_new = user.id is None
-    added = not is_new and inspect(user).attrs[f"{provider}_sub"].history.has_changes()
+    if user is None:
+        token = pending_signup.create(
+            db,
+            email=identity.email,
+            name=identity.name,
+            next_path=pending.next_path,
+            **{f"{provider}_sub": identity.sub},
+        )
+        db.commit()
+        response = _sign_in_redirect(pending.origin, pending_signup.PAGE_PATH)
+        _set_signup_cookie(response, token)
+        return response
+    added = inspect(user).attrs[f"{provider}_sub"].history.has_changes()
     db.commit()
     db.refresh(user)
     if added:
         _notify_sign_in_changed(user, provider, added=True)
-    if not _user_email_verified(user):
-        params = {"email": user.email}
-        if is_new and not _issue_email_verification(user, db):
-            params["sendFailed"] = "1"
-        return _sign_in_redirect(pending.origin, "/check-email", **params)
     response = _sign_in_redirect(pending.origin, pending.next_path)
     _start_user_session(user, request, response, db)
     return response
@@ -1586,76 +1577,6 @@ def _finish_provider_link(
     db.commit()
     _notify_sign_in_changed(user, provider, added=True)
     return _sign_in_redirect(pending.origin, "/profile", **{provider: "connected"})
-
-
-INVALID_VERIFICATION_LINK = "This link is invalid. Please resend and try again."
-
-
-@app.post("/auth/verify-email")
-def verify_email(
-    payload: VerifyEmailRequest,
-    request: Request,
-    response: Response,
-    db: Session = Depends(get_db),
-) -> dict[str, str]:
-    token = (payload.token or "").strip()
-    if not token:
-        raise HTTPException(status_code=400, detail=INVALID_VERIFICATION_LINK)
-
-    token_hash = _hash_email_verification_token(token)
-    user = db.scalar(
-        select(UserModel).where(UserModel.email_verification_token_hash == token_hash)
-    )
-    now = datetime.now(UTC)
-    expires = user.email_verification_expires_at if user else None
-    if expires is not None and expires.tzinfo is None:
-        expires = expires.replace(tzinfo=UTC)
-    if not user or expires is None or expires < now:
-        raise HTTPException(status_code=400, detail=INVALID_VERIFICATION_LINK)
-
-    next_path = DEFAULT_NEXT_PATH
-    if user.email_verified_at is None:
-        # Owning the inbox does not prove this person created the account, so make
-        # them connect Google again.
-        if user.google_sub is not None:
-            next_path = "/profile?google=reconnect"
-        claim_unverified_account(user, name=user.name, company=user.company)
-    user.email_verification_token_hash = None
-    user.email_verification_expires_at = None
-    db.commit()
-    db.refresh(user)
-
-    _start_user_session(user, request, response, db)
-    return {"status": "ok", "message": "Email verified.", "next_path": next_path}
-
-
-@app.post("/auth/resend-verification")
-def resend_verification(
-    payload: ResendVerificationRequest,
-    request: Request,
-    db: Session = Depends(get_db),
-) -> dict[str, str | bool]:
-    email = _normalize_email(payload.email)
-    _enforce_auth_rate_limit(request, email=email)
-    user = db.scalar(select(UserModel).where(UserModel.email == email))
-    email_sent = False
-    if user and user.email_verified_at is None:
-        email_sent = _issue_email_verification(user, db)
-        if not email_sent:
-            # Account exists and needs verification, but mail failed — surface that
-            # so the user is not stuck on a silent no-op.
-            raise HTTPException(
-                status_code=503,
-                detail=(
-                    "We could not send the verification email right now. "
-                    "Confirm RESEND_API_KEY / RESEND_FROM on the API, then try again."
-                ),
-            )
-    # Same success response whether or not an account needs verification (anti-enumeration).
-    return {
-        "message": "If an account needs verification, we sent an email.",
-        "email_sent": email_sent,
-    }
 
 
 @app.post("/auth/logout")

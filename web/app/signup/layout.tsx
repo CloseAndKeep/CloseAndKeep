@@ -2,17 +2,10 @@ import type { Metadata } from "next";
 import { SiteFooter } from "@/components/layout/site-footer";
 
 export const metadata: Metadata = {
-  title: "Sign up",
-  description:
-    "Create a CloseAndKeep account to send follow-up gifts to prospects and customers.",
-  alternates: {
-    canonical: "/signup",
-  },
-  openGraph: {
-    url: "/signup",
-    title: "Sign up",
-    description:
-      "Create a CloseAndKeep account to send follow-up gifts to prospects and customers.",
+  title: "Create account",
+  robots: {
+    index: false,
+    follow: false,
   },
 };
 
