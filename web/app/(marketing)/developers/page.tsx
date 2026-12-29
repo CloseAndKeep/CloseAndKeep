@@ -107,7 +107,6 @@ export default function DevelopersDocsPage() {
   -H "Content-Type: application/json" \\
   -d '{
     "prospect_id": 123,
-    "gift_id": "cookies-4",
     "recipient_name": "Dana Buyer",
     "shipping_company": "Acme Corp",
     "shipping_street": "123 Main St",

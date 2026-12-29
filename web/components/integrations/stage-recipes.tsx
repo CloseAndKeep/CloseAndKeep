@@ -1,18 +1,15 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { cookiePacks, labelForGiftId } from "@/lib/gift-catalog";
 import { GIFT_NOTE_MAX_LENGTH } from "@/lib/gift-notes";
 
 export type StageRecipe = {
   stage_name: string;
-  gift_id: string;
   note?: string | null;
 };
 
 const EMPTY_RECIPE: StageRecipe = {
   stage_name: "",
-  gift_id: "cookies-4",
   note: "",
 };
 
@@ -38,7 +35,6 @@ export function StageRecipes({ recipes, saving, onSave }: StageRecipesProps) {
     const cleaned = drafts
       .map((row) => ({
         stage_name: row.stage_name.trim(),
-        gift_id: row.gift_id,
         note: (row.note || "").trim() || null,
       }))
       .filter((row) => row.stage_name);
@@ -51,8 +47,8 @@ export function StageRecipes({ recipes, saving, onSave }: StageRecipesProps) {
       <div>
         <p className="text-sm font-medium text-espresso">Stage recipes</p>
         <p className="mt-0.5 text-xs text-stone-500">
-          Send a different pack when a deal hits Demo Completed, Closed Won, or Renewal (or any
-          stage you add). Stage names match your CRM, ignoring case.
+          Choose which CRM stages send cookies: Demo Completed, Closed Won, Renewal, or any stage
+          you add. Stage names match your CRM, ignoring case.
         </p>
       </div>
 
@@ -60,9 +56,7 @@ export function StageRecipes({ recipes, saving, onSave }: StageRecipesProps) {
         {drafts.map((row, index) => (
           <div
             key={index}
-            className={`grid gap-2 rounded-xl border border-stone-200 bg-stone-50/60 p-3 ${
-              cookiePacks.length > 1 ? "sm:grid-cols-[1fr_auto_auto]" : "sm:grid-cols-[1fr_auto]"
-            }`}
+            className="grid gap-2 rounded-xl border border-stone-200 bg-stone-50/60 p-3 sm:grid-cols-[1fr_auto]"
           >
             <label className="block text-sm">
               <span className="text-stone-500">Stage name</span>
@@ -73,23 +67,6 @@ export function StageRecipes({ recipes, saving, onSave }: StageRecipesProps) {
                 placeholder="Demo Completed"
               />
             </label>
-            {/* With a single pack there is nothing to choose; every stage sends it. */}
-            {cookiePacks.length > 1 ? (
-            <label className="block text-sm">
-              <span className="text-stone-500">Pack</span>
-              <select
-                className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-3 py-2 sm:w-40"
-                value={row.gift_id}
-                onChange={(e) => update(index, { gift_id: e.target.value })}
-              >
-                {cookiePacks.map((pack) => (
-                  <option key={pack.id} value={pack.id}>
-                    {labelForGiftId(pack.id)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            ) : null}
             <div className="flex items-end">
               <button
                 type="button"
@@ -100,7 +77,7 @@ export function StageRecipes({ recipes, saving, onSave }: StageRecipesProps) {
                 Remove
               </button>
             </div>
-            <label className="block text-sm sm:col-span-3">
+            <label className="block text-sm sm:col-span-2">
               <span className="text-stone-500">Note override (optional)</span>
               <input
                 className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-3 py-2"

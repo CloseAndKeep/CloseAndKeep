@@ -230,8 +230,8 @@ export function IntegrationsClient() {
               <h2 className="text-lg font-semibold text-espresso">{provider.label}</h2>
               <p className="mt-1 text-sm text-stone-600">
                 When a {provider.objectLabel} moves to a stage in your recipes (defaults:{" "}
-                <strong>Demo Completed</strong> → 4 cookies, <strong>Closed Won</strong> → 12
-                cookies, <strong>Renewal</strong> → 4 cookies), Close&nbsp;&amp;&nbsp;Keep reads
+                <strong>Demo Completed</strong>, <strong>Closed Won</strong>, and{" "}
+                <strong>Renewal</strong>; each sends 4 cookies), Close&nbsp;&amp;&nbsp;Keep reads
                 your CRM <strong>Cookie Note</strong> and street / city / state / ZIP fields and
                 auto-creates an order (enabled when you first connect). If auto-order is off, you
                 get a reminder email instead.

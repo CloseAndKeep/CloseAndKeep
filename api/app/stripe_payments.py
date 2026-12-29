@@ -12,7 +12,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .config import GIFT_CATALOG, KNOWN_GIFT_IDS, gift_cookie_count, settings, stripe_price_for_gift
+from .config import GIFT_CATALOG, gift_cookie_count, settings, stripe_price_for_gift
 from .models import GiftOrderModel, ProspectModel, UserModel
 from .order_email import (
     send_monthly_billing_receipt,
@@ -27,7 +27,6 @@ logger = logging.getLogger(__name__)
 
 BILLING_MODE_PER_ORDER = "per_order"
 BILLING_MODE_MONTHLY = "monthly"
-AUTO_ORDER_GIFT_IDS = KNOWN_GIFT_IDS
 
 
 def current_billing_period(now: datetime | None = None) -> str:

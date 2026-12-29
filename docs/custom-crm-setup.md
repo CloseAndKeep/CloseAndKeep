@@ -248,7 +248,6 @@ If cookie_street, cookie_city, cookie_state, and cookie_postal_code are all fill
 
 {
   "prospect_id": <cak_prospect_id>,
-  "gift_id": "cookies-4",
   "recipient_name": "<contact full name>",
   "shipping_company": "<cookie_company or omit>",
   "shipping_street": "<cookie_street>",
@@ -263,7 +262,6 @@ If those address fields are blank (CloseAndKeep emails the recipient for shippin
 
 {
   "prospect_id": <cak_prospect_id>,
-  "gift_id": "cookies-4",
   "recipient_name": "<contact full name>",
   "note": "<cookie_note or default>",
   "request_recipient_address": true,
@@ -274,7 +272,7 @@ Default note if cookie_note is blank:
 "Thanks for meeting with us — enjoy these cookies!"
 
 note and recipient_name must not be blank/whitespace.
-gift_id must be cookies-4.
+Every order is the 4-cookie pack; there is no pack field.
 
 ### 3) Show checkout or monthly success
 
@@ -325,7 +323,6 @@ If the CRM call fails, check:
 - The key starts with `cak_` and was not revoked.
 - You are calling `https://api.closeandkeep.com` (not the website origin).
 - `prospect_id` is the integer from `POST /prospects`.
-- `gift_id` is exactly `cookies-4`.
 - `note` is not empty.
 
 ---

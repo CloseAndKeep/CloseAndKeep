@@ -4,7 +4,6 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { Camera, UserRound } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { apiFetch, fetchErrorMessage } from "@/lib/api";
-import { cookiePacks, labelForGiftId } from "@/lib/gift-catalog";
 
 type MeResponse = {
   user_id: number;
@@ -16,7 +15,6 @@ type MeResponse = {
   has_avatar: boolean;
   billing_mode?: "per_order" | "monthly";
   auto_order_enabled?: boolean;
-  auto_order_gift_id?: string | null;
   has_payment_method?: boolean;
   crm_connected?: boolean;
   has_api_key?: boolean;
@@ -557,17 +555,7 @@ export default function ProfilePage() {
                   checked={Boolean(me.auto_order_enabled)}
                   disabled={billingLoading}
                   onChange={(event) => {
-                    if (event.target.checked) {
-                      const giftId =
-                        cookiePacks.find((pack) => pack.id === me.auto_order_gift_id)?.id ??
-                        cookiePacks[0].id;
-                      void patchBilling({
-                        auto_order_gift_id: giftId,
-                        auto_order_enabled: true,
-                      });
-                    } else {
-                      void patchBilling({ auto_order_enabled: false });
-                    }
+                    void patchBilling({ auto_order_enabled: event.target.checked });
                   }}
                 />
                 <span>
@@ -583,29 +571,6 @@ export default function ProfilePage() {
                 </span>
               </label>
 
-              {cookiePacks.length > 1 ? (
-              <fieldset className="mt-3 ml-7 space-y-2" disabled={billingLoading}>
-                <legend className="sr-only">Auto-order pack size</legend>
-                {cookiePacks.map(({ id }) => ({ id, label: labelForGiftId(id) })).map(({ id, label }) => (
-                  <label key={id} className="flex items-center gap-2 text-sm text-stone-700">
-                    <input
-                      type="radio"
-                      name="auto_order_gift_id"
-                      checked={(me.auto_order_gift_id || cookiePacks[0].id) === id}
-                      onChange={() => {
-                        void patchBilling({
-                          auto_order_gift_id: id,
-                          ...(me.auto_order_enabled
-                            ? {}
-                            : { auto_order_enabled: false }),
-                        });
-                      }}
-                    />
-                    {label}
-                  </label>
-                ))}
-              </fieldset>
-              ) : null}
             </div>
             ) : null}
 

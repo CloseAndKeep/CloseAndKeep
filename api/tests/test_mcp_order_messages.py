@@ -60,7 +60,6 @@ def _place(call, prospect_id: int, **details) -> tuple[str, dict]:
         "draft_gift_order",
         {
             "prospect_id": prospect_id,
-            "gift_id": "cookies-4",
             "recipient_name": "Dana Buyer",
             "note": "Thanks for the demo!",
             **details,

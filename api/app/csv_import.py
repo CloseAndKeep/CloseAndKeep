@@ -10,12 +10,12 @@ from dataclasses import dataclass
 
 from email_validator import EmailNotValidError, validate_email
 
-from .config import GIFT_CATALOG, settings
+from .config import GIFT_ID, settings
 from .gift_notes import GIFT_NOTE_MAX_LENGTH
 from .shipping_address import ShippingAddressParts, parts_from_optional, shipping_address_values
 
 # Headers accepted (case-insensitive). Address pieces and Comment are optional per row.
-REQUIRED_HEADERS = ("name", "email", "cookies")
+REQUIRED_HEADERS = ("name", "email")
 OPTIONAL_HEADERS = (
     "comment",
     "company",
@@ -28,10 +28,6 @@ OPTIONAL_HEADERS = (
 )
 ALL_HEADERS = REQUIRED_HEADERS + OPTIONAL_HEADERS
 
-COOKIE_COUNT_TO_GIFT_ID: dict[int, str] = {
-    int(item["cookie_count"]): str(item["id"]) for item in GIFT_CATALOG
-}
-ALLOWED_COOKIE_COUNTS = frozenset(COOKIE_COUNT_TO_GIFT_ID)
 
 # Title row above the header. Import already skips a line that is not the header.
 # No commas, so this stays one cell and is not read as column names.
@@ -41,20 +37,19 @@ NOTE_HEADER = f"Note: {GIFT_NOTE_MAX_LENGTH} char"
 COMMENT_HEADER = NOTE_HEADER
 
 CSV_TEMPLATE_NOTE = (
-    "Keep these column names. Put 4 under Cookies. "
-    "Do not rename that column to Number of Cookies. "
+    "Keep these column names. Every row is a 4-cookie order. "
     f"{NOTE_HEADER} is optional; leave it blank for the default gift note.\n"
 )
 CSV_TEMPLATE_HEADERS = (
-    f"Name,Email,Cookies,Company,Street,Street2,City,State,Postal Code,{NOTE_HEADER}\n"
+    f"Name,Email,Company,Street,Street2,City,State,Postal Code,{NOTE_HEADER}\n"
 )
 
 # Filled example rows so users can see both known-address and request-address cases.
 CSV_EXAMPLE_BODY = (
-    "Jane Smith,jane@example.com,4,,123 Main St,,Springfield,IL,62704,Thanks for the great meeting!\n"
-    "Bob Jones,bob@example.com,4,,,,,,,\n"
-    "Casey NoEmail,,4,,,,,,,\n"
-    "Alex Rivera,alex@example.com,4,Acme Tower,456 Oak Ave,Apt 2,Austin,TX,78701,\n"
+    "Jane Smith,jane@example.com,,123 Main St,,Springfield,IL,62704,Thanks for the great meeting!\n"
+    "Bob Jones,bob@example.com,,,,,,,\n"
+    "Casey NoEmail,,,,,,,,\n"
+    "Alex Rivera,alex@example.com,Acme Tower,456 Oak Ave,Apt 2,Austin,TX,78701,\n"
 )
 
 DEFAULT_IMPORT_NOTE = "Enjoy these cookies — a small thank-you from us."
@@ -70,11 +65,6 @@ _HEADER_ALIASES: dict[str, str] = {
     "email address": "email",
     "recipient_email": "email",
     "recipient email": "email",
-    "cookies": "cookies",
-    "cookie": "cookies",
-    "cookie_count": "cookies",
-    "cookie count": "cookies",
-    "number of cookies": "cookies",
     "comment": "comment",
     "comments": "comment",
     "note": "comment",
@@ -144,7 +134,6 @@ class ParsedOrderRow:
     recipient_name: str
     recipient_email: str | None
     gift_id: str
-    cookie_count: int
     note: str
     shipping_address: str | None
     address_parts: ShippingAddressParts | None
@@ -272,11 +261,11 @@ def _quote_header(label: str) -> str:
 def _best_header_cells(text: str) -> list[str]:
     """Header row to describe when the file is missing a required column.
 
-    Prefer the row that already matches the most required names, and prefer a
-    row whose label mentions cookies over a title like "Cookie orders".
+    Prefer the row that already matches the most required names, then the row with
+    the most cells, so a one-cell title like "Cookie orders" loses to the real header.
     """
     best_cells: list[str] = []
-    best_score = -1
+    best_score: tuple[int, int] = (-1, -1)
     for delimiter in _DELIMITERS:
         reader = csv.reader(io.StringIO(text), delimiter=delimiter)
         for index, cells in enumerate(reader):
@@ -285,9 +274,8 @@ def _best_header_cells(text: str) -> list[str]:
             if not any(_clean_cell(cell) for cell in cells):
                 continue
             header_map = _header_map_from_cells(cells)
-            score = sum(1 for name in REQUIRED_HEADERS if name in header_map)
-            if any("cookie" in _clean_cell(cell).lower() for cell in cells):
-                score += 1
+            filled = sum(1 for cell in cells if _clean_cell(cell))
+            score = (sum(1 for name in REQUIRED_HEADERS if name in header_map), filled)
             if all(name in header_map for name in REQUIRED_HEADERS):
                 return cells
             if score > best_score:
@@ -298,7 +286,7 @@ def _best_header_cells(text: str) -> list[str]:
 
 def _missing_header_error(cells: list[str]) -> RowError:
     header_map = _header_map_from_cells(cells)
-    labels = {"name": "Name", "email": "Email", "cookies": "Cookies"}
+    labels = {"name": "Name", "email": "Email"}
     missing = [field for field in REQUIRED_HEADERS if field not in header_map]
     missing_labels = [labels[field] for field in missing]
     unrecognized = [
@@ -308,16 +296,9 @@ def _missing_header_error(cells: list[str]) -> RowError:
     ]
     parts = [
         "Missing required column(s): " + ", ".join(missing_labels) + ".",
-        f"Use the header Name, Email, Cookies. {NOTE_HEADER}, Company, Street, Street2, City, State, and Postal Code are optional.",
+        f"Use the header Name, Email. {NOTE_HEADER}, Company, Street, Street2, City, State, and Postal Code are optional.",
     ]
-    cookie_like = [name for name in unrecognized if "cookie" in name.lower()]
-    if "cookies" in missing and cookie_like:
-        found = ", ".join(_quote_header(name) for name in cookie_like)
-        parts.append(
-            f"Found {found} instead of Cookies. Rename it to Cookies. "
-            "Put the number of cookies (4) in the cells, not in the column name."
-        )
-    elif unrecognized:
+    if unrecognized:
         found = ", ".join(_quote_header(name) for name in unrecognized[:6])
         parts.append(f"These headers were not recognized: {found}.")
     return RowError(row=1, message=" ".join(parts))
@@ -328,7 +309,7 @@ def _locate_csv_header(text: str) -> tuple[str, int] | None:
 
     Spreadsheet locale chooses comma, semicolon, or tab. Users often leave a
     title or ``sep=`` line above the real header. Prefer the earliest row that
-    contains Name, Email, and Cookies, and prefer comma when scores tie.
+    contains Name and Email, and prefer comma when scores tie.
     """
     best: tuple[tuple[int, int, int], str, int] | None = None
     for delimiter in _DELIMITERS:
@@ -349,20 +330,6 @@ def _locate_csv_header(text: str) -> tuple[str, int] | None:
     if best is None:
         return None
     return best[1], best[2]
-
-
-def _parse_cookie_count(raw: str) -> int | None:
-    text = raw.strip()
-    if not text:
-        return None
-    # Allow "cookies-4" / "4 cookies" style values as well as plain integers.
-    match = re.search(r"(\d+)", text)
-    if not match:
-        return None
-    try:
-        return int(match.group(1))
-    except ValueError:
-        return None
 
 
 def _validate_email(raw: str) -> str | None:
@@ -439,7 +406,6 @@ def parse_gift_orders_csv(
 
         name = cell("name")
         email_raw = cell("email")
-        cookies_raw = cell("cookies")
         comment_raw = cell("comment")
         company_raw = cell("company")
         street_raw = cell("street")
@@ -457,18 +423,6 @@ def parse_gift_orders_csv(
         email = _validate_email(email_raw) if email_raw else None
         if email_raw and not email:
             row_errors.append(f"Invalid email: {email_raw!r}.")
-
-        cookie_count = _parse_cookie_count(cookies_raw)
-        if cookie_count is None:
-            allowed = ", ".join(str(c) for c in sorted(ALLOWED_COOKIE_COUNTS))
-            row_errors.append(
-                f"Cookies must be one of: {allowed} (got {cookies_raw!r})."
-            )
-        elif cookie_count not in ALLOWED_COOKIE_COUNTS:
-            allowed = ", ".join(str(c) for c in sorted(ALLOWED_COOKIE_COUNTS))
-            row_errors.append(
-                f"Cookies must be one of: {allowed} (got {cookie_count})."
-            )
 
         note = comment_raw if comment_raw else DEFAULT_IMPORT_NOTE
         if len(note) > NOTE_MAX_LENGTH:
@@ -510,16 +464,14 @@ def parse_gift_orders_csv(
                 errors.append(RowError(row=line_index, message=message))
             continue
 
-        assert cookie_count is not None and name
-        gift_id = COOKIE_COUNT_TO_GIFT_ID[cookie_count]
+        assert name
         request_address = address is None
         rows.append(
             ParsedOrderRow(
                 row_number=line_index,
                 recipient_name=name,
                 recipient_email=email,
-                gift_id=gift_id,
-                cookie_count=cookie_count,
+                gift_id=GIFT_ID,
                 note=note,
                 shipping_address=address,
                 address_parts=stored_parts,

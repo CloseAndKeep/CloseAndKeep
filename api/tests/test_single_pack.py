@@ -1,37 +1,41 @@
-"""Only the 4-cookie pack exists; cookies-12 is an unknown gift id everywhere."""
+"""There is one cookie pack: no request carries a pack, and a pack sent anyway is ignored."""
 
 from __future__ import annotations
 
-from app.integrations.reminders import default_stage_recipes
 from tests.conftest import make_order_payload
+from tests.test_stage_recipes import _seed_connection
 
 
-def test_twelve_pack_order_is_rejected(auth_client, prospect_id):
-    resp = auth_client.post("/gift-orders", json=make_order_payload(prospect_id, "cookies-12"))
+def test_order_ignores_a_gift_id(auth_client, prospect_id, stripe_stub):
+    payload = make_order_payload(prospect_id) | {"gift_id": "cookies-12"}
 
-    assert resp.status_code == 400
-    assert resp.json()["detail"] == "Unknown gift selection."
+    resp = auth_client.post("/gift-orders", json=payload)
 
-
-def test_twelve_pack_auto_order_setting_is_rejected(auth_client):
-    resp = auth_client.patch("/auth/me/billing", json={"auto_order_gift_id": "cookies-12"})
-
-    assert resp.status_code == 422
-    assert "'cookies-4'" in resp.text
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["gift_id"] == "cookies-4"
 
 
-def test_csv_row_with_twelve_cookies_is_rejected(auth_client, stripe_stub):
-    csv_text = "Name,Email,Cookies,Address\nJane Smith,jane@example.com,12,123 Main St\n"
+def test_auto_order_setting_has_no_pack(auth_client):
+    _seed_connection(auth_client.get("/auth/me").json()["user_id"])
 
-    resp = auth_client.post(
-        "/gift-orders/import",
-        files={"file": ("orders.csv", csv_text, "text/csv")},
+    resp = auth_client.patch(
+        "/auth/me/billing",
+        json={"auto_order_enabled": True, "auto_order_gift_id": "cookies-12"},
     )
 
-    assert resp.status_code == 400
-    errors = resp.json()["detail"]["errors"]
-    assert errors == [{"row": 2, "message": "Cookies must be one of: 4 (got 12)."}]
+    assert resp.status_code == 200, resp.text
+    me = auth_client.get("/auth/me").json()
+    assert me["auto_order_enabled"] is True
+    assert "auto_order_gift_id" not in me
 
 
-def test_default_stage_recipes_all_send_the_four_pack():
-    assert {recipe["gift_id"] for recipe in default_stage_recipes()} == {"cookies-4"}
+def test_stage_recipes_have_no_pack(auth_client):
+    connection_id = _seed_connection(auth_client.get("/auth/me").json()["user_id"])
+
+    resp = auth_client.patch(
+        f"/integrations/{connection_id}",
+        json={"stage_recipes": [{"stage_name": "Closed Won", "gift_id": "cookies-12"}]},
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["stage_recipes"] == [{"stage_name": "Closed Won", "note": None}]

@@ -199,7 +199,6 @@ def test_pkce_consent_token_and_tools(auth_client, client, stripe_stub):
                 "name": "draft_gift_order",
                 "arguments": {
                     "prospect_id": prospect_id,
-                    "gift_id": "cookies-4",
                     "recipient_name": "Dana Buyer",
                     "note": "Thanks for the demo!",
                     "request_recipient_address": True,

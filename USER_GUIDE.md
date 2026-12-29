@@ -59,7 +59,6 @@ Use CSV when you want to create many cookie orders at once.
 |--------|-----------|-------------|
 | **Name** | Yes | Recipient name |
 | **Email** | Recommended | Needed if you leave shipping blank (we email them for shipping) |
-| **Cookies** | Yes | Header must stay **Cookies** (or **Cookie count** / **Number of cookies**). The cell is **4** or **12** only. Do not add a note in the header. |
 | **Company** | Optional | Workplace / building name (helps office deliveries) |
 | **Street** | Optional* | Street address |
 | **Street2** | Optional | Apt, suite, unit |
@@ -70,14 +69,14 @@ Use CSV when you want to create many cookie orders at once.
 
 \*Street, City, State, and Postal Code are required **together**. Leave all of them blank to request the address after you authorize payment. A single **Address** column still works for older files.
 
-The **Cookies** column is the one people rename. `Number of Cookies (4)` is rejected. Rename that column to `Cookies` and put `4` in the cells. **Download template** starts with a one-line reminder, then the header. You can delete the reminder; import skips it.
+Every row is a **4-cookie** order, so there is no cookies column; a **Cookies** column from an older file is ignored. **Download template** starts with a one-line reminder, then the header. You can delete the reminder; import skips it.
 
 Example:
 
 ```csv
-Name,Email,Cookies,Company,Street,Street2,City,State,Postal Code,Note: 150 char
-Jane Smith,jane@example.com,4,,123 Main St,,Springfield,IL,62704,Thanks for the great meeting!
-Bob Jones,bob@example.com,12,,,,,,,
+Name,Email,Company,Street,Street2,City,State,Postal Code,Note: 150 char
+Jane Smith,jane@example.com,,123 Main St,,Springfield,IL,62704,Thanks for the great meeting!
+Bob Jones,bob@example.com,,,,,,,
 ```
 
 ### Import steps
@@ -86,7 +85,7 @@ Bob Jones,bob@example.com,12,,,,,,,
 2. Click **Import CSV**.
 3. If validation fails, **no orders are created** — fix the listed row errors and try again.
 
-From Excel, use **File → Save As** and choose **CSV UTF-8 (Comma delimited) (*.csv)**. Older Excel lists that type as **CSV (Comma delimited) (*.csv)**. From Google Sheets, use **File → Download → Comma-separated values (.csv)**. Uploading the workbook (`.xlsx`, `.xlsm`, or `.xls`) will not import, and renaming it to `.csv` does not convert it. Sheets can use commas, semicolons, or tabs; a title row above the headers is fine. If a column is named something like `Number of Cookies (4)`, the error names that column. Rename it to `Cookies`.
+From Excel, use **File → Save As** and choose **CSV UTF-8 (Comma delimited) (*.csv)**. Older Excel lists that type as **CSV (Comma delimited) (*.csv)**. From Google Sheets, use **File → Download → Comma-separated values (.csv)**. Uploading the workbook (`.xlsx`, `.xlsm`, or `.xls`) will not import, and renaming it to `.csv` does not convert it. Sheets can use commas, semicolons, or tabs; a title row above the headers is fine. If **Name** or **Email** is missing, the error lists the headers it did not recognize.
 4. If it succeeds:
    - **Rows with an address** → one shared “pay together” Stripe checkout. After you pay, you stay signed in and return to **Orders**.
    - **Rows without street/city/state/ZIP** → authorize payment **per order**, then we email the recipient a shipping link. If they do not reply within about **7 days**, we email you that the hold expired and that order was canceled.
@@ -220,7 +219,7 @@ There is no OAuth “Connect” for a home-grown CRM. Use the API:
 2. HTTP examples live under footer **API** (`/developers`). For agents that call the API, download the **Advanced: API skill** zip from **Use with AI** or **API keys**. Full CRM button walkthrough: `docs/custom-crm-setup.md`.
 3. In your CRM, add a **Send cookies** button plus **Cookie note**, optional **company**, and street / city / state / ZIP fields. Do not require a deal-stage change. When the rep clicks the button, call:
    - `POST /prospects` with name + email (if you already have a prospect with that same name and email, you get that one back instead of a duplicate)
-   - `POST /gift-orders` with `gift_id`, `recipient_name`, **`note`**, and either **`shipping_street` + `shipping_city` + `shipping_state` + `shipping_postal_code`** (optional **`shipping_company`**) or `request_recipient_address: true` (and `recipient_email` so we can ask for shipping)
+   - `POST /gift-orders` with `recipient_name`, **`note`**, and either **`shipping_street` + `shipping_city` + `shipping_state` + `shipping_postal_code`** (optional **`shipping_company`**) or `request_recipient_address: true` (and `recipient_email` so we can ask for shipping)
 4. If the response has `checkout_url`, open it to pay. If `checkout_url` is null, monthly billing is on (Profile → **Pay monthly** after you create an API key).
 
 ### MCP Connect (Claude / ChatGPT / Cursor)
