@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from conftest import create_order, mark_order_paid_db
+from conftest import create_order, mark_order_paid_db, place_order
 from sqlalchemy import select
 
 
@@ -86,7 +86,7 @@ def test_failed_resend_creates_dead_letter(
     assert rows[0]["last_error"]
 
 
-def test_failed_ops_notify_does_not_enqueue_unpaid(
+def test_failed_ops_notify_does_not_enqueue_an_order_nobody_placed(
     auth_client, prospect_id, stripe_stub, monkeypatch
 ):
     created = create_order(auth_client, prospect_id)
@@ -95,6 +95,29 @@ def test_failed_ops_notify_does_not_enqueue_unpaid(
     )
     _submit_ops_notify(created["id"])
     assert _dead_letter_rows(created["id"]) == []
+
+
+def test_failed_email_for_a_placed_order_is_retried_before_it_is_charged(
+    auth_client, prospect_id, stripe_stub, monkeypatch
+):
+    from app.db import SessionLocal
+    from app.jobs.notify_dead_letters import retry_notify_dead_letters
+
+    monkeypatch.setattr("app.fulfillment.send_new_order_notification", lambda **_kw: False)
+    created = create_order(auth_client, prospect_id)
+    place_order(auth_client, stripe_stub, created["review_url"])
+    assert _dead_letter_rows(created["id"])[0]["status"] == "pending"
+
+    sent: list[dict] = []
+    monkeypatch.setattr(
+        "app.jobs.notify_dead_letters.send_new_order_notification",
+        lambda **kw: sent.append(kw) or True,
+    )
+    with SessionLocal() as db:
+        retry_notify_dead_letters(db, min_interval=timedelta(0))
+    assert [(mail["order_id"], mail["payment_status"]) for mail in sent] == [
+        (created["id"], "pending")
+    ]
 
 
 def test_retry_marks_sent_when_resend_succeeds(

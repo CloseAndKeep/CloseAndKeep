@@ -117,7 +117,7 @@ class ManualEmailFulfillment:
         owner: UserModel,
         db: Session,
     ) -> None:
-        # Always notify so ops sees every paid order. Missing addresses are
+        # Always notify so ops sees every placed order. Missing addresses are
         # marked clearly in the email body.
         _send_one_ops_notify(order, prospect=prospect, owner=owner, db=db)
 
@@ -143,7 +143,7 @@ def dispatch_queued_fulfillment(
     owner: UserModel,
     db: Session,
 ) -> None:
-    """Invoke the configured provider after an order becomes paid + queued."""
+    """Invoke the configured provider after an order is placed or gets its address."""
     try:
         get_fulfillment_provider().submit_queued_order(
             order, prospect=prospect, owner=owner, db=db
@@ -159,7 +159,7 @@ def dispatch_queued_fulfillment_batch(
     owner: UserModel,
     db: Session,
 ) -> None:
-    """One ops email for a CSV/batch of orders that share a payment event."""
+    """One ops email for a CSV/batch of orders that were placed together."""
     if not items:
         return
     try:

@@ -1,7 +1,7 @@
 """Cards sellers give us: entered in our own form, charged later at fulfillment.
 
 Nothing in this module charges a card. Stripe holds the card and everything about
-it. We keep only its Stripe id, and ask Stripe for the rest:
+it. We keep only its Stripe id, and read the rest from Stripe's API:
 
 - ``users.stripe_default_payment_method_id``: the card a seller saved.
 - ``gift_orders.stripe_payment_method_id``: the card an order will be charged to.

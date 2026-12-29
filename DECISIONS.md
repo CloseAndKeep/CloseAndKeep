@@ -114,5 +114,5 @@ Locked behaviors after medium-severity review:
 
 - **Removed:** the manual-capture Checkout for ask-the-recipient orders (`capture_method=manual`, `defer_capture`), the `authorized` payment status, capture on address submit, releasing the hold on cancel or decline, and the `payment_intent.canceled` webhook. Payment statuses are `pending`, `paid` and `canceled`. No migration.
 - **Why:** a hold can be captured only once and lapses after about 7 days ([Stripe: place a hold on a payment method](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method)). Multicapture and extended authorizations are IC+ only.
-- **Kept:** the recipient link and redeem code, the 7-day link expiry (an expired link cancels the order), the recipient follow-up email, and **Resend** on expired links, which now emails a new link.
+- **Kept:** the recipient link and redeem code, the 7-day link expiry (an expired link cancels the order), the recipient follow-up email, and the email telling the seller a link expired. **Resend** was removed: the seller places a new order instead.
 - **Next:** ask-the-recipient orders get the saved-card payment path in the next PR. Until it lands they are created unpaid with no payment step.

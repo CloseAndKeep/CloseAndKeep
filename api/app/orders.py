@@ -38,7 +38,7 @@ def review_url(orders: Sequence[GiftOrderModel]) -> str:
 
 def next_step_url(order: GiftOrderModel) -> str | None:
     """Where the seller goes next for this order, if it needs them."""
-    return review_url([order]) if order.status == "draft" else None
+    return review_url([order]) if order.status in {"draft", "needs_card"} else None
 
 
 def orders_to_review(numbers: str, user: UserModel, db: Session) -> list[GiftOrderModel]:

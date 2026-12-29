@@ -30,7 +30,7 @@ The Dashboard shows open, won, and lost counts plus your overall win rate. It al
 
 **You aren’t charged when you place an order.** We charge your card when we send the gift, at the price you saw. Nobody is emailed, and nothing is sent, until you place the order.
 
-**After you send a gift:**
+**After you place an order:**
 
 We email **you** (the person who sent the gift), not the prospect, when the order **ships** and again when it is **delivered**.
 
@@ -42,9 +42,20 @@ If you skipped the address and the recipient never sends one, the shipping link 
 
 Saving a card doesn’t charge it. Each gift is charged on its own, when we send it. Card details are entered in a secure form from Stripe; we only see the brand and last 4 digits.
 
+### If your card doesn’t work
+
+If your card is declined when we’re about to send a gift, we hold that gift, and **Orders** shows that it needs a card. Your other gifts carry on.
+
+- Open the order and enter another card. Nothing is charged then; we charge it when we send the gift.
+- Sometimes your bank only wants you to approve the charge. Click **Approve** on the same page.
+- The new card is used for all your unpaid gifts that were on the old one. The page lists them.
+- We won’t send that gift until you add a card that works.
+
+When we do charge you, we email a receipt. The order page shows the amount, the card and the date, and your card statement shows **ORDER** and the order number.
+
 ### Expired address links
 
-The **Dashboard** and **Orders** list show gifts whose shipping link expired before the recipient sent an address. **Resend** sends a new link so you do not have to rebuild the order.
+The **Dashboard** and **Orders** list show gifts whose shipping link expired before the recipient sent an address. Those gifts are canceled and you aren’t charged for them.
 
 ---
 

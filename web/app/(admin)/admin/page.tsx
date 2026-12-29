@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { canCharge, ChargeButton } from "@/components/admin/charge-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { apiFetch } from "@/lib/api";
 import { labelForGiftId } from "@/lib/gift-catalog";
@@ -13,6 +14,7 @@ type AdminGiftOrder = {
   recipient_name: string;
   shipping_company: string | null;
   status: string;
+  payment_status: string;
   tracking_number: string | null;
   requested_at: string;
   owner_email: string;
@@ -23,6 +25,7 @@ type AdminGiftOrder = {
 
 const FILTERS = [
   "ready",
+  "needs_card",
   "queued",
   "ordered",
   "shipped",
@@ -42,6 +45,7 @@ function statusClasses(status: string): string {
     case "ordered":
       return "bg-indigo-100 text-indigo-800";
     case "canceled":
+    case "needs_card":
       return "bg-rose-100 text-rose-800";
     case "no_address":
       return "bg-orange-100 text-orange-900";
@@ -76,6 +80,11 @@ export default function AdminQueuePage() {
       setLoading(false);
     }
   }, [filter]);
+
+  /** Keep the charged gift in the list, so the team sees whether it's OK to order. */
+  function showCharged(charged: AdminGiftOrder) {
+    setOrders((current) => current.map((order) => (order.id === charged.id ? charged : order)));
+  }
 
   useEffect(() => {
     void loadOrders();
@@ -121,19 +130,20 @@ export default function AdminQueuePage() {
               <th className="px-4 py-3 hidden md:table-cell">Cookies</th>
               <th className="px-4 py-3 hidden md:table-cell">Ordered by</th>
               <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3">Charge</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-stone-100">
             {loading ? (
               <tr>
-                <td colSpan={6} className="px-4 py-3 text-stone-500">
+                <td colSpan={7} className="px-4 py-3 text-stone-500">
                   Loading orders...
                 </td>
               </tr>
             ) : null}
             {!loading && orders.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-3 text-stone-500">
+                <td colSpan={7} className="px-4 py-3 text-stone-500">
                   No orders in this view.
                 </td>
               </tr>
@@ -186,12 +196,26 @@ export default function AdminQueuePage() {
                 </td>
                 <td className="px-4 py-3">
                   <span
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${statusClasses(
+                    className={`rounded-full sm:whitespace-nowrap px-2.5 py-0.5 text-xs font-medium ${statusClasses(
                       order.status,
                     )}`}
                   >
                     {teamStatusLabel(order.status)}
                   </span>
+                </td>
+                <td className="px-4 py-3 text-stone-600">
+                  {canCharge(order) ? (
+                    <ChargeButton
+                      gift={order}
+                      label="Charge"
+                      onCharged={showCharged}
+                      className="whitespace-nowrap px-4 py-1"
+                    />
+                  ) : order.payment_status === "paid" ? (
+                    "Charged"
+                  ) : (
+                    "—"
+                  )}
                 </td>
               </tr>
             ))}

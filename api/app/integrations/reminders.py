@@ -65,7 +65,7 @@ DEFAULT_REGIFT_WINDOW_DAYS = 90
 REGIFT_SKIP_STATUS = "skipped_regift"
 RETRYABLE_EVENT_STATUSES = frozenset({"error", "held", "held_junk"})
 _SUCCESSFUL_ORDER_STATUSES = frozenset(
-    {"no_address", "ready", "queued", "ordered", "shipped", "delivered"}
+    {"no_address", "ready", "needs_card", "queued", "ordered", "shipped", "delivered"}
 )
 _PLACEHOLDER_EMAIL_SUFFIXES = ("@unknown.salesforce", "@unknown.hubspot")
 
