@@ -180,24 +180,21 @@ export default function ImportOrdersPage() {
         <section className="rounded-2xl border border-stone-200/90 bg-white/90 p-5 shadow-sm">
           <h2 className="text-base font-semibold text-espresso">CSV format</h2>
           <p className="mt-1 text-sm text-stone-600">
-            Keep the header names below. In <strong>Cookies</strong>, type <strong>4</strong> or{" "}
-            <strong>12</strong>. Do not put that note in the header. A column named{" "}
-            <span className="font-medium text-espresso">Number of Cookies (4 or 12)</span> is
-            rejected.{" "}
+            Keep the header names below. Every row is a 4-cookie order, so there is no cookies
+            column.{" "}
             <span className="font-medium text-espresso">Note: 150 char</span> is optional
             (blank uses the default gift note; max 150 characters). Company is optional. Street,
             city, state, and ZIP are optional together.
           </p>
           <p className="mt-2 text-xs text-stone-500">
             The template download starts with a one-line reminder, then this header. You can
-            delete the reminder; import skips it. Cookie count and Number of cookies also work
-            as that column name, as long as nothing else is added. Comment, Note, and Gift note
-            also work for the note column.
+            delete the reminder; import skips it. A Cookies column from an older file is
+            ignored. Comment, Note, and Gift note also work for the note column.
           </p>
           <div className="mt-3 overflow-x-auto rounded-xl border border-stone-200 bg-cream/40">
-            <pre className="px-4 py-3 text-xs text-stone-700 sm:text-sm">{`Name,Email,Cookies,Company,Street,Street2,City,State,Postal Code,Note: 150 char
-Jane Smith,jane@example.com,4,,123 Main St,,Springfield,IL,62704,Thanks for the great meeting!
-Bob Jones,bob@example.com,12,,,,,,,`}</pre>
+            <pre className="px-4 py-3 text-xs text-stone-700 sm:text-sm">{`Name,Email,Company,Street,Street2,City,State,Postal Code,Note: 150 char
+Jane Smith,jane@example.com,,123 Main St,,Springfield,IL,62704,Thanks for the great meeting!
+Bob Jones,bob@example.com,,,,,,,`}</pre>
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button type="button" variant="secondary" onClick={() => void downloadCsv("template")}>

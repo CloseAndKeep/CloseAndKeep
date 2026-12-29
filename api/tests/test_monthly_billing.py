@@ -33,7 +33,7 @@ def _seed_crm(user_id: int) -> int:
         db.close()
 
 
-def _enable_monthly_with_pm(user_id: int, *, gift_id: str = "cookies-4") -> None:
+def _enable_monthly_with_pm(user_id: int) -> None:
     db = SessionLocal()
     try:
         user = db.get(UserModel, user_id)
@@ -41,7 +41,6 @@ def _enable_monthly_with_pm(user_id: int, *, gift_id: str = "cookies-4") -> None
         user.billing_mode = "monthly"
         user.stripe_customer_id = "cus_test_123"
         user.stripe_default_payment_method_id = "pm_test_card"
-        user.auto_order_gift_id = gift_id
         db.add(user)
         db.commit()
     finally:
@@ -82,7 +81,7 @@ def test_billing_prefs_monthly_allowed_with_api_key(auth_client):
 
     auto = auth_client.patch(
         "/auth/me/billing",
-        json={"auto_order_enabled": True, "auto_order_gift_id": "cookies-4"},
+        json={"auto_order_enabled": True},
     )
     assert auto.status_code == 400
     assert "Salesforce or HubSpot" in auto.json()["detail"]
@@ -173,7 +172,6 @@ def test_monthly_create_skips_checkout_and_address_queues_ops(
         "/gift-orders",
         json={
             "prospect_id": prospect["id"],
-            "gift_id": "cookies-4",
             "recipient_name": "Dana Buyer",
             "note": "Thanks!",
             "request_recipient_address": True,
@@ -283,7 +281,7 @@ def test_pay_balance_marks_orders_paid(auth_client, stripe_stub, monkeypatch):
 def test_auto_order_path_vs_reminder(auth_client, stripe_stub, monkeypatch):
     me = auth_client.get("/auth/me").json()
     connection_id = _seed_crm(me["user_id"])
-    _enable_monthly_with_pm(me["user_id"], gift_id="cookies-12")
+    _enable_monthly_with_pm(me["user_id"])
 
     db = SessionLocal()
     try:
@@ -328,7 +326,7 @@ def test_auto_order_path_vs_reminder(auth_client, stripe_stub, monkeypatch):
 
     orders = auth_client.get("/gift-orders").json()
     match = next(o for o in orders if o["id"] == body["order_id"])
-    assert match["gift_id"] == "cookies-12"
+    assert match["gift_id"] == "cookies-4"
     assert match["payment_status"] == "owed"
     assert match["status"] == "no_address"
 
@@ -363,7 +361,7 @@ def test_reminder_still_sent_when_auto_order_off(auth_client, monkeypatch):
 def test_auto_order_uses_crm_note_and_address(auth_client, stripe_stub, monkeypatch):
     me = auth_client.get("/auth/me").json()
     connection_id = _seed_crm(me["user_id"])
-    _enable_monthly_with_pm(me["user_id"], gift_id="cookies-4")
+    _enable_monthly_with_pm(me["user_id"])
 
     db = SessionLocal()
     try:

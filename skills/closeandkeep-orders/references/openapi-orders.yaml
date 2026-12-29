@@ -91,13 +91,10 @@ components:
   schemas:
     GiftOrderCreate:
       type: object
-      required: [prospect_id, gift_id, recipient_name, note]
+      required: [prospect_id, recipient_name, note]
       properties:
         prospect_id:
           type: integer
-        gift_id:
-          type: string
-          enum: [cookies-4, cookies-12]
         recipient_name:
           type: string
         shipping_company:
