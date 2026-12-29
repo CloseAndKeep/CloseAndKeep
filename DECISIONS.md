@@ -50,8 +50,9 @@ Locked behaviors after medium-severity review:
 | Auth expiry | Handle `payment_intent.canceled` (and equivalent terminal cancels): mark order payment/status canceled and clear address-request tokens. |
 | Rate limits | Prefer shared store via `REDIS_URL` when scaling workers/instances; in-process limiter is fine for single-worker Render. |
 | Address tokens | Tokens expire after `ADDRESS_REQUEST_TTL_DAYS` (default 7, aligned with Stripe hold). Cleared after use, cancel, or auth expiry. |
-| Login methods | Emailed one-time link or Google. There are no passwords: the routes and the forms were removed. |
+| Login methods | Emailed 6-digit code or link, or Google. There are no passwords: the routes and the forms were removed. |
 | Email login links | Expire after 10 minutes and work once; only a hash is stored. Opening one in another browser asks for the email it was sent to. Sources: `docs/google-sign-in.md`. The emailed page needs a click, because email scanners open links. New accounts are created when the link is used, not when it is requested. |
+| Email login codes | The same email has a 6-digit code, so people can read it on a phone and log in on a laptop. It expires after 10 minutes, works once, and works only in the browser that asked. 5 tries per code and 20 per address per day; after that the link still works. Stored with scrypt because 6 digits are easy to guess from a plain hash. Sources: `docs/google-sign-in.md`. |
 | Google sign-in | Added to app-managed sessions instead of moving to an auth provider. Match accounts by Google `sub`; link by email only when Google controls the address (Gmail or Workspace). Details: `docs/google-sign-in.md`. |
 | Session cookie | `SESSION_COOKIE_SECURE` defaults to **true** when `APP_ENV=production` (override explicitly for local HTTP). |
 | Gift catalog (web) | Pack ids/labels live in `web/lib/gift-catalog.ts`; live prices from `GET /gifts`. |

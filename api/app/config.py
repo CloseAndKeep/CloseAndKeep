@@ -86,6 +86,8 @@ class Settings(BaseModel):
     rate_limit_magic_link_email_window_seconds: int = int(
         os.getenv("RATE_LIMIT_MAGIC_LINK_EMAIL_WINDOW_SECONDS", "900")
     )
+    # Login codes tried for one address per day, across all its emails.
+    rate_limit_login_code_email: int = int(os.getenv("RATE_LIMIT_LOGIN_CODE_EMAIL", "20"))
     # Shared rate-limit store for multi-worker / multi-instance deploys.
     # When unset, counters stay in-process (fine for a single uvicorn worker).
     redis_url: str = os.getenv("REDIS_URL", "").strip()
