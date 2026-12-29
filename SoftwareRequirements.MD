@@ -269,7 +269,7 @@ Acceptance criteria:
 - User enters or confirms **recipient name** (delivery name)
 - User enters or confirms **full shipping address**, **or** elects recipient address request (email + public link)
 - User enters **note to leave on the gift** (required text for the card or enclosure; empty or whitespace-only is invalid)
-- Order is saved as a draft; the user places it on the review page; status becomes `ready` once the address is known
+- Order is saved as a draft; the user places it from the order form or the review page; status becomes `ready` once the address is known
 - User sees confirmation
 
 ### Requirement: CSV gift-order import

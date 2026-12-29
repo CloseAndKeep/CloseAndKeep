@@ -125,6 +125,7 @@ from .shipping_address import (
     shipping_address_values,
 )
 from .orders import (
+    find_same_order,
     next_step_url,
     orders_to_review,
     place_orders,
@@ -423,6 +424,7 @@ class ReviewGift(BaseModel):
     gift_id: str
     recipient_name: str
     recipient_email: str | None = None
+    prospect_email: str | None = None
     # Empty when we ask the recipient for it.
     shipping_address: str | None = None
     note: str
@@ -448,6 +450,21 @@ class PlaceOrderRequest(BaseModel):
     # A finished card form. Leave out to use the saved card.
     setup_intent_id: str | None = Field(default=None, min_length=1, max_length=255)
     save_card: bool = False
+
+
+class OrderQuoteResponse(BaseModel):
+    """What the order form shows beside the card."""
+
+    total_cents: int
+    card_label: str | None = None
+
+
+class PlaceGiftRequest(PlaceOrderRequest):
+    gift: GiftOrderCreateRequest
+
+
+class PlaceGiftResponse(BaseModel):
+    order_id: int
 
 
 class ApprovalResponse(BaseModel):
@@ -2152,7 +2169,17 @@ def create_gift_order(
 ) -> GiftOrderResponse:
     """Create a draft gift. The seller places it at its ``review_url``."""
     _enforce_order_create_rate_limit(request, current_user)
+    order = _new_gift(payload, current_user, db)
+    db.add(order)
+    db.commit()
+    db.refresh(order)
+    return _gift_order_response(order, include_analytics=True)
 
+
+def _new_gift(
+    payload: GiftOrderCreateRequest, current_user: UserModel, db: Session
+) -> GiftOrderModel:
+    """Check what the seller entered. Saves nothing."""
     prospect = db.get(ProspectModel, payload.prospect_id)
     if not prospect or prospect.owner_user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Prospect not found.")
@@ -2165,7 +2192,7 @@ def create_gift_order(
             blob=payload.shipping_address,
         )
 
-    order = GiftOrderModel(
+    return GiftOrderModel(
         owner_user_id=current_user.id,
         prospect_id=payload.prospect_id,
         gift_id=GIFT_ID,
@@ -2179,10 +2206,6 @@ def create_gift_order(
         note=payload.note.strip(),
         address_requested=payload.request_recipient_address,
     )
-    db.add(order)
-    db.commit()
-    db.refresh(order)
-    return _gift_order_response(order, include_analytics=True)
 
 
 def _review_response(
@@ -2200,6 +2223,13 @@ def _review_response(
             state = "canceled" if all(o.status == "canceled" for o in orders) else "placed"
         prices = [order.price_cents or 0 for order in orders]
     card = saved_card(user) if state in {"draft", "needs_card"} else None
+    prospect_emails = dict(
+        db.execute(
+            select(ProspectModel.id, ProspectModel.email).where(
+                ProspectModel.id.in_([order.prospect_id for order in orders])
+            )
+        ).tuples().all()
+    )
     return ReviewResponse(
         state=state,
         gifts=[
@@ -2208,6 +2238,7 @@ def _review_response(
                 gift_id=order.gift_id,
                 recipient_name=order.recipient_name,
                 recipient_email=order.recipient_email,
+                prospect_email=prospect_emails.get(order.prospect_id),
                 shipping_address=order.shipping_address,
                 note=order.note,
                 status=order.status,
@@ -2243,6 +2274,43 @@ def _save_chosen_card(
 ) -> None:
     if payload.setup_intent_id and payload.save_card:
         save_card(user, card, db)
+
+
+@app.get("/order-quote", response_model=OrderQuoteResponse)
+def quote_order_form(
+    current_user: UserModel = Depends(get_browser_user),
+) -> OrderQuoteResponse:
+    """The price and saved card for a gift the seller is still filling in. Saves nothing."""
+    card = saved_card(current_user)
+    return OrderQuoteResponse(
+        total_cents=gift_price(GIFT_ID),
+        card_label=card.label if card else None,
+    )
+
+
+@app.post("/gift-orders/place", response_model=PlaceGiftResponse)
+def place_gift(
+    payload: PlaceGiftRequest,
+    request: Request,
+    background: BackgroundTasks,
+    current_user: UserModel = Depends(get_browser_user),
+    db: Session = Depends(get_db),
+) -> PlaceGiftResponse:
+    """Create and place a gift from the order form, or do neither. Makes no charge."""
+    _enforce_order_create_rate_limit(request, current_user)
+    order = _new_gift(payload.gift, current_user, db)
+    same = find_same_order(order, db)
+    if same:
+        return PlaceGiftResponse(order_id=same.id)
+    card = _chosen_card(payload, current_user)
+    db.add(order)
+    db.flush()
+    # Saves the order too. If this refuses, nothing is saved.
+    placed = place_orders([order], card=card, expected_total_cents=payload.total_cents, db=db)
+    _save_chosen_card(payload, card, current_user, db)
+    background.add_task(send_address_requests, placed)
+    background.add_task(tell_team_orders_placed, placed)
+    return PlaceGiftResponse(order_id=order.id)
 
 
 @app.get("/reviews/{numbers}", response_model=ReviewResponse)

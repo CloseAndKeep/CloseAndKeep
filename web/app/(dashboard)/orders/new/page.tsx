@@ -3,6 +3,9 @@ import { GiftOrderForm } from "@/components/orders/gift-order-form";
 import Link from "next/link";
 import { Suspense } from "react";
 
+// Rendered per request so each load gets its own script nonce (see middleware.ts).
+export const dynamic = "force-dynamic";
+
 export default function NewOrderPage() {
   return (
     <>

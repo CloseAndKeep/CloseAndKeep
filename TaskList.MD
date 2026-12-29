@@ -174,7 +174,7 @@ Billing is **one charge per gift, when we send it**. No subscription, no plan ti
 - [x] Create one-time Price in Stripe (`STRIPE_PRICE_ID`)
 - [x] Pricing page shows per-order pricing correctly
 - [x] Card form on our own page (Setup Intents), saved only if the seller chooses
-- [x] Review page: place an order without being charged
+- [x] Order form and review page: place an order without being charged
 - [x] Webhook endpoint implemented and secured (signature)
 - [x] Admin **Charge card** button: one gift, one charge
 - [x] Declined card and bank approval: not sent until there's a card that works

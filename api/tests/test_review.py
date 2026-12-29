@@ -68,6 +68,7 @@ def test_review_shows_the_gift_total_and_card(auth_client, prospect_id, stripe_s
     assert review["total_cents"] == stripe_stub.retrieved_price["unit_amount"]
     assert review["gifts"][0]["shipping_address"] == order["shipping_address"]
     assert review["card_label"] == "Visa ending in 4242"
+    assert review["gifts"][0]["prospect_email"] == "dana@example.com"
 
 
 def test_placing_with_a_known_address_makes_it_ready_and_charges_nothing(

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { NewOrderLink } from "@/components/orders/new-order-link";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 import { apiFetch } from "@/lib/api";
@@ -124,12 +125,11 @@ export default function AnalyticsPage() {
         title="Analytics"
         description="How often recipients open the address link on your gifts, and what happens after that."
         action={
-          <Link
-            href="/orders/new"
+          <NewOrderLink
             className="inline-flex items-center rounded-full bg-wood px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-wood-dark"
           >
             Send cookies
-          </Link>
+          </NewOrderLink>
         }
       />
 

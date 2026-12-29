@@ -74,8 +74,8 @@ class Settings(BaseModel):
         os.getenv("RATE_LIMIT_ORDER_CREATE_IP_WINDOW_SECONDS", "60")
     )
     # Card forms opened, so our form can't be used to test stolen cards.
-    rate_limit_card_setup: int = int(os.getenv("RATE_LIMIT_CARD_SETUP", "10"))
-    rate_limit_card_setup_ip: int = int(os.getenv("RATE_LIMIT_CARD_SETUP_IP", "30"))
+    rate_limit_card_setup: int = int(os.getenv("RATE_LIMIT_CARD_SETUP", "30"))
+    rate_limit_card_setup_ip: int = int(os.getenv("RATE_LIMIT_CARD_SETUP_IP", "60"))
     rate_limit_card_setup_window_seconds: int = int(
         os.getenv("RATE_LIMIT_CARD_SETUP_WINDOW_SECONDS", "3600")
     )

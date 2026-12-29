@@ -1,17 +1,21 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Button } from "@/components/ui/button";
-import { hasCardPagePolicy } from "@/lib/card-pages";
-import { cookieCountLabel, cookiePack } from "@/lib/gift-catalog";
+import { ordersPath } from "@/components/orders/order-placed";
+import { ORDER_LAYOUT, ORDER_PANEL, OrderSummary } from "@/components/orders/order-summary";
+import { PlacingNote } from "@/components/orders/placing-note";
+import { CardError, useFullPageLoad } from "@/components/payment/card-form";
+import {
+  Payment,
+  PLACE_ORDER,
+  type CardChoice,
+  type SavedCard,
+} from "@/components/payment/payment";
 import { GIFT_NOTE_MAX_LENGTH } from "@/lib/gift-notes";
-import { formatGiftPrice, useGiftPrices } from "@/lib/gifts";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import { NoteTemplates } from "@/components/orders/note-templates";
 import {
-  formatShippingAddress,
   isCompleteShippingAddress,
   shippingAddressPayload,
   type ShippingAddressValue,
@@ -24,6 +28,9 @@ import {
   type Recipient,
 } from "@/components/orders/recipient-search";
 import { parseOrderPrefill, type AddressMode } from "@/lib/order-prefill";
+
+/** What the gift costs now, and the seller's saved card. */
+type Quote = SavedCard & { total_cents: number };
 
 export function GiftOrderForm() {
   const searchParams = useSearchParams();
@@ -39,13 +46,20 @@ export function GiftOrderForm() {
   );
   const [address, setAddress] = useState<ShippingAddressValue>(linkPrefill.address);
   const [note, setNote] = useState(linkPrefill.note);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const { byId: priceById } = useGiftPrices();
+  const [addressError, setAddressError] = useState<string | null>(null);
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const pageReady = useFullPageLoad();
+  const detailsForm = useRef<HTMLFormElement>(null);
+  const addressSection = useRef<HTMLDivElement>(null);
 
-  // Address search needs Google, which a card page's policy blocks until the next full load.
+  // Coming back to a sent form with the Back button starts a new order.
   useEffect(() => {
-    if (hasCardPagePolicy()) window.location.reload();
+    const reloadIfRestored = (event: PageTransitionEvent) => {
+      if (event.persisted) window.location.reload();
+    };
+    window.addEventListener("pageshow", reloadIfRestored);
+    return () => window.removeEventListener("pageshow", reloadIfRestored);
   }, []);
 
   useEffect(() => {
@@ -69,67 +83,89 @@ export function GiftOrderForm() {
 
   const recipientName = recipient.name.trim();
   const recipientEmail = recipient.email.trim();
-  const selectedPriceLabel = formatGiftPrice(priceById.get(cookiePack.id));
   const requestAddress = addressMode === "request";
 
-  async function submitOrder(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const loadQuote = useCallback(async () => {
+    try {
+      const terms = await apiFetch<Quote>("/order-quote", {
+        // The Back button would otherwise reuse an old answer, without a card saved since.
+        cache: "no-store",
+        errorMessage: "We couldn't get the price. Please reload the page.",
+      });
+      setQuote(terms);
+      setQuoteError(null);
+    } catch (loadError) {
+      setQuoteError(loadError instanceof Error ? loadError.message : "Please reload the page.");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (pageReady) void loadQuote();
+  }, [pageReady, loadQuote]);
+
+  /** Checked before the card goes to Stripe, so the seller fixes the gift first. */
+  function detailsAreComplete(): boolean {
+    if (!detailsForm.current?.reportValidity()) return false;
     // Before an address is picked, only the search box shows, so native `required` can't catch it.
     if (!requestAddress && !isCompleteShippingAddress(address)) {
-      setError("Enter the shipping address.");
-      return;
+      setAddressError("Enter the shipping address.");
+      addressSection.current?.scrollIntoView({ block: "center" });
+      return false;
     }
-    setSubmitting(true);
-    setError(null);
-    try {
-      // The form only supplies the name and email. The API reuses the seller's prospect with the
-      // same name and email, or adds a new one.
-      const prospect = await apiFetch<Prospect>("/prospects", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: recipientName, email: recipientEmail, deal_status: "open" }),
-        errorMessage: "Unable to add the recipient.",
-      });
+    setAddressError(null);
+    return true;
+  }
 
-      const body = {
-        prospect_id: prospect.id,
-        recipient_name: recipientName,
-        note: note.trim(),
-        ...(requestAddress
-          ? { request_recipient_address: true, recipient_email: recipientEmail }
-          : shippingAddressPayload(address)),
-      };
-      const data = await apiFetch<{ review_url: string }>("/gift-orders", {
+  /** Create and place the order. This never charges the card. */
+  async function placeOrder(card: CardChoice) {
+    if (!quote) return;
+    // The form only supplies the name and email. The API reuses the seller's prospect with the
+    // same name and email, or adds a new one.
+    const prospect = await apiFetch<Prospect>("/prospects", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: recipientName, email: recipientEmail, deal_status: "open" }),
+      errorMessage: "Unable to add the recipient.",
+    });
+    try {
+      const { order_id } = await apiFetch<{ order_id: number }>("/gift-orders/place", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        errorMessage: "Unable to save this order.",
+        body: JSON.stringify({
+          ...card,
+          card_label: quote.card_label,
+          total_cents: quote.total_cents,
+          gift: {
+            prospect_id: prospect.id,
+            recipient_name: recipientName,
+            note: note.trim(),
+            ...(requestAddress
+              ? { request_recipient_address: true, recipient_email: recipientEmail }
+              : shippingAddressPayload(address)),
+          },
+        }),
+        errorMessage: "We couldn't place this order. Please try again.",
       });
-      // A full page load, because the review page can hold a card form.
-      window.location.assign(data.review_url);
-    } catch (submitError) {
-      const message =
-        submitError instanceof Error ? submitError.message : "Unable to save this order.";
-      setError(message);
-    } finally {
-      setSubmitting(false);
+      window.location.assign(ordersPath([order_id], { justPlaced: true }));
+    } catch (placeError) {
+      // The price or card changed since it was shown, so show it as it is now.
+      if (placeError instanceof ApiError && placeError.status === 409) await loadQuote();
+      throw placeError;
     }
   }
 
+  if (!pageReady) return <p className="text-sm text-stone-500">Loading order form…</p>;
+
   return (
-    <form
-      onSubmit={(event) => void submitOrder(event)}
-      className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start"
-    >
-      <div className="space-y-6 rounded-2xl border border-stone-200/90 bg-white/90 p-6 shadow-sm sm:p-8">
-        {error ? (
-          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
-            {error}
-          </div>
-        ) : null}
+    <div className={ORDER_LAYOUT}>
+      <form
+        ref={detailsForm}
+        onSubmit={(event) => event.preventDefault()}
+        className={`space-y-6 p-6 sm:p-8 ${ORDER_PANEL}`}
+      >
         {linkPrefill.email ? (
           <p className="rounded-xl bg-wood/10 px-3 py-2 text-sm text-wood-dark">
-            Prefilled from your link — check the details, then review your order.
+            Filled in from your link. Check the details, then place the order.
           </p>
         ) : null}
 
@@ -179,7 +215,17 @@ export function GiftOrderForm() {
         </fieldset>
 
         {requestAddress ? null : (
-          <ShippingAddressSearch idPrefix="order-shipping" value={address} onChange={setAddress} />
+          <div ref={addressSection}>
+            <ShippingAddressSearch
+              idPrefix="order-shipping"
+              value={address}
+              onChange={(next) => {
+                setAddress(next);
+                setAddressError(null);
+              }}
+            />
+            {addressError ? <CardError message={addressError} /> : null}
+          </div>
         )}
 
         <div>
@@ -200,40 +246,22 @@ export function GiftOrderForm() {
           </p>
           <NoteTemplates onApply={setNote} />
         </div>
-      </div>
+      </form>
 
-      <aside className="space-y-4 rounded-2xl border border-stone-200/90 bg-white/90 p-6 text-sm shadow-sm lg:sticky lg:top-6">
-        <div>
-          <p className="text-xs font-semibold uppercase text-stone-500">Cookies</p>
-          <p className="mt-1 font-medium text-espresso">{cookieCountLabel(cookiePack.cookieCount)}</p>
-        </div>
-        <div>
-          <p className="text-xs font-semibold uppercase text-stone-500">Ship to</p>
-          <p className="mt-1 font-medium text-espresso">{recipientName || "—"}</p>
-          {requestAddress ? (
-            <p className="text-stone-600">
-              We&apos;ll email {recipientEmail || "them"} for their address.
-            </p>
-          ) : (
-            <p className="whitespace-pre-line text-stone-600">{formatShippingAddress(address)}</p>
-          )}
-        </div>
-        <div className="border-t border-stone-100 pt-4">
-          <p className="flex items-baseline justify-between font-medium text-espresso">
-            <span>Total</span>
-            <span>{selectedPriceLabel ?? "Shown before you order"}</span>
-          </p>
-          <p className="mt-2 text-xs text-stone-500">
-            Nothing is sent or charged yet. Next, you review the order and place it.
-          </p>
-        </div>
-        <Button type="submit" className="w-full" disabled={submitting}>
-          {submitting ? "Saving..." : "Review order"}
-        </Button>
-        <Link href="/orders" className="block text-center text-sm text-stone-600 hover:text-espresso">
-          Cancel
-        </Link>
-      </aside>
-    </form>
+      <OrderSummary totalCents={quote?.total_cents ?? null}>
+        {quoteError ? <CardError message={quoteError} /> : null}
+        {quote ? (
+          <>
+            <Payment
+              saved={quote}
+              action={PLACE_ORDER}
+              submitCard={placeOrder}
+              isReady={detailsAreComplete}
+            />
+            <PlacingNote />
+          </>
+        ) : null}
+      </OrderSummary>
+    </div>
   );
 }

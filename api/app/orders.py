@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy import select, update
@@ -25,6 +25,9 @@ from .money import format_money
 from .stripe_payments import gift_price, send_address_request_for_order
 
 logger = logging.getLogger(__name__)
+
+# An identical order this soon after the first is a double click or a retry.
+SAME_ORDER_WINDOW = timedelta(minutes=2)
 
 
 # --- The review link -------------------------------------------------------
@@ -115,6 +118,33 @@ def place_orders(
             )
     db.commit()
     return [order.id for order in drafts]
+
+
+def find_same_order(order: GiftOrderModel, db: Session) -> GiftOrderModel | None:
+    """The identical order this seller placed a moment ago, if the form was sent twice.
+
+    Locks the seller's row until the caller commits, so two copies of a form sent at
+    the same moment take turns and the second one finds the first.
+    """
+    db.execute(
+        select(UserModel.id).where(UserModel.id == order.owner_user_id).with_for_update()
+    )
+    return db.scalar(
+        select(GiftOrderModel)
+        .where(
+            GiftOrderModel.owner_user_id == order.owner_user_id,
+            GiftOrderModel.prospect_id == order.prospect_id,
+            GiftOrderModel.gift_id == order.gift_id,
+            GiftOrderModel.recipient_name == order.recipient_name,
+            GiftOrderModel.recipient_email == order.recipient_email,
+            GiftOrderModel.shipping_address == order.shipping_address,
+            GiftOrderModel.note == order.note,
+            GiftOrderModel.status != "canceled",
+            GiftOrderModel.placed_at > datetime.now(UTC) - SAME_ORDER_WINDOW,
+        )
+        .order_by(GiftOrderModel.id)
+        .limit(1)
+    )
 
 
 def send_address_requests(order_ids: Sequence[int]) -> None:

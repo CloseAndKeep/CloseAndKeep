@@ -184,6 +184,7 @@ See `api/tests/test_pending_signup.py`.
 ### 3.1 Cards, placing and charging
 
 - [x] (I) Placing an order, receiving an address or adding a card charges nothing (`test_review.py`, `test_charges.py`)
+- [x] (I) The order form creates and places a gift together or not at all; sending it twice orders once (`test_order_form.py`)
 - [x] (I) **Charge card** charges one gift once, at the locked price
 - [x] (I) Declined and bank approval paths
 - [x] (I) Ordering in Claude (`test_mcp_order_messages.py`)
@@ -285,7 +286,7 @@ See `api/tests/test_pending_signup.py`.
 **End-to-end**
 
 - [ ] (E) Prefill from prospect works; user can override
-- [ ] (E) Review step shows all three before submit
+- [ ] (E) Order form shows the gift, total and card before **Place order**
 - [ ] (E) Submit creates queued order and confirmation UI
 
 ### 7.2 Status lifecycle

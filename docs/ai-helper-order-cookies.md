@@ -26,7 +26,7 @@ Do not call the helper a “skill” in seller copy. Skills imply tool/API acces
 
 1. Company admin opens `/developers/ai` → **Copy instructions** (or download `.txt`) → paste once into a shared Claude Project / ChatGPT custom GPT.
 2. AE: “Send 4 cookies to Dana…” → AI replies with only a `/send?…` link (alias of `/orders/new`).
-3. AE clicks → login if needed (`?next=` preserves the URL) → order form already filled → **Review order** → **Place order**.
+3. AE clicks → login if needed (`?next=` preserves the URL) → order form already filled → check the card → **Place order**.
 
 No API key, no Connect, no Cloud Agent allowlist.
 
@@ -45,7 +45,7 @@ Equivalent: `https://www.closeandkeep.com/orders/new` (`/send` redirects here, q
 | `company`, `street2` | Optional | With known address |
 | `prospect_id` | Existing | Keep for dashboard deep links |
 
-`/orders/new` is a single form; every param above prefills it. **Review order** then opens the review page. A `name`/`email` link fills in the recipient; on submit, `POST /prospects` returns the seller's prospect with that same name and email (ignoring case and extra spaces) or creates one. Nothing is created on page load.
+`/orders/new` is a single form; every param above prefills it. The card and **Place order** are on the same page. A `name`/`email` link fills in the recipient; on submit, `POST /prospects` returns the seller's prospect with that same name and email (ignoring case and extra spaces) or creates one. Nothing is created on page load.
 
 ## Website copy changes
 

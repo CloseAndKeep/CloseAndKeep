@@ -517,6 +517,8 @@ POST   /gift-orders/import
 
 GET|POST /public/address-requests/:token
 
+GET    /order-quote
+POST   /gift-orders/place
 GET    /reviews/:numbers
 POST   /reviews/:numbers/place
 POST   /reviews/:numbers/card

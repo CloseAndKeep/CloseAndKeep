@@ -55,7 +55,7 @@ function SaveCardFields() {
 
   return (
     <form onSubmit={onSubmit}>
-      <CardFields accepted={accepted} />
+      <CardFields accepted={accepted} onStartOver={() => window.location.reload()} />
       <label className="mt-5 flex items-start gap-3 text-sm text-stone-700">
         <input
           type="checkbox"

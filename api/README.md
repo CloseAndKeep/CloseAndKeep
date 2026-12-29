@@ -83,6 +83,8 @@ See `.env.example` for the full list. Important knobs:
 
 **Placing an order** (browser session of the seller who made it; API keys are refused)
 
+- `GET /order-quote` — price and saved card for the order form; saves nothing
+- `POST /gift-orders/place` — create and place a gift from the order form; charges nothing
 - `GET /reviews/{numbers}` — gifts, total and saved card; `numbers` is one order number, or several separated by commas
 - `POST /reviews/{numbers}/place` — place the orders; charges nothing
 - `POST /reviews/{numbers}/card` — use another card after one didn't work; charges nothing
