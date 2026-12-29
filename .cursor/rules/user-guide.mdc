@@ -10,7 +10,7 @@ When you change behavior that end users see or follow, update `USER_GUIDE.md` in
 
 ## Update when you touch
 
-- Signup, email verify, guest limits, or nav destinations
+- Signup, email verify, or nav destinations
 - Gift order flow (pack sizes, notes, address request, checkout)
 - CSV import (`/orders/import`, template/example, columns, caps, payment after import)
 - Integrations (Salesforce/HubSpot connect, trigger stage, sync, disconnect)

@@ -327,13 +327,11 @@ def test_admin_allowlist_applies(client, google):
     assert client.get("/auth/me").json()["role"] == "admin"
 
 
-def test_sign_in_replaces_a_guest_session(client, google):
-    client.post("/auth/guest")
-    guest_id = client.get("/auth/me").json()["user_id"]
+def test_sign_in_replaces_another_users_session(client, google):
+    signup(client, "previous@example.com")
+    previous_id = client.get("/auth/me").json()["user_id"]
     _sign_in(client, google)
-    assert client.get("/auth/me").json()["is_guest"] is False
-    with SessionLocal() as db:
-        assert db.get(UserModel, guest_id) is None
+    assert client.get("/auth/me").json()["user_id"] != previous_id
 
 
 def test_wrong_or_missing_state_is_rejected(client, google, make_client):
@@ -517,9 +515,10 @@ def test_google_only_account_has_no_password_login(client, google):
 
 @pytest.fixture
 def notices(monkeypatch):
-    sent: list[str] = []
+    sent: list[tuple[str, str]] = []
     monkeypatch.setattr(
-        "app.main.send_google_connected", lambda **kw: sent.append(kw["to_email"]) or True
+        "app.main.send_google_sign_in_notice",
+        lambda **kw: sent.append((kw["to_email"], "added" if kw["added"] else "removed")) or True,
     )
     return sent
 
@@ -555,8 +554,6 @@ def test_connect_finishes_only_in_the_same_users_session(auth_client, google, ma
 
 def test_connect_requires_a_full_session(client, google, make_client):
     assert client.post("/auth/google/link", json={}).status_code == 401
-    client.post("/auth/guest")
-    assert client.post("/auth/google/link", json={}).status_code == 403
 
     owner = make_client()
     signup(owner, "keys@example.com")
@@ -593,7 +590,7 @@ def test_refreshing_a_session_does_not_count_as_logging_in(auth_client, google):
 def test_user_is_emailed_when_google_is_added(auth_client, google, make_client, notices):
     google.user(email="personal@gmail.com")
     _link(auth_client, google)
-    assert notices == ["seller@example.com"]
+    assert notices == [("seller@example.com", "added")]
     # Also when Google is added by signing in, but not for later logins or new accounts.
     signup(make_client(), "rep@gmail.com")
     google.user(sub="g-2", email="rep@gmail.com")
@@ -601,7 +598,42 @@ def test_user_is_emailed_when_google_is_added(auth_client, google, make_client, 
     _sign_in(make_client(), google)
     google.user(sub="g-3", email="new@gmail.com")
     _sign_in(make_client(), google)
-    assert notices == ["seller@example.com", "rep@gmail.com"]
+    assert notices == [("seller@example.com", "added"), ("rep@gmail.com", "added")]
+
+
+def test_disconnected_google_account_can_no_longer_log_in(
+    auth_client, google, make_client, notices
+):
+    google.user(email="personal@gmail.com")
+    _link(auth_client, google)
+    assert auth_client.post("/auth/google/disconnect").status_code == 200
+    assert auth_client.get("/auth/me").json()["google_connected"] is False
+    assert notices[-1] == ("seller@example.com", "removed")
+    browser = make_client()
+    _sign_in(browser, google)
+    assert browser.get("/auth/me").json()["email"] == "personal@gmail.com"
+    assert auth_client.post("/auth/google/disconnect").status_code == 409
+
+
+def test_disconnect_needs_a_recent_login(auth_client, google):
+    _link(auth_client, google)
+    _age_login(authenticated_at=datetime.now(UTC) - timedelta(minutes=6))
+    resp = auth_client.post("/auth/google/disconnect")
+    assert resp.json()["detail"]["code"] == "login_required"
+    assert _user("seller@example.com").google_sub == "g-1"
+
+
+def test_notice_email_says_what_changed(monkeypatch):
+    from app import auth_email
+
+    sent: dict = {}
+    monkeypatch.setattr(auth_email, "_send", lambda **kw: sent.update(kw) or True)
+    for added, words in ((True, "added to"), (False, "removed from")):
+        auth_email.send_google_sign_in_notice(
+            to_email="rep@acme.com", added=added, contact_url=f"{WEB}/contact"
+        )
+        assert words in sent["subject"]
+        assert f"{WEB}/contact" in sent["text_body"]
 
 
 def test_google_error_text_cannot_forge_log_lines(client, google, caplog):

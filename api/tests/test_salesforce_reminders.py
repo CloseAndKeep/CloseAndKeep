@@ -185,12 +185,6 @@ def test_list_and_update_integration(auth_client):
     assert patched.json()["trigger_stage_name"] == "Demo Completed"
 
 
-def test_guest_cannot_list_integrations(client):
-    client.post("/auth/guest")
-    resp = client.get("/integrations")
-    assert resp.status_code == 403
-
-
 def test_connect_requires_salesforce_config(auth_client, monkeypatch):
     monkeypatch.setattr("app.config.settings.salesforce_client_id", "")
     monkeypatch.setattr("app.config.settings.salesforce_client_secret", "")

@@ -35,7 +35,7 @@ flowchart TD
 ```
 
 1. Seller opens `/developers/ai` (or dashboard **AI connections**) → picks **Claude**, **ChatGPT**, or **Cursor**.
-2. One-click / copy URL → host opens Connect → redirects to CloseAndKeep login on **www** (if needed) → consent (verified non-guest) → back to host.
+2. One-click / copy URL → host opens Connect → redirects to CloseAndKeep login on **www** (if needed) → consent (verified email) → back to host.
 3. In chat: “Send 4 cookies to Dana at dana@acme.com — thanks for the demo.”
 4. AI calls `draft_gift_order`, restates the summary, waits for explicit yes, then `confirm_gift_order` with the draft id.
 5. AI returns the Stripe Checkout link (or monthly-queued message). Seller pays. Order enters the existing queue.
@@ -89,7 +89,7 @@ CloseAndKeep implements a small **authorization server** for MCP clients (not Sa
 
 Consent screen lists these in plain language (“Place cookie gift orders”, “See your prospects and gift status”). Do not grant admin.
 
-**Account eligibility (locked):** Consent and token minting require the same bar as API keys / Advanced skill: **verified email**, **not a guest**. Guests and unverified sessions get a clear “verify your email / create a full account” path before Allow succeeds. Mirror those checks again when serving MCP tools (defense in depth).
+**Account eligibility (locked):** Consent and token minting require the same bar as API keys / Advanced skill: **verified email**. Unverified sessions get a clear “verify your email / create a full account” path before Allow succeeds. Mirror those checks again when serving MCP tools (defense in depth).
 
 **Bearer `cak_` fallback:** MCP also accepts `Authorization: Bearer cak_…` for power users and any host that cannot finish OAuth. Not the seller CTA. Same eligibility as today’s key auth.
 
@@ -149,7 +149,7 @@ Show a short “What you’ll be able to say” example and a privacy line (reci
 
 ### Consent + account UI
 
-- **`/oauth/mcp/authorize`** (web): OAuth `authorization_endpoint`. Reads the www session cookie; if missing → `/login?next=` back here. Then eligibility check (verified, non-guest) → consent.
+- **`/oauth/mcp/authorize`** (web): OAuth `authorization_endpoint`. Reads the www session cookie; if missing → `/login?next=` back here. Then eligibility check (verified email) → consent.
 - **`/oauth/mcp/consent`** (web): show client name (Claude / ChatGPT / Cursor / unknown), scopes in plain language, Allow / Deny. Deny returns OAuth error; Allow mints auth code via API and redirects to the client. Ineligible accounts never reach Allow.
 - **Dashboard → AI connections** (new page or Integrations sibling): list active MCP OAuth grants (client label, created, last used), **Disconnect** (revoke refresh + access). Link from hub and Profile.
 - **API keys page:** keep Advanced; point primary CTA at Connect / Use with AI.
@@ -193,10 +193,10 @@ No PAN. Do not store raw tokens — hash at rest like `cak_` keys.
 ### Phase 1 — OAuth AS + consent UI
 
 - [x] AS metadata + DCR; token + revoke on API; **authorize on www**
-- [x] Web login gate + eligibility (verified, non-guest) + `/oauth/mcp/consent`
+- [x] Web login gate + eligibility (verified email) + `/oauth/mcp/consent`
 - [x] Echo `resource` through the code/token exchange; store audience on tokens
 - [x] Token validation helper shared with MCP (hash lookup + audience + expiry + revoke)
-- [x] Tests: PKCE happy path, wrong audience, guest blocked, revoke
+- [x] Tests: PKCE happy path, wrong audience, revoke
 
 ### Phase 2 — MCP server + tools
 
@@ -247,7 +247,7 @@ Text for the listing form:
 - **Name:** CloseAndKeep
 - **One-liner:** Send cookie gifts to your prospects and check on orders, right from your chat.
 - **Description:** CloseAndKeep helps sales teams follow up with a box of cookies and a personal note. Ask Claude to find or add a prospect, draft a gift, and place the order once you approve it. You can enter the shipping address or have CloseAndKeep email the recipient for it. You pay for each order on Stripe's checkout page, so card numbers never go in the chat. If your account uses monthly billing, approved gifts go on your monthly bill instead. You can also see pack prices, list recent orders, and check whether an order is paid. Orders can't be changed or canceled from Claude; email support for that.
-- **Before connecting:** a free CloseAndKeep account with a verified email. Guest accounts can't connect.
+- **Before connecting:** a free CloseAndKeep account with a verified email.
 - **Reads or writes:** both.
 
 ## Out of scope
@@ -276,7 +276,7 @@ Text for the listing form:
 
 - Non-technical seller can connect **without** creating an API key on Claude, ChatGPT, and Cursor.
 - After connect, a natural-language request yields a real `checkout_url` (or clear monthly message) only after `confirm_gift_order` with a valid draft (not a naked create tool).
-- Guests and unverified accounts cannot complete Connect or mint MCP tokens.
+- Unverified accounts cannot complete Connect or mint MCP tokens.
 - Disconnect revokes access immediately.
 - AI Helper still works for teams that refuse Connect.
 - No PAN in logs, tokens, or model context.

@@ -66,7 +66,7 @@ const EXAMPLE_PROMPTS = [
 
 const TROUBLESHOOTING = [
   {
-    problem: "It says guest accounts can’t connect, or asks you to verify your email",
+    problem: "It asks you to verify your email",
     fix: "Sign up for a full CloseAndKeep account, click the link in the verification email, then connect again.",
   },
   {
@@ -121,7 +121,7 @@ export default function DevelopersAiPage() {
       <section className="mt-12 space-y-4">
         <h2 className="font-display text-2xl text-espresso">Connect your AI</h2>
         <p className="text-sm text-stone-600">
-          MCP URL (same for every host). You need a verified CloseAndKeep account (not guest).
+          MCP URL (same for every host). You need a verified CloseAndKeep account.
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <code className="rounded-md bg-cream/80 px-3 py-2 text-xs text-espresso">{MCP_URL}</code>
