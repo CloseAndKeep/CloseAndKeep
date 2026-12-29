@@ -107,8 +107,6 @@ class Settings(BaseModel):
     regift_window_days: int = int(os.getenv("REGIFT_WINDOW_DAYS", "90"))
     # Shared secret for POST /internal/jobs/* (Render cron or manual trigger).
     cron_secret: str = os.getenv("CRON_SECRET", "").strip()
-    # Signup password policy (min length; must include a letter and a digit).
-    password_min_length: int = int(os.getenv("PASSWORD_MIN_LENGTH", "12"))
     # How long signup verification links remain valid.
     email_verification_ttl_hours: int = int(
         os.getenv("EMAIL_VERIFICATION_TTL_HOURS", "24")

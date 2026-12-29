@@ -1,171 +1,24 @@
-"""Authentication tests — Test.MD §1 (signup, login, logout).
+"""Authentication tests — Test.MD §1 (sessions, email verification, profile photo).
 
-Focus on validation, email normalization, and account-enumeration safety.
+Logging in is covered by test_magic_link.py and test_google_sign_in.py.
 """
 
 from __future__ import annotations
 
-from conftest import mark_email_verified, signup, signup_payload
+import pytest
+
+from conftest import create_unverified_user, signup
 
 
-# --- §1.1 Signup -------------------------------------------------------------
+@pytest.fixture
+def verify_emails(monkeypatch):
+    """Capture verification emails instead of sending them."""
+    sent: list[dict] = []
+    monkeypatch.setattr("app.main.send_email_verification", lambda **kw: sent.append(kw) or True)
+    return sent
 
 
-def test_signup_requires_email_verification_before_session(client):
-    resp = client.post(
-        "/auth/signup",
-        json=signup_payload("new@example.com", name="New User", company="New Co"),
-    )
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    assert body.get("verification_required") is True
-    assert client.get("/auth/me").status_code == 401
-
-    # Correct password still cannot log in until verified.
-    blocked = client.post(
-        "/auth/login",
-        json={"email": "new@example.com", "password": "strong-pass-123"},
-    )
-    assert blocked.status_code == 403
-    assert "verification" in blocked.json()["detail"].lower()
-
-    mark_email_verified("new@example.com")
-    assert (
-        client.post(
-            "/auth/login",
-            json={"email": "new@example.com", "password": "strong-pass-123"},
-        ).status_code
-        == 200
-    )
-    me = client.get("/auth/me")
-    assert me.status_code == 200
-    profile = me.json()
-    assert profile["email"] == "new@example.com"
-    assert profile["name"] == "New User"
-    assert profile["company"] == "New Co"
-    assert profile["role"] == "user"
-    assert profile["email_verified"] is True
-
-
-def test_signup_rejects_invalid_email(client):
-    resp = client.post(
-        "/auth/signup",
-        json=signup_payload("not-an-email"),
-    )
-    assert resp.status_code == 422
-
-
-def test_signup_enforces_min_password_length(client):
-    resp = client.post(
-        "/auth/signup",
-        json=signup_payload("shortpw@example.com", "short"),
-    )
-    assert resp.status_code == 422
-
-
-def test_signup_rejects_password_without_letter_and_digit(client):
-    resp = client.post(
-        "/auth/signup",
-        json=signup_payload("weakpw@example.com", "alllettersonly"),
-    )
-    assert resp.status_code == 422
-
-
-def test_signup_requires_name_and_company(client):
-    base = {"email": "profile@example.com", "password": "strong-pass-123"}
-    assert client.post("/auth/signup", json={**base, "company": "Acme"}).status_code == 422
-    assert client.post("/auth/signup", json={**base, "name": "Ada"}).status_code == 422
-    assert (
-        client.post(
-            "/auth/signup",
-            json={**base, "name": "  ", "company": "Acme"},
-        ).status_code
-        == 422
-    )
-    assert (
-        client.post(
-            "/auth/signup",
-            json={**base, "name": "Ada", "company": "   "},
-        ).status_code
-        == 422
-    )
-
-
-def test_signup_duplicate_email_does_not_enumerate(client):
-    payload = signup_payload("dupe@example.com")
-    assert client.post("/auth/signup", json=payload).status_code == 200
-
-    resp = client.post("/auth/signup", json=payload)
-    assert resp.status_code == 400
-    detail = resp.json()["detail"].lower()
-    assert "already in use" not in detail
-    assert "unable to create account" in detail
-
-
-def test_signup_normalizes_email_case(client):
-    assert (
-        client.post(
-            "/auth/signup",
-            json=signup_payload("Mixed@Example.com"),
-        ).status_code
-        == 200
-    )
-
-    # Same address in a different case is treated as a duplicate.
-    resp = client.post(
-        "/auth/signup",
-        json=signup_payload("mixed@example.com"),
-    )
-    assert resp.status_code == 400
-    assert "unable to create account" in resp.json()["detail"].lower()
-
-
-# --- §1.2 Login --------------------------------------------------------------
-
-
-def test_login_with_valid_credentials(client):
-    signup(client, "login@example.com")
-    client.post("/auth/logout")
-
-    resp = client.post(
-        "/auth/login",
-        json={"email": "login@example.com", "password": "strong-pass-123"},
-    )
-    assert resp.status_code == 200, resp.text
-    assert client.get("/auth/me").json()["email"] == "login@example.com"
-
-
-def test_login_accepts_email_in_any_case(client):
-    signup(client, "case@example.com")
-    client.post("/auth/logout")
-
-    resp = client.post(
-        "/auth/login",
-        json={"email": "CASE@Example.com", "password": "strong-pass-123"},
-    )
-    assert resp.status_code == 200, resp.text
-
-
-def test_login_wrong_password_and_unknown_email_are_indistinguishable(client):
-    signup(client, "real@example.com")
-    client.post("/auth/logout")
-
-    wrong_pw = client.post(
-        "/auth/login",
-        json={"email": "real@example.com", "password": "wrong-password"},
-    )
-    unknown = client.post(
-        "/auth/login",
-        json={"email": "ghost@example.com", "password": "strong-pass-123"},
-    )
-
-    assert wrong_pw.status_code == 401
-    assert unknown.status_code == 401
-    # No account enumeration: identical failure response for both cases.
-    assert wrong_pw.json()["detail"] == unknown.json()["detail"]
-
-
-# --- §1.3 Logout -------------------------------------------------------------
+# --- Sessions ----------------------------------------------------------------
 
 
 def test_logout_invalidates_session(client):
@@ -174,6 +27,39 @@ def test_logout_invalidates_session(client):
 
     assert client.post("/auth/logout").status_code == 200
     assert client.get("/auth/me").status_code == 401
+
+
+def test_login_rotates_session_cookie(client, make_client):
+    from app.config import settings
+
+    signup(client, "rotate@example.com")
+    first = client.cookies.get(settings.session_cookie_name)
+    signup(client, "rotate@example.com")
+    second = client.cookies.get(settings.session_cookie_name)
+    assert first and second and first != second
+    # The replaced session no longer works.
+    old = make_client()
+    old.cookies.set(settings.session_cookie_name, first)
+    assert old.get("/auth/me").status_code == 401
+
+
+def test_signup_promotes_admin_email(client):
+    signup(client, "admin@example.com")
+    me = client.get("/auth/me").json()
+    assert me["role"] == "admin"
+
+
+def test_signup_does_not_promote_closeandkeep_domain_without_allowlist(client):
+    signup(client, "ops@closeandkeep.com")
+    me = client.get("/auth/me").json()
+    assert me["role"] == "user"
+    assert me["email"] == "ops@closeandkeep.com"
+
+
+@pytest.mark.parametrize("path", ["/auth/signup", "/auth/login", "/auth/me/password"])
+def test_password_routes_are_gone(auth_client, path):
+    resp = auth_client.post(path, json={"email": "rep@example.com", "password": "strong-pass-123"})
+    assert resp.status_code == 404
 
 
 def test_me_requires_authentication(client):
@@ -238,175 +124,46 @@ def test_avatar_rejects_oversized(auth_client, monkeypatch):
     assert "mb" in resp.json()["detail"].lower() or "smaller" in resp.json()["detail"].lower()
 
 
-# --- Change password ---------------------------------------------------------
+# --- Email verification ------------------------------------------------------
 
 
-def test_change_password_updates_credentials(client):
-    signup(client, "pwchange@example.com")
-    resp = client.post(
-        "/auth/me/password",
-        json={
-            "current_password": "strong-pass-123",
-            "new_password": "even-stronger-456",
-        },
-    )
+def _verify_token(client, verify_emails, email: str) -> str:
+    resp = client.post("/auth/resend-verification", json={"email": email})
     assert resp.status_code == 200, resp.text
-    assert resp.json()["message"] == "Password updated."
-
-    client.post("/auth/logout")
-    assert (
-        client.post(
-            "/auth/login",
-            json={"email": "pwchange@example.com", "password": "strong-pass-123"},
-        ).status_code
-        == 401
-    )
-    assert (
-        client.post(
-            "/auth/login",
-            json={"email": "pwchange@example.com", "password": "even-stronger-456"},
-        ).status_code
-        == 200
-    )
+    return verify_emails[-1]["verify_url"].split("token=", 1)[1]
 
 
-def test_change_password_rejects_wrong_current(auth_client):
-    resp = auth_client.post(
-        "/auth/me/password",
-        json={
-            "current_password": "not-the-right-one",
-            "new_password": "even-stronger-456",
-        },
-    )
-    assert resp.status_code == 400
-    assert "current password" in resp.json()["detail"].lower()
-
-
-def test_change_password_enforces_policy(auth_client):
-    resp = auth_client.post(
-        "/auth/me/password",
-        json={
-            "current_password": "hunter2-correct-horse",
-            "new_password": "short",
-        },
-    )
-    assert resp.status_code == 422
-
-
-def test_change_password_rejects_same_password(auth_client):
-    resp = auth_client.post(
-        "/auth/me/password",
-        json={
-            "current_password": "hunter2-correct-horse",
-            "new_password": "hunter2-correct-horse",
-        },
-    )
-    assert resp.status_code == 400
-    assert "different" in resp.json()["detail"].lower()
-
-
-def test_change_password_requires_authentication(client):
-    assert (
-        client.post(
-            "/auth/me/password",
-            json={
-                "current_password": "strong-pass-123",
-                "new_password": "even-stronger-456",
-            },
-        ).status_code
-        == 401
-    )
-
-
-def test_login_rotates_session_cookie(client):
-    from app.config import settings
-
-    signup(client, "rotate@example.com")
-    first = client.cookies.get(settings.session_cookie_name)
-    client.post("/auth/logout")
-
-    client.post(
-        "/auth/login",
-        json={"email": "rotate@example.com", "password": "strong-pass-123"},
-    )
-    second = client.cookies.get(settings.session_cookie_name)
-    assert first and second and first != second
-
-
-def test_signup_promotes_admin_email(client):
-    signup(client, "admin@example.com", "admin-strong-pass-1")
-    me = client.get("/auth/me").json()
-    assert me["role"] == "admin"
-
-
-def test_signup_does_not_promote_closeandkeep_domain_without_allowlist(client):
-    signup(client, "ops@closeandkeep.com", "domain-admin-pass-1")
-    me = client.get("/auth/me").json()
-    assert me["role"] == "user"
-    assert me["email"] == "ops@closeandkeep.com"
-
-
-def test_signup_ends_the_existing_session(client):
-    signup(client, "previous@example.com")
-    assert client.post("/auth/signup", json=signup_payload("new@example.com")).status_code == 200
-    # Not logged in as either account until the new email is verified.
+def test_verify_email_token_logs_user_in_once(client, verify_emails, make_client):
+    create_unverified_user("verify-me@example.com", name="Vera User")
+    token = _verify_token(client, verify_emails, "verify-me@example.com")
     assert client.get("/auth/me").status_code == 401
 
+    resp = client.post("/auth/verify-email", json={"token": token})
+    assert resp.json()["next_path"] == "/dashboard"
+    me = client.get("/auth/me").json()
+    assert me["email"] == "verify-me@example.com"
+    assert me["name"] == "Vera User"
+    assert me["email_verified"] is True
 
-def test_verify_email_token_logs_user_in(client, monkeypatch):
-    captured: dict[str, str] = {}
+    again = make_client().post("/auth/verify-email", json={"token": token})
+    assert again.status_code == 400
 
-    def _capture(*, to_email: str, verify_url: str, name: str | None = None) -> bool:
-        captured["to"] = to_email
-        captured["url"] = verify_url
-        captured["name"] = name or ""
-        return True
 
-    monkeypatch.setattr("app.main.send_email_verification", _capture)
+def test_verify_email_rejects_expired_token(client, verify_emails):
+    from datetime import UTC, datetime, timedelta
 
-    assert (
-        client.post(
-            "/auth/signup",
-            json=signup_payload("verify-me@example.com", name="Vera User"),
-        ).status_code
-        == 200
-    )
-    assert "token=" in captured["url"]
-    token = captured["url"].split("token=", 1)[1]
+    from app.db import SessionLocal
+    from app.models import UserModel
 
-    # The account has a password, so prove it is yours before it is kept.
-    asked = client.post("/auth/verify-email", json={"token": token})
-    assert asked.json() == {"status": "password_required"}
+    user_id = create_unverified_user("late@example.com")
+    token = _verify_token(client, verify_emails, "late@example.com")
+    with SessionLocal() as db:
+        db.get(UserModel, user_id).email_verification_expires_at = datetime.now(UTC) - timedelta(
+            seconds=1
+        )
+        db.commit()
+    assert client.post("/auth/verify-email", json={"token": token}).status_code == 400
     assert client.get("/auth/me").status_code == 401
-    wrong = client.post("/auth/verify-email", json={"token": token, "password": "not-it-12345"})
-    assert wrong.status_code == 403
-    resp = client.post(
-        "/auth/verify-email", json={"token": token, "password": "strong-pass-123"}
-    )
-    assert resp.status_code == 200, resp.text
-    me = client.get("/auth/me")
-    assert me.json()["has_password"] is True
-    assert me.status_code == 200
-    assert me.json()["email"] == "verify-me@example.com"
-    assert me.json()["email_verified"] is True
-
-
-def test_verify_email_can_remove_a_password_someone_else_set(client, monkeypatch):
-    urls: list[str] = []
-    monkeypatch.setattr(
-        "app.main.send_email_verification", lambda **kw: urls.append(kw["verify_url"]) or True
-    )
-    client.post("/auth/signup", json=signup_payload("owner@example.com"))
-    resp = client.post(
-        "/auth/verify-email",
-        json={"token": urls[-1].split("token=", 1)[1], "remove_password": True},
-    )
-    assert resp.status_code == 200, resp.text
-    assert client.get("/auth/me").json()["has_password"] is False
-    login = client.post(
-        "/auth/login", json={"email": "owner@example.com", "password": "strong-pass-123"}
-    )
-    assert login.status_code == 401
 
 
 def test_verify_email_rejects_invalid_token(client):
@@ -415,36 +172,14 @@ def test_verify_email_rejects_invalid_token(client):
     assert "invalid" in resp.json()["detail"].lower()
 
 
-def test_resend_verification_is_anti_enumeration(client, monkeypatch):
-    sent: list[str] = []
-
-    def _capture(*, to_email: str, verify_url: str, name: str | None = None) -> bool:
-        sent.append(to_email)
-        return True
-
-    monkeypatch.setattr("app.main.send_email_verification", _capture)
-
-    assert (
-        client.post(
-            "/auth/signup",
-            json=signup_payload("needs-link@example.com"),
-        ).status_code
-        == 200
-    )
-    sent.clear()
-
-    known = client.post(
-        "/auth/resend-verification",
-        json={"email": "needs-link@example.com"},
-    )
-    unknown = client.post(
-        "/auth/resend-verification",
-        json={"email": "nobody@example.com"},
-    )
+def test_resend_verification_is_anti_enumeration(client, verify_emails):
+    create_unverified_user("needs-link@example.com")
+    known = client.post("/auth/resend-verification", json={"email": "Needs-Link@example.com"})
+    unknown = client.post("/auth/resend-verification", json={"email": "nobody@example.com"})
     assert known.status_code == 200
     assert unknown.status_code == 200
     assert known.json()["message"] == unknown.json()["message"]
-    assert sent == ["needs-link@example.com"]
+    assert [mail["to_email"] for mail in verify_emails] == ["needs-link@example.com"]
 
 
 def test_auth_endpoints_are_rate_limited(client, monkeypatch):
@@ -454,14 +189,8 @@ def test_auth_endpoints_are_rate_limited(client, monkeypatch):
     monkeypatch.setattr(settings, "rate_limit_auth_email", 100)
 
     for i in range(3):
-        resp = client.post(
-            "/auth/login",
-            json={"email": f"spray{i}@example.com", "password": "wrong-password"},
-        )
-        assert resp.status_code == 401
+        resp = client.post("/auth/resend-verification", json={"email": f"spray{i}@example.com"})
+        assert resp.status_code == 200
 
-    limited = client.post(
-        "/auth/login",
-        json={"email": "spray-more@example.com", "password": "wrong-password"},
-    )
+    limited = client.post("/auth/resend-verification", json={"email": "spray-more@example.com"})
     assert limited.status_code == 429

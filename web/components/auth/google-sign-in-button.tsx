@@ -31,11 +31,11 @@ export function GoogleSignInButton({
 }
 
 /** Google button above the email form, with an "or" divider. */
-export function GoogleSignInSection(props: { onClick: () => void; disabled?: boolean }) {
+export function GoogleSignInSection({ onClick }: { onClick: () => void }) {
   return (
     <div className="mt-6">
       <div className="flex justify-center">
-        <GoogleSignInButton {...props} />
+        <GoogleSignInButton onClick={onClick} />
       </div>
       <div className="mt-5 flex items-center gap-3">
         <div className="h-px flex-1 bg-stone-200" />

@@ -100,7 +100,6 @@ def use_link(
     if user is None:
         user = UserModel(
             email=email,
-            password_hash=None,
             name=name,
             company=company,
             role="user",

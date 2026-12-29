@@ -15,7 +15,7 @@ When you change behavior that end users see or follow, update `USER_GUIDE.md` in
 - CSV import (`/orders/import`, template/example, columns, caps, payment after import)
 - Integrations (Salesforce/HubSpot connect, trigger stage, sync, disconnect)
 - CRM fields/stage requirements (what must exist or be populated in Salesforce/HubSpot)
-- Profile (photo upload, password, account fields shown)
+- Profile (photo upload, account fields shown)
 - Profile options unlocked by CRM (monthly billing, card, spending limit, auto-order)
 
 ## How to edit

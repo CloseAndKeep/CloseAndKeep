@@ -1,24 +1,19 @@
 "use client";
 
-import { Suspense } from "react";
-import { FormEvent, useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { apiFetch, ApiError, fetchErrorMessage } from "@/lib/api";
 import { GoogleSignInSection } from "@/components/auth/google-sign-in-button";
 import { MagicLinkForm } from "@/components/auth/magic-link-form";
 import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
+import { apiFetch, fetchErrorMessage } from "@/lib/api";
 import { googleErrorMessage, startGoogleSignIn } from "@/lib/google-sign-in";
-import { passwordSignInEnabled } from "@/lib/sign-in-options";
 import { safeInternalPath } from "@/lib/utils";
 
-// Only in `next dev`: signs in as the dev user that scripts/setup.sh creates (api/app/dev_seed.py).
-// Production builds drop this button.
-const LOCAL_LOGIN =
-  process.env.NODE_ENV === "development"
-    ? { email: "admin@example.com", password: "devpassword123" }
-    : null;
+// Only in `next dev`: signs in as the dev user that scripts/setup.sh creates, through
+// POST /auth/dev-login (which only exists locally). Production builds drop this button.
+const localLoginEnabled = process.env.NODE_ENV === "development";
 
 export default function LoginPage() {
   return (
@@ -31,51 +26,27 @@ export default function LoginPage() {
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(
     googleErrorMessage(searchParams.get("error")),
   );
-  const [loading, setLoading] = useState(false);
   const [localLoading, setLocalLoading] = useState(false);
   const nextPath = safeInternalPath(searchParams.get("next"));
 
-  async function signIn(
-    credentials: { email: string; password: string },
-    setBusy: (busy: boolean) => void,
-  ) {
+  async function localLogin() {
     setError(null);
-    setBusy(true);
-
+    setLocalLoading(true);
     try {
-      await apiFetch("/auth/login", {
+      await apiFetch("/auth/dev-login", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(credentials),
-        errorMessage: "Login failed. Check your credentials.",
+        errorMessage: "Local login failed. Run scripts/setup.sh to create the dev user.",
       });
       router.replace(nextPath);
-    } catch (submitError) {
-      if (
-        submitError instanceof ApiError &&
-        submitError.status === 403 &&
-        String(submitError.message).toLowerCase().includes("verification")
-      ) {
-        router.replace(`/check-email?email=${encodeURIComponent(credentials.email.trim())}`);
-        return;
-      }
-      setError(fetchErrorMessage(submitError, "Login failed."));
+    } catch (loginError) {
+      setError(fetchErrorMessage(loginError, "Local login failed."));
     } finally {
-      setBusy(false);
+      setLocalLoading(false);
     }
   }
-
-  function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    void signIn({ email, password }, setLoading);
-  }
-
-  const busy = loading || localLoading;
 
   return (
     <main className="bg-cream px-4 py-16">
@@ -85,66 +56,17 @@ function LoginForm() {
         </div>
         <h1 className="font-display text-3xl text-espresso">Login</h1>
 
-        <GoogleSignInSection onClick={() => startGoogleSignIn(nextPath)} disabled={busy} />
+        <GoogleSignInSection onClick={() => startGoogleSignIn(nextPath)} />
 
-        {passwordSignInEnabled ? (
-          <form className="mt-6 space-y-4" onSubmit={onSubmit}>
-            <div>
-              <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="email">
-                Email
-              </label>
-              <input
-                id="email"
-                type="email"
-                autoComplete="email"
-                className="field-input"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                required
-              />
-            </div>
+        <MagicLinkForm getNextPath={() => nextPath} error={error} onError={setError} />
 
-            <div>
-              <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="password">
-                Password
-              </label>
-              <input
-                id="password"
-                type="password"
-                autoComplete="current-password"
-                className="field-input"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                required
-              />
-            </div>
-
-            {error ? (
-              <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
-                {error}
-              </p>
-            ) : null}
-
-            <Button type="submit" className="w-full" disabled={busy}>
-              {loading ? "Signing in..." : "Sign in"}
-            </Button>
-          </form>
-        ) : (
-          <MagicLinkForm
-            getNextPath={() => nextPath}
-            error={error}
-            onError={setError}
-            disabled={busy}
-          />
-        )}
-
-        {LOCAL_LOGIN ? (
+        {localLoginEnabled ? (
           <Button
             type="button"
             variant="secondary"
             className="mt-3 w-full"
-            disabled={busy}
-            onClick={() => void signIn(LOCAL_LOGIN, setLocalLoading)}
+            disabled={localLoading}
+            onClick={() => void localLogin()}
           >
             {localLoading ? "Signing in..." : "Local login"}
           </Button>
