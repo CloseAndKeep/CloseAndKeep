@@ -13,6 +13,7 @@ alwaysApply: false
 - `(marketing)/` public site + `/ship/[token]`. `(dashboard)/` authenticated app. `(admin)/` fulfillment. Auth: `/login` (one page for everyone), `/login/link` (emailed link), `/signup` (name and company for someone new).
 - Dashboard calls go through `lib/api.ts` (`apiFetch`, credentials). Pack ids/labels: `lib/gift-catalog.ts`; live prices from `GET /gifts`.
 - Local: `NEXT_PUBLIC_API_BASE_URL`. Production: Vercel `BACKEND_URL` enables `/__cak_api` proxy.
+- Card pages (`lib/card-pages.ts`) run under a strict Content-Security-Policy set in `middleware.ts`: no outside scripts except Stripe's. Link to them with a plain `<a>`, not `next/link`, so the browser applies it.
 - Pointers: `web/README.md`, `web/.env.example`. User-facing copy: keep `USER_GUIDE.md` in sync.
 
 ## Preferences

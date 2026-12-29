@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { cardPageSecurityPolicy, isCardPage } from "@/lib/card-pages";
 
 /** Must match API `SESSION_COOKIE_NAME` (default in api/app/config.py). */
 const SESSION_COOKIE = "closeandkeep_session";
@@ -10,24 +11,37 @@ const SESSION_COOKIE = "closeandkeep_session";
  * `NEXT_PUBLIC_API_BASE_URL` points the browser at a cross-origin API — in those
  * setups the cookie lives on the API host and AuthGuard remains the gate.
  */
-export function middleware(request: NextRequest) {
+function redirectToLogin(request: NextRequest): NextResponse | null {
   const host = request.nextUrl.hostname;
   const isLocal = host === "localhost" || host === "127.0.0.1";
   const crossOriginApi = Boolean(process.env.NEXT_PUBLIC_API_BASE_URL);
-
-  if (isLocal || crossOriginApi) {
-    return NextResponse.next();
+  if (isLocal || crossOriginApi || request.cookies.get(SESSION_COOKIE)?.value) {
+    return null;
   }
 
-  const session = request.cookies.get(SESSION_COOKIE)?.value;
-  if (!session) {
-    const login = new URL("/login", request.url);
-    const next = `${request.nextUrl.pathname}${request.nextUrl.search}`;
-    login.searchParams.set("next", next);
-    return NextResponse.redirect(login);
-  }
+  const login = new URL("/login", request.url);
+  login.searchParams.set("next", `${request.nextUrl.pathname}${request.nextUrl.search}`);
+  return NextResponse.redirect(login);
+}
 
-  return NextResponse.next();
+/** Pages with a card form run no scripts but ours and Stripe's; the browser enforces it. */
+function withCardPagePolicy(request: NextRequest): NextResponse {
+  const nonce = btoa(crypto.randomUUID());
+  const policy = cardPageSecurityPolicy(nonce);
+  const headers = new Headers(request.headers);
+  // Next.js reads the nonce from this request header and adds it to its own scripts.
+  headers.set("Content-Security-Policy", policy);
+  const response = NextResponse.next({ request: { headers } });
+  response.headers.set("Content-Security-Policy", policy);
+  return response;
+}
+
+export function middleware(request: NextRequest) {
+  const login = redirectToLogin(request);
+  if (login) {
+    return login;
+  }
+  return isCardPage(request.nextUrl.pathname) ? withCardPagePolicy(request) : NextResponse.next();
 }
 
 export const config = {

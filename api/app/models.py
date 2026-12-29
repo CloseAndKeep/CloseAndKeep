@@ -26,6 +26,7 @@ class UserModel(Base):
     auto_order_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     # A gift id from GIFT_CATALOG when auto_order_enabled.
     auto_order_gift_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # The seller's saved card, by its Stripe id (see app/cards.py).
     stripe_default_payment_method_id: Mapped[str | None] = mapped_column(
         String(255), nullable=True
     )

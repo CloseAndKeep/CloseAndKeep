@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 
 import stripe
 from fastapi import HTTPException
+from sqlalchemy import or_, update
 from sqlalchemy.orm import Session
 
 from .config import GIFT_CATALOG, gift_cookie_count, settings, stripe_price_for_gift
@@ -178,8 +179,17 @@ def _ensure_stripe_customer(current_user: UserModel, db: Session) -> str:
     if current_user.company:
         customer_kwargs["metadata"]["company"] = current_user.company
     customer = stripe.Customer.create(**customer_kwargs)
-    current_user.stripe_customer_id = customer["id"]
-    db.add(current_user)
+    # If two card forms opened at once, both use whichever customer was stored first.
+    known = UserModel.stripe_customer_id
+    db.execute(
+        update(UserModel)
+        .where(
+            UserModel.id == current_user.id,
+            or_(known.is_(None), known == current_user.stripe_customer_id),
+        )
+        .values(stripe_customer_id=customer["id"])
+        .execution_options(synchronize_session=False)
+    )
     db.commit()
     db.refresh(current_user)
     return current_user.stripe_customer_id

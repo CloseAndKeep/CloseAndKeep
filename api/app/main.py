@@ -61,6 +61,13 @@ from .integrations.reminders import (
     process_stage_completed_reminder,
     retry_failed_auto_order,
 )
+from .cards import (
+    confirm_card,
+    remove_saved_card,
+    save_card,
+    saved_card,
+    start_card_setup,
+)
 from .models import (
     ApiKeyModel,
     CrmReminderEventModel,
@@ -357,6 +364,19 @@ class GiftOrderImportResponse(BaseModel):
 
 class BillingPrefsUpdateRequest(BaseModel):
     auto_order_enabled: bool | None = None
+
+
+class SavedCardResponse(BaseModel):
+    label: str | None = None
+
+
+class CardSetupResponse(BaseModel):
+    client_secret: str
+    publishable_key: str
+
+
+class SaveCardRequest(BaseModel):
+    setup_intent_id: str = Field(min_length=1, max_length=255)
 
 
 class AddressRequestPublicResponse(BaseModel):
@@ -991,6 +1011,31 @@ def get_current_admin(
     return current_user
 
 
+def get_browser_user(
+    request: Request,
+    current_user: UserModel = Depends(get_current_user),
+) -> UserModel:
+    """Cards and placing an order need the person themselves, not an API key."""
+    if getattr(request.state, "auth_method", None) == "api_key":
+        raise HTTPException(
+            status_code=403,
+            detail="This needs a signed-in browser session, not an API key.",
+        )
+    return current_user
+
+
+def _enforce_card_setup_rate_limit(request: Request, user: UserModel) -> None:
+    window = settings.rate_limit_card_setup_window_seconds
+    limiter.check(
+        f"card-setup:user:{user.id}", limit=settings.rate_limit_card_setup, window_seconds=window
+    )
+    limiter.check(
+        f"card-setup:ip:{client_ip(request)}",
+        limit=settings.rate_limit_card_setup_ip,
+        window_seconds=window,
+    )
+
+
 def _enforce_api_key_create_rate_limit(request: Request, user: UserModel) -> None:
     limiter.check(
         f"api-key-create:user:{user.id}",
@@ -1592,6 +1637,46 @@ def update_billing_prefs(
     return _me_response(current_user, db)
 
 
+@app.get("/auth/me/card", response_model=SavedCardResponse)
+def get_my_card(
+    current_user: UserModel = Depends(get_browser_user),
+) -> SavedCardResponse:
+    card = saved_card(current_user)
+    return SavedCardResponse(label=card.label if card else None)
+
+
+@app.post("/auth/me/card/setup", response_model=CardSetupResponse)
+def set_up_my_card(
+    request: Request,
+    current_user: UserModel = Depends(get_browser_user),
+    db: Session = Depends(get_db),
+) -> CardSetupResponse:
+    """Open the card form. Makes no charge."""
+    _enforce_card_setup_rate_limit(request, current_user)
+    return CardSetupResponse(**start_card_setup(current_user, db))
+
+
+@app.put("/auth/me/card", response_model=SavedCardResponse)
+def save_my_card(
+    payload: SaveCardRequest,
+    current_user: UserModel = Depends(get_browser_user),
+    db: Session = Depends(get_db),
+) -> SavedCardResponse:
+    """Save the card from a finished form, replacing any saved one. Makes no charge."""
+    card = confirm_card(current_user, payload.setup_intent_id)
+    save_card(current_user, card, db)
+    return SavedCardResponse(label=card.label)
+
+
+@app.delete("/auth/me/card", response_model=SavedCardResponse)
+def delete_my_card(
+    current_user: UserModel = Depends(get_browser_user),
+    db: Session = Depends(get_db),
+) -> SavedCardResponse:
+    remove_saved_card(current_user, db)
+    return SavedCardResponse()
+
+
 @app.get("/auth/me/avatar")
 def get_my_avatar(current_user: UserModel = Depends(get_current_user)) -> Response:
     if not current_user.avatar_data:
@@ -1677,7 +1762,7 @@ def delete_api_key(
 
 
 @app.post("/billing/webhook")
-async def stripe_webhook(request: Request) -> dict[str, bool]:
+async def stripe_webhook(request: Request, db: Session = Depends(get_db)) -> dict[str, bool]:
     ensure_stripe_webhook_configured()
     payload = await request.body()
     signature = request.headers.get("Stripe-Signature")
@@ -1691,11 +1776,9 @@ async def stripe_webhook(request: Request) -> dict[str, bool]:
         # Raised by construct_event when the request body is not valid JSON.
         raise HTTPException(status_code=400, detail="Invalid Stripe webhook payload.")
 
-    if event["type"] in {
-        "checkout.session.completed",
-        "checkout.session.async_payment_succeeded",
-    }:
-        log_late_checkout_payment(event["data"]["object"])
+    event_type, payload_object = event["type"], event["data"]["object"]
+    if event_type in {"checkout.session.completed", "checkout.session.async_payment_succeeded"}:
+        log_late_checkout_payment(payload_object)
 
     return {"received": True}
 

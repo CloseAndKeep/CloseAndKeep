@@ -33,6 +33,7 @@ os.environ["DATABASE_URL"] = f"sqlite:///{_TEST_DB_PATH}"
 # Seed payment/email config so the payment code paths execute. The Stripe SDK
 # is stubbed per-test, so these values are never sent anywhere.
 os.environ.setdefault("STRIPE_SECRET_KEY", "sk_test_dummy")
+os.environ.setdefault("STRIPE_PUBLISHABLE_KEY", "pk_test_dummy")
 os.environ.setdefault("STRIPE_WEBHOOK_SECRET", "whsec_test_dummy")
 os.environ.setdefault("STRIPE_PRICE_ID", "price_default_test")
 # Keep email a no-op (send_new_order_notification short-circuits without a key).
@@ -115,7 +116,67 @@ class StripeStub:
             "currency": "usd",
         }
 
+        # Card forms and the cards entered in them, by Stripe id.
+        self.setup_intents: dict[str, dict] = {}
+        self.payment_methods: dict[str, dict] = {}
+        self.detach_error: Exception | None = None
+
+    def finish_card_form(
+        self, client_secret: str, *, brand="visa", last4="4242", wallet: str | None = None
+    ) -> str:
+        """What the seller's browser does: enter a card and submit it to Stripe."""
+        setup_intent_id = client_secret.removesuffix("_secret")
+        method_id = f"pm_{setup_intent_id.removeprefix('seti_')}"
+        self.payment_methods[method_id] = {
+            "id": method_id,
+            "customer": self.setup_intents[setup_intent_id]["customer"],
+            "card": {
+                "brand": brand,
+                "last4": last4,
+                "wallet": {"type": wallet} if wallet else None,
+            },
+        }
+        self.setup_intents[setup_intent_id].update(status="succeeded", payment_method=method_id)
+        return setup_intent_id
+
     # --- fake Stripe SDK surface --------------------------------------------
+    def _setup_create(self, **params):
+        setup_intent_id = f"seti_{len(self.setup_intents) + 1}"
+        self.setup_intents[setup_intent_id] = {
+            **params,
+            "id": setup_intent_id,
+            "client_secret": f"{setup_intent_id}_secret",
+            "status": "requires_payment_method",
+            "payment_method": None,
+        }
+        return self.setup_intents[setup_intent_id]
+
+    def _setup_retrieve(self, setup_intent_id, expand=(), **_kwargs):
+        import stripe
+
+        if setup_intent_id not in self.setup_intents:
+            raise stripe.error.InvalidRequestError("No such SetupIntent.", param=None)
+        intent = dict(self.setup_intents[setup_intent_id])
+        if "payment_method" in expand and intent["payment_method"]:
+            intent["payment_method"] = self.payment_methods[intent["payment_method"]]
+        return intent
+
+    def _method_retrieve(self, method_id, **_kwargs):
+        import stripe
+
+        if method_id not in self.payment_methods:
+            raise stripe.error.InvalidRequestError("No such PaymentMethod.", param=None)
+        return self.payment_methods[method_id]
+
+    def _method_detach(self, method_id, **_kwargs):
+        import stripe
+
+        if self.detach_error:
+            raise self.detach_error
+        if method_id not in self.payment_methods:
+            raise stripe.error.InvalidRequestError("Not attached to a customer.", param=None)
+        return self.payment_methods.pop(method_id)
+
     def _price_retrieve(self, price_id, **_kwargs):
         result = dict(self.retrieved_price)
         result["id"] = price_id
@@ -123,7 +184,8 @@ class StripeStub:
 
     def _customer_create(self, **params):
         self.customer_create_calls.append(params)
-        return {"id": "cus_test_123"}
+        count = len(self.customer_create_calls)
+        return {"id": "cus_test_123" if count == 1 else f"cus_test_123_{count}"}
 
     def _customer_retrieve(self, customer_id, **_kwargs):
         self.customer_retrieve_calls.append(customer_id)
@@ -147,6 +209,10 @@ def stripe_stub(monkeypatch):
     monkeypatch.setattr(stripe.Customer, "create", staticmethod(stub._customer_create))
     monkeypatch.setattr(stripe.Customer, "retrieve", staticmethod(stub._customer_retrieve))
     monkeypatch.setattr(stripe.Price, "retrieve", staticmethod(stub._price_retrieve))
+    monkeypatch.setattr(stripe.SetupIntent, "create", staticmethod(stub._setup_create))
+    monkeypatch.setattr(stripe.SetupIntent, "retrieve", staticmethod(stub._setup_retrieve))
+    monkeypatch.setattr(stripe.PaymentMethod, "retrieve", staticmethod(stub._method_retrieve))
+    monkeypatch.setattr(stripe.PaymentMethod, "detach", staticmethod(stub._method_detach))
     return stub
 
 
@@ -221,6 +287,29 @@ def create_order(client, prospect_id: int):
     resp = client.post("/gift-orders", json=make_order_payload(prospect_id))
     assert resp.status_code == 201, resp.text
     return resp.json()
+
+
+def save_card(client, stripe_stub, **card) -> str:
+    """Save a card in Profile. Returns its label."""
+    form = client.post("/auth/me/card/setup")
+    assert form.status_code == 200, form.text
+    setup_intent_id = stripe_stub.finish_card_form(form.json()["client_secret"], **card)
+    saved = client.put("/auth/me/card", json={"setup_intent_id": setup_intent_id})
+    assert saved.status_code == 200, saved.text
+    return saved.json()["label"]
+
+
+def send_stripe_event(client, monkeypatch, event_type: str, payload: dict) -> None:
+    import stripe
+
+    event = {"type": event_type, "data": {"object": payload}}
+    monkeypatch.setattr(
+        stripe.Webhook, "construct_event", staticmethod(lambda *_args: event)
+    )
+    resp = client.post(
+        "/billing/webhook", content=b"{}", headers={"Stripe-Signature": "t=1,v1=sig"}
+    )
+    assert resp.status_code == 200, resp.text
 
 
 def mark_order_paid_db(order_id: int) -> None:
