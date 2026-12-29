@@ -80,20 +80,23 @@ GIFT = _object(
         "recipient_name": {"type": "string", "description": "Full name of the person getting the gift"},
         "recipient_email": {
             "type": "string",
-            "description": "Their email. Saves them as a prospect if they aren't one yet.",
+            "description": "The recipient's email. Adds them as a prospect if they're new.",
         },
-        "note": {"type": "string", "description": f"Gift note, max {GIFT_NOTE_MAX_LENGTH} characters"},
+        "note": {
+            "type": "string",
+            "description": f"Printed on the gift, up to {GIFT_NOTE_MAX_LENGTH} characters",
+        },
         "request_recipient_address": {
             "type": "boolean",
-            "description": "If true, the recipient is emailed for their shipping address once the "
-            "order is placed. Leave the shipping fields out.",
+            "description": "True to email the recipient for their shipping address once the "
+            "order is placed, instead of giving an address",
         },
-        "shipping_company": {"type": "string"},
-        "shipping_street": {"type": "string"},
-        "shipping_street2": {"type": "string"},
-        "shipping_city": {"type": "string"},
-        "shipping_state": {"type": "string"},
-        "shipping_postal_code": {"type": "string"},
+        "shipping_company": {"type": "string", "description": "Company name, for office delivery"},
+        "shipping_street": {"type": "string", "description": "Street address"},
+        "shipping_street2": {"type": "string", "description": "Apartment, suite or floor"},
+        "shipping_city": {"type": "string", "description": "City"},
+        "shipping_state": {"type": "string", "description": "State"},
+        "shipping_postal_code": {"type": "string", "description": "ZIP code"},
     },
     ["recipient_name", "recipient_email", "note"],
 )
@@ -105,11 +108,11 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     _tool(
         "create_gift_orders",
         "Create gift orders",
-        "Saves gifts as draft orders and returns their order_ids, a summary with the total and the "
-        "saved card, and review_url, the page where the seller can place them. Does not place an "
-        "order, charge a card or email anyone. Each gift needs a full shipping address or "
-        "request_recipient_address set to true. replaces cancels earlier draft orders that these "
-        "gifts take the place of.",
+        "Sets up cookie gifts for the seller to review, one 4-pack per person. Saves them as "
+        "orders that aren't placed yet: nothing is charged and nobody is emailed. Returns the "
+        "order_ids, a summary to show the seller with the total and the saved card, and "
+        "review_url, where the seller can place the order on the website. replaces cancels "
+        "orders from an earlier call that the seller changed or dropped.",
         properties={
             "gifts": {
                 "type": "array",
@@ -131,9 +134,11 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     _tool(
         "place_gift_orders",
         "Place gift orders",
-        "Places draft orders from create_gift_orders with the seller's saved card. Each gift's card "
-        "is charged when the gift is sent, not now. Recipients without a shipping address are "
-        "emailed for one. Placing the same orders again changes nothing.",
+        "Places orders from create_gift_orders using the seller's saved card. The card is charged "
+        "for each gift when we send it, not now. Recipients without a shipping address are "
+        "emailed for one. If the seller has no saved card, nothing is placed: the answer gives "
+        "review_url, where the seller adds a card and places the order on the website. Placing "
+        "the same orders twice places them once.",
         properties={
             "order_ids": {**ORDER_IDS, "description": "order_ids from create_gift_orders"},
             "total_cents": {
@@ -154,8 +159,11 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     _tool(
         "list_gift_orders",
         "List gift orders",
-        "Lists the seller's gift orders, newest first, with their order and payment status. "
-        "Use it to look up an order or see what has already been sent.",
+        "Lists the seller's gift orders, newest first. status is one of: draft (not placed "
+        "yet), no_address (waiting for the recipient's address), ready (placed, not sent yet), "
+        "needs_card (the card didn't go through; the seller fixes it at review_url), queued, "
+        "ordered, shipped, delivered or canceled. payment_status says whether the gift has been "
+        "paid for.",
         properties={
             "q": {
                 "type": "string",
