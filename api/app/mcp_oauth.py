@@ -7,8 +7,9 @@ import hashlib
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from secrets import token_urlsafe
-from typing import Annotated
+from typing import Annotated, NoReturn
 from urllib.parse import urlencode, urlparse
+from uuid import uuid4
 
 from fastapi import HTTPException
 from pydantic import (
@@ -19,24 +20,16 @@ from pydantic import (
     UrlConstraints,
     ValidationError,
 )
-from sqlalchemy import select
+from sqlalchemy import Row, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from .config import settings
 from .mcp_client_metadata import ClientMetadataUnavailable, fetch_client_metadata
 from .models import (
-    McpOAuthAuthCodeModel,
-    McpOAuthClientModel,
-    McpOAuthTokenModel,
+    OAuthAuthorizationCodeModel,
+    OAuthClientModel,
+    OAuthTokenModel,
     UserModel,
-)
-from .oauth_double_write import (
-    copy_client,
-    copy_code,
-    copy_token,
-    mark_code_used,
-    mark_token_revoked,
-    mark_token_used,
 )
 
 ACCESS_TOKEN_PREFIX = "mct_"
@@ -101,8 +94,7 @@ def _is_loopback(host: str) -> bool:
     return host in {"localhost", "127.0.0.1", "[::1]", "::1"}
 
 
-def redirect_uri_allowed(client: McpOAuthClientModel, redirect_uri: str) -> bool:
-    registered = list(client.redirect_uris or [])
+def redirect_uri_allowed(registered: list[str], redirect_uri: str) -> bool:
     if redirect_uri in registered:
         return True
     # Claude Desktop / Code: port-agnostic localhost / 127.0.0.1 match.
@@ -223,23 +215,24 @@ def register_client(
         client_secret = token_urlsafe(32)
         secret_hash = hash_secret(client_secret)
 
-    record = McpOAuthClientModel(
-        client_id=client_id,
-        client_secret_hash=secret_hash,
-        client_name=(client_name or "MCP client").strip()[:255] or "MCP client",
-        redirect_uris=redirect_uris,
-        token_endpoint_auth_method=method,
+    metadata = {
+        "client_name": (client_name or "MCP client").strip()[:255] or "MCP client",
+        "redirect_uris": redirect_uris,
+        "token_endpoint_auth_method": method,
+    }
+    db.add(
+        OAuthClientModel(
+            client_id=client_id,
+            client_secret_hash=secret_hash,
+            client_id_issued_at=datetime.now(UTC),
+            client_metadata=metadata,
+        )
     )
-    db.add(record)
-    copy_client(db, client_id)
     db.commit()
-    db.refresh(record)
 
     body: dict = {
-        "client_id": record.client_id,
-        "client_name": record.client_name,
-        "redirect_uris": record.redirect_uris,
-        "token_endpoint_auth_method": record.token_endpoint_auth_method,
+        "client_id": client_id,
+        **metadata,
         "grant_types": ["authorization_code", "refresh_token"],
         "response_types": ["code"],
     }
@@ -248,10 +241,8 @@ def register_client(
     return body
 
 
-def get_client(db: Session, client_id: str) -> McpOAuthClientModel | None:
-    return db.scalar(
-        select(McpOAuthClientModel).where(McpOAuthClientModel.client_id == client_id)
-    )
+def get_client(db: Session, client_id: str) -> OAuthClientModel | None:
+    return db.scalar(select(OAuthClientModel).where(OAuthClientModel.client_id == client_id))
 
 
 def _is_metadata_url(client_id: str) -> bool:
@@ -288,7 +279,7 @@ class ClientDocument(BaseModel):
         )
 
 
-def verify_client(db: Session, *, client_id: str, redirect_uri: str) -> McpOAuthClientModel:
+def verify_client(db: Session, *, client_id: str, redirect_uri: str) -> OAuthClientModel:
     """Return the client only if redirect_uri really belongs to it. Does not write."""
     if redirect_host(redirect_uri) is None:
         raise HTTPException(status_code=400, detail="This Connect link has an invalid redirect_uri.")
@@ -297,7 +288,7 @@ def verify_client(db: Session, *, client_id: str, redirect_uri: str) -> McpOAuth
     if not client_id.startswith("https://"):
         if client is None:
             raise HTTPException(status_code=400, detail="Unknown client_id")
-        if not redirect_uri_allowed(client, redirect_uri):
+        if not redirect_uri_allowed(client.client_metadata["redirect_uris"], redirect_uri):
             raise HTTPException(status_code=400, detail="redirect_uri not registered")
         return client
 
@@ -317,20 +308,20 @@ def verify_client(db: Session, *, client_id: str, redirect_uri: str) -> McpOAuth
     if (
         document is None
         or not document.is_usable_by(client_id)
-        or not redirect_uri_allowed(
-            McpOAuthClientModel(redirect_uris=document.redirect_uris), redirect_uri
-        )
+        or not redirect_uri_allowed(document.redirect_uris, redirect_uri)
     ):
         raise HTTPException(
             status_code=400,
             detail="This Connect link does not match the app it claims to be from.",
         )
-    return client or McpOAuthClientModel(
+    return client or OAuthClientModel(
         client_id=client_id,
-        client_secret_hash=None,
-        client_name=client_id,
-        redirect_uris=[],
-        token_endpoint_auth_method="none",
+        client_id_issued_at=datetime.now(UTC),
+        client_metadata={
+            "client_name": client_id,
+            "redirect_uris": [],
+            "token_endpoint_auth_method": "none",
+        },
     )
 
 
@@ -358,23 +349,23 @@ def create_auth_code(
 
     client = verify_client(db, client_id=client_id, redirect_uri=redirect_uri)
     db.add(client)
-    # Save the client before the code: the backfill locks the tables in this order.
-    db.flush()
+    db.flush()  # The code's foreign key needs the client to exist.
 
     raw_code = token_urlsafe(32)
-    record = McpOAuthAuthCodeModel(
-        code_hash=hash_secret(raw_code),
-        client_id=client.client_id,
-        user_id=user.id,
-        redirect_uri=redirect_uri,
-        scopes=normalize_scopes(scopes),
-        resource=mcp_resource_url(),
-        code_challenge=code_challenge,
-        code_challenge_method=code_challenge_method,
-        expires_at=datetime.now(UTC) + AUTH_CODE_TTL,
+    db.add(
+        OAuthAuthorizationCodeModel(
+            user_id=user.id,
+            client_id=client.client_id,
+            grant_id=uuid4().hex,
+            code_hash=hash_secret(raw_code),
+            redirect_uri=redirect_uri,
+            scope=normalize_scopes(scopes),
+            resource=mcp_resource_url(),
+            code_challenge=code_challenge,
+            code_challenge_method=code_challenge_method,
+            issued_at=datetime.now(UTC),
+        )
     )
-    db.add(record)
-    copy_code(db, record)
     db.commit()
     return raw_code
 
@@ -403,34 +394,77 @@ def _issue_token_pair(
     db: Session,
     user_id: int,
     client_id: str,
-    scopes: str,
+    grant_id: str,
+    scope: str,
     resource: str,
-    grant_id: str | None,
 ) -> dict:
+    """Commits together with whatever the caller did to use up the code or old token."""
     access_raw = f"{ACCESS_TOKEN_PREFIX}{token_urlsafe(32)}"
     refresh_raw = f"{REFRESH_TOKEN_PREFIX}{token_urlsafe(32)}"
     now = datetime.now(UTC)
-    record = McpOAuthTokenModel(
-        access_token_hash=hash_secret(access_raw),
-        refresh_token_hash=hash_secret(refresh_raw),
-        client_id=client_id,
-        user_id=user_id,
-        scopes=scopes,
-        resource=resource,
-        access_expires_at=now + ACCESS_TOKEN_TTL,
-        refresh_expires_at=now + REFRESH_TOKEN_TTL,
+    db.add(
+        OAuthTokenModel(
+            user_id=user_id,
+            client_id=client_id,
+            grant_id=grant_id,
+            access_token_hash=hash_secret(access_raw),
+            refresh_token_hash=hash_secret(refresh_raw),
+            scope=scope,
+            resource=resource,
+            issued_at=now,
+            expires_at=now + ACCESS_TOKEN_TTL,
+            refresh_token_expires_at=now + REFRESH_TOKEN_TTL,
+        )
     )
-    db.add(record)
-    copy_token(db, record, grant_id)
     db.commit()
     return {
         "access_token": access_raw,
         "token_type": "Bearer",
         "expires_in": int(ACCESS_TOKEN_TTL.total_seconds()),
         "refresh_token": refresh_raw,
-        "scope": scopes,
+        "scope": scope,
         "resource": resource,
     }
+
+
+def _lock_grant(db: Session, grant_id: str) -> None:
+    """Make a refresh and a revocation of the same connection wait for each other.
+
+    Locks the connection's first token, which stays the same. Without this, a refresh
+    running at the same moment as a revocation could leave its new token working.
+    """
+    db.scalar(
+        select(OAuthTokenModel.id)
+        .where(OAuthTokenModel.grant_id == grant_id)
+        .order_by(OAuthTokenModel.id)
+        .limit(1)
+        .with_for_update()
+    )
+
+
+def _revoke_tokens(db: Session, *where) -> int:
+    """Revoke the matching tokens that still work. Returns how many there were."""
+    now = datetime.now(UTC)
+    return db.execute(
+        update(OAuthTokenModel)
+        .where(OAuthTokenModel.refresh_token_revoked_at.is_(None), *where)
+        .values(access_token_revoked_at=now, refresh_token_revoked_at=now)
+    ).rowcount
+
+
+def _end_grant(db: Session, grant_id: str) -> None:
+    _lock_grant(db, grant_id)
+    _revoke_tokens(db, OAuthTokenModel.grant_id == grant_id)
+    db.commit()
+
+
+def _refuse_reuse(db: Session, grant_id: str) -> NoReturn:
+    """A code or refresh token came back after it was used, so it may be stolen.
+
+    We can't tell who has the real one, so the whole connection ends (RFC 9700 4.14.2).
+    """
+    _end_grant(db, grant_id)
+    raise HTTPException(status_code=400, detail="invalid_grant")
 
 
 def exchange_authorization_code(
@@ -446,22 +480,20 @@ def exchange_authorization_code(
     client = get_client(db, client_id)
     if client is None:
         raise HTTPException(status_code=401, detail="invalid_client")
-    if client.token_endpoint_auth_method == "client_secret_post":
+    if client.client_metadata["token_endpoint_auth_method"] == "client_secret_post":
         if not client_secret or not client.client_secret_hash:
             raise HTTPException(status_code=401, detail="invalid_client")
         if hash_secret(client_secret) != client.client_secret_hash:
             raise HTTPException(status_code=401, detail="invalid_client")
 
     record = db.scalar(
-        select(McpOAuthAuthCodeModel).where(
-            McpOAuthAuthCodeModel.code_hash == hash_secret(code)
+        select(OAuthAuthorizationCodeModel).where(
+            OAuthAuthorizationCodeModel.code_hash == hash_secret(code)
         )
     )
     if record is None:
         raise HTTPException(status_code=400, detail="invalid_grant")
-    if record.used_at is not None:
-        raise HTTPException(status_code=400, detail="invalid_grant")
-    if _as_utc(record.expires_at) <= datetime.now(UTC):
+    if _as_utc(record.issued_at) + AUTH_CODE_TTL <= datetime.now(UTC):
         raise HTTPException(status_code=400, detail="invalid_grant")
     if record.client_id != client.client_id:
         raise HTTPException(status_code=400, detail="invalid_grant")
@@ -469,6 +501,9 @@ def exchange_authorization_code(
         raise HTTPException(status_code=400, detail="invalid_grant")
     if not _verify_pkce(code_verifier, record.code_challenge):
         raise HTTPException(status_code=400, detail="invalid_grant")
+    # Only after the checks above, so nobody else can end the connection with an old code.
+    if record.used_at is not None:
+        _refuse_reuse(db, record.grant_id)
 
     expected_resource = mcp_resource_url()
     if resource and resource.rstrip("/") != expected_resource.rstrip("/"):
@@ -480,18 +515,25 @@ def exchange_authorization_code(
     if user is None or not user_eligible_for_mcp(user):
         raise HTTPException(status_code=400, detail="invalid_grant")
 
-    record.used_at = datetime.now(UTC)
-    db.add(record)
-    grant_id = mark_code_used(db, record)
-    db.commit()
+    # Of two requests at the same moment, only one finds the code unused.
+    claimed = db.execute(
+        update(OAuthAuthorizationCodeModel)
+        .where(
+            OAuthAuthorizationCodeModel.id == record.id,
+            OAuthAuthorizationCodeModel.used_at.is_(None),
+        )
+        .values(used_at=datetime.now(UTC))
+    )
+    if not claimed.rowcount:
+        _refuse_reuse(db, record.grant_id)
 
     return _issue_token_pair(
         db=db,
-        user_id=user.id,
-        client_id=client.client_id,
-        scopes=record.scopes,
+        user_id=record.user_id,
+        client_id=record.client_id,
+        grant_id=record.grant_id,
+        scope=record.scope,
         resource=expected_resource,
-        grant_id=grant_id,
     )
 
 
@@ -506,65 +548,57 @@ def refresh_access_token(
     client = get_client(db, client_id)
     if client is None:
         raise HTTPException(status_code=401, detail="invalid_client")
-    if client.token_endpoint_auth_method == "client_secret_post":
+    if client.client_metadata["token_endpoint_auth_method"] == "client_secret_post":
         if not client_secret or hash_secret(client_secret) != client.client_secret_hash:
             raise HTTPException(status_code=401, detail="invalid_client")
 
     record = db.scalar(
-        select(McpOAuthTokenModel).where(
-            McpOAuthTokenModel.refresh_token_hash == hash_secret(refresh_token)
+        select(OAuthTokenModel).where(
+            OAuthTokenModel.refresh_token_hash == hash_secret(refresh_token)
         )
     )
-    if record is None or record.revoked_at is not None:
+    if record is None or record.client_id != client.client_id:
         raise HTTPException(status_code=400, detail="invalid_grant")
-    if _as_utc(record.refresh_expires_at) <= datetime.now(UTC):
-        raise HTTPException(status_code=400, detail="invalid_grant")
-    if record.client_id != client.client_id:
+    if record.refresh_token_revoked_at is not None:
+        _refuse_reuse(db, record.grant_id)
+    if _as_utc(record.refresh_token_expires_at) <= datetime.now(UTC):
         raise HTTPException(status_code=400, detail="invalid_grant")
 
     expected = mcp_resource_url()
     if resource and resource.rstrip("/") != expected.rstrip("/"):
         raise HTTPException(status_code=400, detail="invalid_target")
 
-    # Rotate: revoke old pair, issue new.
-    record.revoked_at = datetime.now(UTC)
-    db.add(record)
-    grant_id = mark_token_revoked(db, record)
-    db.commit()
+    # Rotate: revoke old pair, issue new. Of two requests at the same moment, only one
+    # finds the old pair still working.
+    _lock_grant(db, record.grant_id)
+    if not _revoke_tokens(db, OAuthTokenModel.id == record.id):
+        _refuse_reuse(db, record.grant_id)
 
     return _issue_token_pair(
         db=db,
         user_id=record.user_id,
         client_id=record.client_id,
-        scopes=record.scopes,
+        grant_id=record.grant_id,
+        scope=record.scope,
         resource=expected,
-        grant_id=grant_id,
     )
 
 
 def revoke_token(*, db: Session, token: str, client_id: str | None = None) -> None:
-    token = token.strip()
-    now = datetime.now(UTC)
-    access = db.scalar(
-        select(McpOAuthTokenModel).where(
-            McpOAuthTokenModel.access_token_hash == hash_secret(token)
+    token_hash = hash_secret(token.strip())
+    record = db.scalar(
+        select(OAuthTokenModel).where(
+            or_(
+                OAuthTokenModel.access_token_hash == token_hash,
+                OAuthTokenModel.refresh_token_hash == token_hash,
+            )
         )
     )
-    refresh = db.scalar(
-        select(McpOAuthTokenModel).where(
-            McpOAuthTokenModel.refresh_token_hash == hash_secret(token)
-        )
-    )
-    record = access or refresh
-    if record is None:
+    if record is None or record.refresh_token_revoked_at is not None:
         return
     if client_id and record.client_id != client_id:
         return
-    if record.revoked_at is None:
-        record.revoked_at = now
-        db.add(record)
-        mark_token_revoked(db, record)
-        db.commit()
+    _end_grant(db, record.grant_id)
 
 
 @dataclass
@@ -576,13 +610,13 @@ class McpAuthContext:
 
 def authenticate_mcp_bearer(raw_token: str, db: Session) -> McpAuthContext | None:
     record = db.scalar(
-        select(McpOAuthTokenModel).where(
-            McpOAuthTokenModel.access_token_hash == hash_secret(raw_token.strip())
+        select(OAuthTokenModel).where(
+            OAuthTokenModel.access_token_hash == hash_secret(raw_token.strip())
         )
     )
-    if record is None or record.revoked_at is not None:
+    if record is None or record.access_token_revoked_at is not None:
         return None
-    if _as_utc(record.access_expires_at) <= datetime.now(UTC):
+    if _as_utc(record.expires_at) <= datetime.now(UTC):
         return None
     if record.resource.rstrip("/") != mcp_resource_url().rstrip("/"):
         return None
@@ -590,40 +624,48 @@ def authenticate_mcp_bearer(raw_token: str, db: Session) -> McpAuthContext | Non
     if user is None or not user_eligible_for_mcp(user):
         return None
     record.last_used_at = datetime.now(UTC)
-    db.add(record)
-    mark_token_used(db, record)
     db.commit()
     return McpAuthContext(
         user=user,
-        scopes=set(record.scopes.split()),
+        scopes=set(record.scope.split()),
         client_id=record.client_id,
     )
 
 
-def list_user_grants(db: Session, user_id: int) -> list[McpOAuthTokenModel]:
-    rows = list(
-        db.scalars(
-            select(McpOAuthTokenModel)
-            .where(
-                McpOAuthTokenModel.user_id == user_id,
-                McpOAuthTokenModel.revoked_at.is_(None),
-            )
-            .order_by(McpOAuthTokenModel.created_at.desc())
-        ).all()
+def list_user_grants(db: Session, user_id: int) -> list[Row]:
+    """One row for each connection that still works, newest first."""
+    live = select(OAuthTokenModel.grant_id).where(
+        OAuthTokenModel.user_id == user_id,
+        OAuthTokenModel.refresh_token_revoked_at.is_(None),
+        OAuthTokenModel.refresh_token_expires_at > datetime.now(UTC),
     )
-    now = datetime.now(UTC)
-    return [row for row in rows if _as_utc(row.refresh_expires_at) > now]
+    connected_at = func.min(OAuthTokenModel.issued_at).label("connected_at")
+    return list(
+        db.execute(
+            select(
+                OAuthTokenModel.grant_id,
+                OAuthTokenModel.client_id,
+                OAuthTokenModel.scope,
+                connected_at,
+                func.max(OAuthTokenModel.last_used_at).label("last_used_at"),
+                func.max(OAuthTokenModel.expires_at).label("access_expires_at"),
+            )
+            .where(OAuthTokenModel.grant_id.in_(live))
+            .group_by(OAuthTokenModel.grant_id, OAuthTokenModel.client_id, OAuthTokenModel.scope)
+            .order_by(connected_at.desc())
+        )
+    )
 
 
-def revoke_grant(*, db: Session, user: UserModel, token_id: int) -> None:
-    record = db.get(McpOAuthTokenModel, token_id)
-    if record is None or record.user_id != user.id:
+def revoke_grant(*, db: Session, user: UserModel, grant_id: str) -> None:
+    owned = db.scalar(
+        select(OAuthTokenModel.id)
+        .where(OAuthTokenModel.grant_id == grant_id, OAuthTokenModel.user_id == user.id)
+        .limit(1)
+    )
+    if owned is None:
         raise HTTPException(status_code=404, detail="Connection not found.")
-    if record.revoked_at is None:
-        record.revoked_at = datetime.now(UTC)
-        db.add(record)
-        mark_token_revoked(db, record)
-        db.commit()
+    _end_grant(db, grant_id)
 
 
 def client_label(db: Session, client_id: str) -> str:
@@ -631,7 +673,8 @@ def client_label(db: Session, client_id: str) -> str:
     if client is None or client_id.startswith("https://"):
         return client_id
     # Registration is open to anyone, so the client_name it stored proves nothing.
-    labels = {redirect_label(uri) for uri in client.redirect_uris}
+    redirect_uris = client.client_metadata["redirect_uris"]
+    labels = {redirect_label(uri) for uri in redirect_uris}
     if len(labels) == 1:
         return labels.pop()
-    return ", ".join(sorted({redirect_host(uri) or "unknown" for uri in client.redirect_uris}))
+    return ", ".join(sorted({redirect_host(uri) or "unknown" for uri in redirect_uris}))

@@ -328,7 +328,7 @@ def mint_consent_redirect(
 
 
 class McpConnectionRow(BaseModel):
-    id: int
+    id: str
     client_id: str
     client_label: str
     scopes: str
@@ -344,11 +344,11 @@ def connections_list(current_user: UserModel, db: Session) -> list[McpConnection
     for grant in list_user_grants(db, current_user.id):
         rows.append(
             McpConnectionRow(
-                id=grant.id,
+                id=grant.grant_id,
                 client_id=grant.client_id,
                 client_label=client_label(db, grant.client_id),
-                scopes=grant.scopes,
-                created_at=grant.created_at.isoformat(),
+                scopes=grant.scope,
+                created_at=grant.connected_at.isoformat(),
                 last_used_at=grant.last_used_at.isoformat() if grant.last_used_at else None,
                 access_expires_at=grant.access_expires_at.isoformat(),
             )
