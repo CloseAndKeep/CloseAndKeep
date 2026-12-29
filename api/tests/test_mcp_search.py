@@ -1,4 +1,4 @@
-"""MCP list_prospects / list_gift_orders search every row the seller owns."""
+"""MCP list_gift_orders searches every order the seller owns."""
 
 from __future__ import annotations
 
@@ -84,12 +84,8 @@ def _add_orders(recipients: list[tuple[str, str | None]], owner: str = SELLER) -
         return list(ids)
 
 
-# Both tools search a name and an email, so most cases run against each of them.
-TOOLS = [
-    pytest.param("list_prospects", "prospects", _add_prospects, id="prospects"),
-    pytest.param("list_gift_orders", "orders", _add_orders, id="orders"),
-]
-both_tools = pytest.mark.parametrize("tool, key, add_rows", TOOLS)
+TOOLS = [pytest.param("list_gift_orders", "orders", _add_orders, id="orders")]
+all_searches = pytest.mark.parametrize("tool, key, add_rows", TOOLS)
 
 
 def _ids(result: dict, key: str) -> list[int]:
@@ -100,21 +96,21 @@ def _filler(count: int) -> list[tuple[str, str]]:
     return [(f"Filler {i}", f"filler{i}@example.com") for i in range(count)]
 
 
-@both_tools
+@all_searches
 @pytest.mark.parametrize("q", ["oldest@acme.example", "Olive Oldest"], ids=["email", "name"])
 def test_search_finds_oldest_of_105(call_tool, tool, key, add_rows, q):
     ids = add_rows([("Olive Oldest", "oldest@acme.example"), *_filler(104)])
     assert _ids(call_tool(tool, q=q), key) == [ids[0]]
 
 
-@both_tools
+@all_searches
 @pytest.mark.parametrize("q", ["dANA bUY", "DANA@ACME", "  dana@acme.example  "])
 def test_search_ignores_case_and_outer_spaces(call_tool, tool, key, add_rows, q):
     ids = add_rows([("Dana Buyer", "Dana@Acme.example"), ("Sam Seller", "sam@example.com")])
     assert _ids(call_tool(tool, q=q), key) == [ids[0]]
 
 
-@both_tools
+@all_searches
 def test_search_never_returns_another_users_rows(
     call_tool, make_client, tool, key, add_rows
 ):
@@ -129,7 +125,7 @@ def test_search_never_returns_another_users_rows(
     assert "Dana Buyer" not in str(call_tool(tool))
 
 
-@both_tools
+@all_searches
 @pytest.mark.parametrize(
     "q, expected",
     [("100%", [0]), ("a_b", [1]), ("%", [0]), ("_", [1]), ("a/b", [2]), ("a\\b", [3])],
@@ -145,12 +141,6 @@ def test_search_treats_wildcards_as_literal(call_tool, tool, key, add_rows, q, e
         ]
     )
     assert _ids(call_tool(tool, q=q), key) == [ids[i] for i in expected]
-
-
-@pytest.mark.parametrize("args", [{}, {"q": "filler"}, {"q": "   "}])
-def test_prospects_capped_at_newest_100(call_tool, args):
-    ids = _add_prospects(_filler(105))
-    assert _ids(call_tool("list_prospects", **args), "prospects") == ids[::-1][:100]
 
 
 @pytest.mark.parametrize("search", [{}, {"q": "filler"}], ids=["no-q", "q"])
@@ -184,17 +174,3 @@ def test_orders_with_null_recipient_email(call_tool):
     assert _ids(call_tool("list_gift_orders", q="dana@"), "orders") == [ids[1]]
     assert _ids(call_tool("list_gift_orders", q="none"), "orders") == []
     assert _ids(call_tool("list_gift_orders"), "orders") == ids[::-1]
-
-
-def test_prospect_result_shape(call_tool):
-    ids = _add_prospects([("Dana Buyer", "dana@example.com")])
-    assert call_tool("list_prospects", q="dana") == {
-        "prospects": [
-            {
-                "id": ids[0],
-                "name": "Dana Buyer",
-                "email": "dana@example.com",
-                "deal_status": "open",
-            }
-        ]
-    }

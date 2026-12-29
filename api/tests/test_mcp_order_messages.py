@@ -1,4 +1,4 @@
-"""Placing an order in Claude: what the seller sees, agrees to, and what happens then."""
+"""Sending gifts from Claude: what the seller sees, agrees to, and what happens then."""
 
 from __future__ import annotations
 
@@ -17,6 +17,15 @@ SHIP = {
     "shipping_state": "TX",
     "shipping_postal_code": "78701",
 }
+
+
+def gift(**details) -> dict:
+    return {
+        "recipient_name": "Dana Buyer",
+        "recipient_email": "dana@example.com",
+        "note": "Thanks for the demo!",
+        **details,
+    }
 
 
 def _connect(email: str) -> str:
@@ -74,193 +83,304 @@ def claude(auth_client, tool, stripe_stub):
     return lambda name, arguments: tool(token, name, arguments)
 
 
-def _draft(claude, prospect_id: int, **details) -> dict:
-    result = claude(
-        "draft_gift_order",
-        {
-            "prospect_id": prospect_id,
-            "recipient_name": "Dana Buyer",
-            "note": "Thanks for the demo!",
-            **details,
-        },
-    )
+def ok(result: dict) -> dict:
     assert result["isError"] is False, result
     return result["structuredContent"]
 
 
-def _confirm(claude, draft: dict, **changes) -> dict:
-    agreed = {key: draft[key] for key in ("draft_id", "total_cents", "card_last4")}
-    return claude("confirm_gift_order", {**agreed, **changes})
-
-
-def _placed(result: dict) -> dict:
-    assert result["isError"] is False, result
-    return result["structuredContent"]
-
-
-def _refused(result: dict) -> str:
+def refused(result: dict) -> str:
     assert result["isError"] is True, result
     return result["content"][0]["text"]
 
 
-def _gifts() -> int:
+def create(claude, *gifts: dict, **extra) -> dict:
+    return ok(claude("create_gift_orders", {"gifts": list(gifts), **extra}))
+
+
+def place(claude, created: dict, **changes) -> dict:
+    agreed = {"order_ids": created["order_ids"], "total_cents": created["total_cents"]}
+    return claude("place_gift_orders", {**agreed, **changes})
+
+
+def _orders() -> list[tuple[int, str]]:
     from app.db import SessionLocal
     from app.models import GiftOrderModel
 
     with SessionLocal() as db:
-        return db.scalar(select(func.count()).select_from(GiftOrderModel))
+        return list(
+            db.execute(select(GiftOrderModel.id, GiftOrderModel.status).order_by(GiftOrderModel.id))
+            .tuples()
+            .all()
+        )
 
 
-# --- With a saved card -----------------------------------------------------
+def _prospects() -> int:
+    from app.db import SessionLocal
+    from app.models import ProspectModel
+
+    with SessionLocal() as db:
+        return db.scalar(select(func.count()).select_from(ProspectModel))
 
 
-def test_the_summary_shows_what_the_seller_agrees_to(
-    auth_client, claude, prospect_id, stripe_stub
-):
+# --- Creating ----------------------------------------------------------------
+
+
+def test_creating_saves_drafts_and_emails_no_one(auth_client, claude, stripe_stub, outbox):
     save_card(auth_client, stripe_stub)
-    draft = _draft(claude, prospect_id, **SHIP)
+    created = create(claude, gift(**SHIP))
 
-    assert (draft["total_cents"], draft["card_last4"]) == (6400, "4242")
+    assert (created["total_cents"], created["card"]) == (6400, "Visa ending in 4242")
+    assert created["review_url"] == f"http://localhost:3000/review/{created['order_ids'][0]}"
     for part in (
-        "Dana Buyer",
+        (
+            "Send a 4-pack of cookies to Dana Buyer (dana@example.com). Ship to 123 Main St, "
+            "Austin, TX 78701. Note: Thanks for the demo!"
+        ),
         "Total: $64.00.",
-        "Card: Visa ending in 4242. It's charged when we send the gift, not now.",
+        "Card: Visa ending in 4242. Each gift is charged when we send it, not now.",
         "you agree to our Terms of Service: http://localhost:3000/terms",
         "Reply yes to place this order",
     ):
-        assert part in draft["summary"]
-    assert _gifts() == 0
-
-
-def test_a_yes_places_the_order_and_charges_nothing(
-    auth_client, claude, prospect_id, stripe_stub, outbox
-):
-    save_card(auth_client, stripe_stub)
-    draft = _draft(claude, prospect_id, **SHIP)
-
-    placed = _placed(_confirm(claude, draft))
-
-    assert placed["placed"] is True
-    assert placed["order"]["status"] == "ready"
-    assert "Nothing has been charged yet" in placed["message"]
+        assert part in created["summary"]
+    assert _orders() == [(created["order_ids"][0], "draft")]
+    assert outbox == []
     assert stripe_stub.payments == {}
-    assert [email["to"] for email in outbox] == [["team@example.com"]]
 
 
-def test_the_recipient_is_asked_for_the_address_once_it_is_placed(
-    auth_client, claude, prospect_id, stripe_stub, outbox
-):
+def test_several_gifts_are_one_summary_and_one_total(auth_client, claude, stripe_stub):
     save_card(auth_client, stripe_stub)
-    draft = _draft(claude, prospect_id, **ASK)
+    created = create(
+        claude,
+        gift(**SHIP),
+        gift(recipient_name="Lee Buyer", recipient_email="lee@example.com", **ASK),
+    )
+
+    assert len(created["order_ids"]) == 2
+    assert created["total_cents"] == 12800
+    lines = created["summary"].splitlines()
+    assert lines[0] == "Send a 4-pack of cookies to each of 2 people:"
+    assert lines[1].startswith("1. Dana Buyer (dana@example.com). Ship to 123 Main St")
+    assert lines[2].startswith(
+        "2. Lee Buyer (lee@example.com). Ask lee@example.com for the shipping address by email."
+    )
+    assert "Total: $128.00 ($64.00 each)." in lines
+
+
+def test_new_people_become_prospects_and_known_ones_are_reused(auth_client, claude, prospect_id):
+    assert _prospects() == 1
+    created = create(
+        claude,
+        gift(recipient_email=" Dana@EXAMPLE.com ", **SHIP),
+        gift(recipient_name="Lee Buyer", recipient_email="lee@example.com", **SHIP),
+        gift(recipient_name="Lee Buyer", recipient_email="lee@example.com", **ASK),
+    )
+    [dana, lee, lee_again] = ok(claude("list_gift_orders", {}))["orders"][::-1]
+
+    assert dana["prospect_id"] == prospect_id
+    assert lee["prospect_id"] == lee_again["prospect_id"] != prospect_id
+    assert _prospects() == 2
+    assert len(created["order_ids"]) == 3
+
+
+def test_an_older_mixed_case_email_still_matches(auth_client, claude, prospect_id):
+    from app.db import SessionLocal
+    from app.models import ProspectModel
+
+    with SessionLocal() as db:
+        db.get(ProspectModel, prospect_id).email = "Dana@Example.com"
+        db.commit()
+
+    create(claude, gift(**SHIP))
+
+    [order] = ok(claude("list_gift_orders", {}))["orders"]
+    assert order["prospect_id"] == prospect_id
+    assert _prospects() == 1
+
+
+def test_one_bad_gift_saves_nothing(claude):
+    text = refused(
+        claude(
+            "create_gift_orders",
+            {"gifts": [gift(**SHIP), gift(recipient_email="nope", **SHIP), gift()]},
+        )
+    )
+    assert text == (
+        'gifts[1].recipient_email: "nope" is not a valid email address. '
+        "gifts[2]: provide shipping_street, shipping_city, shipping_state and "
+        "shipping_postal_code, or set request_recipient_address true."
+    )
+    assert _orders() == []
+    assert _prospects() == 0
+
+
+def test_asking_for_the_address_wins_over_an_address(auth_client, claude, stripe_stub):
+    save_card(auth_client, stripe_stub)
+    created = create(claude, gift(**SHIP, **ASK))
+    assert "Ask dana@example.com for the shipping address" in created["summary"]
+    assert ok(place(claude, created))["orders"][0]["status"] == "no_address"
+
+
+# --- Placing with a saved card -----------------------------------------------
+
+
+def test_a_yes_places_the_orders_and_charges_nothing(auth_client, claude, stripe_stub, outbox):
+    save_card(auth_client, stripe_stub)
+    created = create(claude, gift(**SHIP), gift(recipient_email="lee@example.com", **ASK))
+
+    placed = ok(place(claude, created))
+
+    assert [order["status"] for order in placed["orders"]] == ["ready", "no_address"]
+    assert placed["message"] == (
+        "Placed. Nothing has been charged yet. Visa ending in 4242 is charged $64.00 for each "
+        "gift when we send it."
+    )
+    assert stripe_stub.payments == {}
+    assert sorted(email["to"] for email in outbox) == [["lee@example.com"], ["team@example.com"]]
+
+
+def test_placing_twice_places_once(auth_client, claude, stripe_stub, outbox):
+    save_card(auth_client, stripe_stub)
+    created = create(claude, gift(**SHIP))
+    ok(place(claude, created))
+    outbox.clear()
+
+    again = ok(place(claude, created))
+
+    assert again["message"] == "These orders were already placed. Nothing changed."
     assert outbox == []
 
-    placed = _placed(_confirm(claude, draft))
 
-    assert placed["order"]["status"] == "no_address"
-    assert sorted(email["to"] for email in outbox) == [["dana@example.com"], ["team@example.com"]]
-
-
-def test_asking_for_the_address_wins_over_an_address(
-    auth_client, claude, prospect_id, stripe_stub
-):
-    save_card(auth_client, stripe_stub)
-    draft = _draft(claude, prospect_id, **SHIP, **ASK)
-    assert _placed(_confirm(claude, draft))["order"]["status"] == "no_address"
-
-
-@pytest.mark.parametrize("changes", [{"total_cents": 100}, {"card_last4": "1111"}, {"card_last4": None}])
-def test_a_total_or_card_that_does_not_match_the_draft_is_refused(
-    auth_client, claude, prospect_id, stripe_stub, changes
-):
-    save_card(auth_client, stripe_stub)
-    draft = _draft(claude, prospect_id, **SHIP)
-
-    assert "doesn't match the draft" in _refused(_confirm(claude, draft, **changes))
-    assert _gifts() == 0
-    # The seller's yes still counts for what they saw.
-    assert _placed(_confirm(claude, draft))["placed"] is True
-
-
-def test_a_changed_card_needs_a_new_yes(auth_client, claude, prospect_id, stripe_stub):
-    save_card(auth_client, stripe_stub)
-    draft = _draft(claude, prospect_id, **SHIP)
-    save_card(auth_client, stripe_stub)  # Another card with the same last 4 digits.
-
-    assert "saved card changed" in _refused(_confirm(claude, draft))
-    assert _gifts() == 0
-
-
-def test_a_changed_price_needs_a_new_yes(auth_client, claude, prospect_id, stripe_stub):
+def test_a_total_that_changed_is_refused(auth_client, claude, stripe_stub):
     from app.stripe_payments import _PRICE_CACHE
 
     save_card(auth_client, stripe_stub)
-    draft = _draft(claude, prospect_id, **SHIP)
+    created = create(claude, gift(**SHIP))
+    assert "The total is now $64.00" in refused(place(claude, created, total_cents=100))
+
     stripe_stub.retrieved_price["unit_amount"] = 7000
     _PRICE_CACHE.clear()
+    assert "The total is now $70.00" in refused(place(claude, created))
+    assert _orders() == [(created["order_ids"][0], "draft")]
 
-    assert "price changed" in _refused(_confirm(claude, draft))
-    assert _gifts() == 0
 
+def test_someone_elses_orders_are_not_found(auth_client, claude, make_client, stripe_stub):
+    from conftest import create_order, create_prospect, signup
 
-def test_one_yes_places_one_order(auth_client, claude, prospect_id, stripe_stub):
+    other = make_client()
+    signup(other, "other@example.com")
+    theirs = create_order(other, create_prospect(other)["id"])
     save_card(auth_client, stripe_stub)
-    draft = _draft(claude, prospect_id, **SHIP)
-    _placed(_confirm(claude, draft))
-    assert "already used" in _refused(_confirm(claude, draft))
-    assert _gifts() == 1
+
+    text = refused(claude("place_gift_orders", {"order_ids": [theirs["id"]], "total_cents": 6400}))
+    assert text == f"Order not found: {theirs['id']}."
 
 
-def test_link_stands_in_for_missing_digits(auth_client, claude, prospect_id, stripe_stub):
+def test_link_stands_in_for_missing_digits(auth_client, claude, stripe_stub):
     save_card(auth_client, stripe_stub, brand="link", last4="0000", wallet="link")
-    draft = _draft(claude, prospect_id, **SHIP)
-    assert draft["card_last4"] == "Link"
-    assert "Card: Link. " in draft["summary"]
-    assert _placed(_confirm(claude, draft))["placed"] is True
+    created = create(claude, gift(**SHIP))
+    assert created["card"] == "Link"
+    assert ok(place(claude, created))["orders"][0]["status"] == "ready"
 
 
-# --- Without a saved card --------------------------------------------------
-
-
-def test_without_a_card_nothing_is_placed_until_the_seller_clicks(
-    auth_client, claude, prospect_id, stripe_stub, outbox
-):
-    draft = _draft(claude, prospect_id, **ASK)
-    assert draft["card_last4"] is None
-    assert "Card: none saved." in draft["summary"]
-
-    saved = _placed(_confirm(claude, draft))
-
-    assert saved["placed"] is False
-    assert "one link for all of them" in saved["message"]
-    assert "Not placed yet" in saved["message"]
-    assert saved["order"]["status"] == "draft"
-    assert outbox == []
-
-    # The link outlives the draft.
-    outbox.clear()
-    place_order(auth_client, stripe_stub, saved["review_url"])
-    assert ["dana@example.com"] in [email["to"] for email in outbox]
-
-
-def test_an_api_key_connection_places_orders_too(auth_client, tool, prospect_id, stripe_stub):
+def test_an_api_key_connection_places_orders_too(auth_client, tool, stripe_stub):
     save_card(auth_client, stripe_stub)
     key = auth_client.post("/api-keys", json={"name": "script"}).json()["api_key"]
 
     def call(name: str, arguments: dict) -> dict:
         return tool(key, name, arguments)
 
-    result = _placed(_confirm(call, _draft(call, prospect_id, **SHIP)))
-    assert result["placed"] is True
-    assert result["order"]["status"] == "ready"
+    placed = ok(place(call, create(call, gift(**SHIP))))
+    assert placed["orders"][0]["status"] == "ready"
     assert stripe_stub.charged == []
 
 
-def test_the_order_list_shows_what_was_charged(
-    auth_client, claude, admin_client, prospect_id, stripe_stub
-):
-    save_card(auth_client, stripe_stub)
-    placed = _placed(_confirm(claude, _draft(claude, prospect_id, **SHIP)))
-    admin_client.post(f"/admin/gift-orders/{placed['order']['id']}/charge")
+# --- Without a saved card ----------------------------------------------------
 
-    [seen] = _placed(claude("list_gift_orders", {}))["orders"]
+
+def test_without_a_card_the_seller_places_it_on_the_review_page(
+    auth_client, claude, stripe_stub, outbox
+):
+    created = create(claude, gift(**ASK), gift(recipient_email="lee@example.com", **SHIP))
+    ids = created["order_ids"]
+
+    assert created["card"] is None
+    assert created["review_url"] == f"http://localhost:3000/review/{ids[0]},{ids[1]}"
+    assert "Card: none saved." in created["summary"]
+    assert f"open {created['review_url']}, add a card and press Place order" in created["summary"]
+    assert "No card is saved" in refused(place(claude, created))
+    assert outbox == []
+
+    place_order(auth_client, stripe_stub, created["review_url"])
+    assert ["dana@example.com"] in [email["to"] for email in outbox]
+
+
+# --- Changing your mind ------------------------------------------------------
+
+
+def test_replaces_cancels_the_old_drafts(auth_client, claude, stripe_stub):
+    save_card(auth_client, stripe_stub)
+    first = create(claude, gift(**SHIP))
+
+    second = create(claude, gift(note="Great meeting you!", **SHIP), replaces=first["order_ids"])
+
+    assert second["replaced_order_ids"] == first["order_ids"]
+    assert _orders() == [(first["order_ids"][0], "canceled"), (second["order_ids"][0], "draft")]
+    assert "This order was canceled" in refused(place(claude, first))
+    assert ok(place(claude, second))["orders"][0]["status"] == "ready"
+
+
+def test_replaces_alone_cancels_without_sending(claude):
+    first = create(claude, gift(**SHIP))
+
+    answer = ok(claude("create_gift_orders", {"replaces": first["order_ids"]}))
+
+    assert answer["order_ids"] == []
+    assert answer["summary"] == f"Canceled order {first['order_ids'][0]}. Nothing was sent."
+    assert _orders() == [(first["order_ids"][0], "canceled")]
+
+
+def test_a_placed_order_cannot_be_replaced(auth_client, claude, stripe_stub):
+    save_card(auth_client, stripe_stub)
+    first = create(claude, gift(**SHIP))
+    ok(place(claude, first))
+
+    text = refused(claude("create_gift_orders", {"gifts": [gift(**SHIP)], "replaces": first["order_ids"]}))
+
+    assert text == f"Already placed, so it can't be replaced: order {first['order_ids'][0]}."
+    assert len(_orders()) == 1
+
+
+def test_a_draft_placed_meanwhile_is_not_replaced(auth_client, claude, stripe_stub, monkeypatch):
+    from app import mcp_tools
+
+    save_card(auth_client, stripe_stub)
+    first = create(claude, gift(**SHIP))
+    checked = mcp_tools._drafts_to_replace
+
+    def placed_on_the_website_meanwhile(*args):
+        drafts = checked(*args)
+        place_order(auth_client, stripe_stub, first["review_url"])
+        return drafts
+
+    monkeypatch.setattr(mcp_tools, "_drafts_to_replace", placed_on_the_website_meanwhile)
+    text = refused(claude("create_gift_orders", {"gifts": [gift(**SHIP)], "replaces": first["order_ids"]}))
+
+    assert text == f"Order {first['order_ids'][0]} was just placed, so it can't be replaced."
+    assert _orders() == [(first["order_ids"][0], "ready")]
+
+
+def test_nothing_to_do_is_refused(claude):
+    assert refused(claude("create_gift_orders", {})) == "Provide gifts, replaces or both."
+
+
+# --- Reading -----------------------------------------------------------------
+
+
+def test_the_order_list_shows_what_was_charged(auth_client, claude, admin_client, stripe_stub):
+    save_card(auth_client, stripe_stub)
+    created = create(claude, gift(**SHIP))
+    ok(place(claude, created))
+    admin_client.post(f"/admin/gift-orders/{created['order_ids'][0]}/charge")
+
+    [seen] = ok(claude("list_gift_orders", {"q": str(created["order_ids"][0])}))["orders"]
     assert (seen["payment_status"], seen["price_cents"]) == ("paid", stripe_stub.charged[0])

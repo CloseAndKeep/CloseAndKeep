@@ -1,42 +1,36 @@
-"""MCP tool implementations for CloseAndKeep gift orders (draft → confirm).
+"""MCP tools for CloseAndKeep gift orders.
 
-With a saved card, a confirmed draft places the order. Without one, the seller
-gets the review link and nothing is placed until they press Place order there.
-Neither charges a card.
+create_gift_orders saves the seller's gifts as draft orders: nothing is placed and nobody is
+emailed. With a saved card, place_gift_orders places them once the seller says yes. Without
+one, the seller places them on the review page. Neither charges a card.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-from datetime import UTC, datetime
-from secrets import token_urlsafe
 from typing import Any
 
 from fastapi import HTTPException
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 from starlette.requests import Request
-from pydantic import BaseModel, ValidationError
 
 from .cards import Card, saved_card
 from .charges import tell_team_orders_placed
-from .config import GIFT_CATALOG, GIFT_ID, gift_cookie_count, settings
+from .config import GIFT_ID, gift_cookie_count, settings
 from .gift_notes import GIFT_NOTE_MAX_LENGTH
-from .mcp_oauth import DRAFT_TTL, McpAuthContext
-from .models import (
-    GiftOrderModel,
-    McpOrderDraftModel,
-    PromoCodeModel,
-    ProspectModel,
-    UserModel,
-)
+from .mcp_oauth import McpAuthContext
+from .models import GiftOrderModel, PromoCodeModel, UserModel
 from .money import format_money
-from .orders import next_step_url, place_orders, send_address_requests
+from .orders import next_step_url, place_orders, review_url, send_address_requests
 from .promo_codes import discounted, find_promo_code
 from .stripe_payments import gift_price
 
 logger = logging.getLogger(__name__)
+
+MAX_GIFTS = 50
 
 
 def _tool(
@@ -52,18 +46,11 @@ def _tool(
     open_world: bool = False,
 ) -> dict[str, Any]:
     """Build one tools/list entry. Every hint is explicit because the MCP defaults assume the worst."""
-    schema: dict[str, Any] = {
-        "type": "object",
-        "properties": properties or {},
-        "additionalProperties": False,
-    }
-    if required:
-        schema["required"] = required
     return {
         "name": name,
         "title": title,
         "description": description,
-        "inputSchema": schema,
+        "inputSchema": _object(properties or {}, required),
         "annotations": {
             # Clients on protocol 2025-03-26 read the title from here.
             "title": title,
@@ -75,133 +62,105 @@ def _tool(
     }
 
 
+def _object(properties: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:
+    schema: dict[str, Any] = {
+        "type": "object",
+        "properties": properties,
+        "additionalProperties": False,
+    }
+    if required:
+        schema["required"] = required
+    return schema
+
+
+ORDER_IDS = {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": MAX_GIFTS}
+
+GIFT = _object(
+    {
+        "recipient_name": {"type": "string", "description": "Full name of the person getting the gift"},
+        "recipient_email": {
+            "type": "string",
+            "description": "Their email. Saves them as a prospect if they aren't one yet.",
+        },
+        "note": {"type": "string", "description": f"Gift note, max {GIFT_NOTE_MAX_LENGTH} characters"},
+        "request_recipient_address": {
+            "type": "boolean",
+            "description": "If true, the recipient is emailed for their shipping address once the "
+            "order is placed. Leave the shipping fields out.",
+        },
+        "shipping_company": {"type": "string"},
+        "shipping_street": {"type": "string"},
+        "shipping_street2": {"type": "string"},
+        "shipping_city": {"type": "string"},
+        "shipping_state": {"type": "string"},
+        "shipping_postal_code": {"type": "string"},
+    },
+    ["recipient_name", "recipient_email", "note"],
+)
+
 # Descriptions say what a tool does and when it applies. How the tools fit together
 # belongs in SERVER_INSTRUCTIONS: Claude's directory rejects descriptions that tell
 # the model how to behave.
 TOOL_DEFINITIONS: list[dict[str, Any]] = [
     _tool(
-        "list_gifts",
-        "List cookie packs",
-        "Lists the cookie packs that can be sent, with each pack's gift_id, cookie count "
-        "and current price. Use it for questions about packs or prices.",
-        read_only=True,
-        idempotent=True,
-    ),
-    _tool(
-        "list_prospects",
-        "List prospects",
-        "Lists the seller's saved prospects with their id, name, email and deal status. "
-        "Use it to find the prospect_id for a gift.",
+        "create_gift_orders",
+        "Create gift orders",
+        "Saves gifts as draft orders and returns their order_ids, a summary with the total and the "
+        "saved card, and review_url, the page where the seller can place them. Does not place an "
+        "order, charge a card or email anyone. Each gift needs a full shipping address or "
+        "request_recipient_address set to true. replaces cancels earlier draft orders that these "
+        "gifts take the place of.",
         properties={
-            "q": {
-                "type": "string",
-                "description": "Text to find in the prospect's name or email. Omit to list all.",
+            "gifts": {
+                "type": "array",
+                "items": GIFT,
+                "minItems": 1,
+                "maxItems": MAX_GIFTS,
+                "description": "One entry per person. Each gift is a 4-pack of cookies.",
             },
-        },
-        read_only=True,
-        idempotent=True,
-    ),
-    _tool(
-        "create_prospect",
-        "Add prospect",
-        "Saves a new prospect for the seller. If the seller already has a prospect with this "
-        "email, returns that one unchanged with reused set to true.",
-        properties={
-            "name": {"type": "string", "description": "Prospect's full name"},
-            "email": {"type": "string", "description": "Prospect's email address"},
-            "deal_status": {
-                "type": "string",
-                "enum": ["open", "won", "lost"],
-                "default": "open",
-            },
-        },
-        required=["name", "email"],
-        idempotent=True,
-    ),
-    _tool(
-        "draft_gift_order",
-        "Draft gift order",
-        "Checks the details of a gift and returns a draft_id that lasts "
-        f"{int(DRAFT_TTL.total_seconds() // 60)} minutes and a summary with the total and "
-        "the saved card. Does not place an order, charge a card or email "
-        "anyone. Needs either a full shipping address or request_recipient_address set to true.",
-        properties={
-            "prospect_id": {
-                "type": "integer",
-                "description": "Prospect id from list_prospects or create_prospect",
-            },
-            "recipient_name": {"type": "string", "description": "Name of the person getting the gift"},
-            "note": {
-                "type": "string",
-                "description": f"Gift note, max {GIFT_NOTE_MAX_LENGTH} characters",
-            },
-            "request_recipient_address": {
-                "type": "boolean",
-                "description": "If true, the recipient is emailed for their shipping address.",
-            },
-            "recipient_email": {
-                "type": "string",
-                "description": "Email for the address request. Defaults to the prospect's email.",
-            },
-            "shipping_company": {"type": "string"},
-            "shipping_street": {"type": "string"},
-            "shipping_street2": {"type": "string"},
-            "shipping_city": {"type": "string"},
-            "shipping_state": {"type": "string"},
-            "shipping_postal_code": {"type": "string"},
             "promo_code": {
                 "type": "string",
                 "description": "A promo code, only if the seller gives one.",
             },
+            "replaces": {
+                **ORDER_IDS,
+                "description": "order_ids of earlier draft orders to cancel",
+            },
         },
-        required=["prospect_id", "recipient_name", "note"],
     ),
     _tool(
-        "confirm_gift_order",
-        "Place gift order",
-        "Places the order for a draft_id from draft_gift_order with the seller's saved card. The "
-        "card is charged when the gift is sent, not now. If no card is saved, nothing is placed "
-        "and review_url is the page where the seller adds a card and places the order. Each "
-        "draft works once.",
+        "place_gift_orders",
+        "Place gift orders",
+        "Places draft orders from create_gift_orders with the seller's saved card. Each gift's card "
+        "is charged when the gift is sent, not now. Recipients without a shipping address are "
+        "emailed for one. Placing the same orders again changes nothing.",
         properties={
-            "draft_id": {"type": "string", "description": "draft_id from draft_gift_order"},
+            "order_ids": {**ORDER_IDS, "description": "order_ids from create_gift_orders"},
             "total_cents": {
                 "type": "integer",
-                "description": "total_cents from the draft the seller agreed to",
+                "description": "total_cents from create_gift_orders that the seller agreed to",
             },
-            "card_last4": {
+            "promo_code": {
                 "type": "string",
-                "description": "card_last4 from the draft the seller agreed to. Omit if it was null.",
+                "description": "The promo code given to create_gift_orders, if any",
             },
         },
-        required=["draft_id", "total_cents"],
+        required=["order_ids", "total_cents"],
         # Nothing is deleted, but these tools can't undo it.
         destructive=True,
-        open_world=True,
-    ),
-    _tool(
-        "get_gift_order",
-        "Get gift order",
-        "Returns one of the seller's gift orders with its current order and payment status.",
-        properties={
-            "order_id": {
-                "type": "integer",
-                "description": "Order id from list_gift_orders or confirm_gift_order",
-            },
-        },
-        required=["order_id"],
-        read_only=True,
         idempotent=True,
+        open_world=True,
     ),
     _tool(
         "list_gift_orders",
         "List gift orders",
-        "Lists the seller's gift orders, newest first, with their last saved status. "
-        "Use it to find an order_id or see what has already been sent.",
+        "Lists the seller's gift orders, newest first, with their order and payment status. "
+        "Use it to look up an order or see what has already been sent.",
         properties={
             "q": {
                 "type": "string",
-                "description": "Text to find in the recipient's name or email. Omit to list all.",
+                "description": "An order number, or text to find in the recipient's name or email. "
+                "Omit to list all.",
             },
             "limit": {
                 "type": "integer",
@@ -217,16 +176,18 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
 ]
 
 SERVER_INSTRUCTIONS = (
-    "CloseAndKeep sends cookie gifts to a sales rep's prospects. To send one: "
-    "1) find the person with list_prospects, or add them with create_prospect; "
-    "2) call draft_gift_order; 3) show the seller the whole draft summary, including the total "
-    "and the card, and get their explicit yes; "
-    "4) call confirm_gift_order with the draft's total_cents and card_last4. If it returns placed "
-    "false, give the seller the review_url to add a card and place the order. If several gifts "
-    "come back that way, give one link with all their order numbers, like /review/12,13,14, "
-    "instead of one link each. "
+    "CloseAndKeep sends cookie gifts to a sales rep's prospects. To send gifts: "
+    "1) call create_gift_orders once with every gift the seller asked for; it places nothing and "
+    "emails no one. If the seller doesn't give someone's email, ask for it. "
+    "2) Show the seller the whole summary, including the total and the card, and get their "
+    "explicit yes. "
+    "3) If card is set, call place_gift_orders with the order_ids, the total_cents and the same "
+    "promo_code. If card is null, give the seller review_url; they add a card and place the "
+    "order there. "
+    "If the seller changes anything before placing, call create_gift_orders again with replaces "
+    "set to the old order_ids. If they decide not to send, call it with only replaces. "
     "Cards are charged when a gift is sent, not when it's ordered. Card numbers are never needed "
-    "in chat. Orders can't be changed or canceled with these tools."
+    "in chat. Placed orders can't be changed or canceled with these tools."
 )
 
 
@@ -239,25 +200,24 @@ def _normalize_email(email: str) -> str:
     return email.strip().lower()
 
 
-def _check_website_rules(
-    model: type[BaseModel], values: dict[str, Any], *, email_label: str
-) -> Any:
-    """Validate with the website's request model; raise a short 400 if it rejects."""
+def _website_problems(model: type[BaseModel], values: dict[str, Any], *, prefix: str = "") -> list[str]:
+    """What the website's request model rejects, in short sentences. Empty if it accepts."""
     try:
-        return model(**values)
+        model(**values)
     except ValidationError as exc:
         problems = []
         for error in exc.errors():
-            field = str(error["loc"][0]) if error["loc"] else ""
-            if field in {"email", "recipient_email"}:
+            field = prefix + (str(error["loc"][0]) if error["loc"] else "")
+            if str(error["loc"][0] if error["loc"] else "").endswith("email"):
                 value = str(error["input"])[:100]
-                problems.append(f'{email_label}: "{value}" is not a valid email address.')
+                problems.append(f'{field}: "{value}" is not a valid email address.')
             elif error["type"] == "string_too_long":
                 limit = error["ctx"]["max_length"]
                 problems.append(f"{field}: must be at most {limit} characters.")
             else:
                 problems.append(f"{field}: is not valid." if field else "Invalid details.")
-        raise HTTPException(status_code=400, detail=" ".join(problems)) from None
+        return problems
+    return []
 
 
 def _order_dict(order: GiftOrderModel) -> dict[str, Any]:
@@ -275,102 +235,110 @@ def _order_dict(order: GiftOrderModel) -> dict[str, Any]:
     }
 
 
-def _validate_draft_payload(user: UserModel, args: dict[str, Any], db: Session) -> dict[str, Any]:
-    prospect_id = int(args["prospect_id"])
-    prospect = db.get(ProspectModel, prospect_id)
-    if not prospect or prospect.owner_user_id != user.id:
-        raise HTTPException(status_code=404, detail="Prospect not found.")
+# --- create_gift_orders ------------------------------------------------------
 
-    recipient_name = str(args.get("recipient_name") or "").strip()
-    note = str(args.get("note") or "").strip()
-    if not recipient_name:
-        raise HTTPException(status_code=400, detail="recipient_name is required")
-    if not note:
-        raise HTTPException(status_code=400, detail="note is required")
-    if len(note) > GIFT_NOTE_MAX_LENGTH:
+
+def _clean(value: Any) -> str | None:
+    text = str(value).strip() if value is not None else ""
+    return text or None
+
+
+def _check_gift(index: int, gift: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """The gift as the website would save it, and what's wrong with it."""
+    prefix = f"gifts[{index}]."
+    values: dict[str, Any] = {
+        "recipient_name": _clean(gift.get("recipient_name")) or "",
+        "recipient_email": _clean(gift.get("recipient_email")),
+        "note": _clean(gift.get("note")) or "",
+        "request_recipient_address": bool(gift.get("request_recipient_address")),
+        **{
+            field: _clean(gift.get(field))
+            for field in (
+                "shipping_company",
+                "shipping_street",
+                "shipping_street2",
+                "shipping_city",
+                "shipping_state",
+                "shipping_postal_code",
+            )
+        },
+    }
+    problems = []
+    if not values["recipient_name"]:
+        problems.append(f"{prefix}recipient_name: is required.")
+    if not values["note"]:
+        problems.append(f"{prefix}note: is required.")
+    elif len(values["note"]) > GIFT_NOTE_MAX_LENGTH:
+        problems.append(f"{prefix}note: must be at most {GIFT_NOTE_MAX_LENGTH} characters.")
+    if not values["request_recipient_address"]:
+        address = ("shipping_street", "shipping_city", "shipping_state", "shipping_postal_code")
+        if not all(values[field] for field in address):
+            problems.append(
+                f"gifts[{index}]: provide shipping_street, shipping_city, shipping_state and "
+                "shipping_postal_code, or set request_recipient_address true."
+            )
+    if not problems:
+        from .main import GiftOrderCreateRequest
+
+        problems = _website_problems(GiftOrderCreateRequest, {"prospect_id": 0, **values}, prefix=prefix)
+        if not problems:
+            # The website's email type keeps only the address from "Name <address>".
+            checked = GiftOrderCreateRequest(prospect_id=0, **values)
+            values["recipient_email"] = _normalize_email(str(checked.recipient_email))
+    return values, problems
+
+
+def _drafts_to_replace(ids: list[int], user: UserModel, db: Session) -> list[GiftOrderModel]:
+    orders = db.scalars(
+        select(GiftOrderModel).where(
+            GiftOrderModel.id.in_(ids), GiftOrderModel.owner_user_id == user.id
+        )
+    ).all()
+    found = {order.id: order for order in orders}
+    missing = [str(i) for i in ids if i not in found]
+    if missing:
+        raise HTTPException(status_code=404, detail=f"Order not found: {', '.join(missing)}.")
+    placed = [str(order.id) for order in orders if order.status not in {"draft", "canceled"}]
+    if placed:
         raise HTTPException(
             status_code=400,
-            detail=f"note must be at most {GIFT_NOTE_MAX_LENGTH} characters",
+            detail=f"Already placed, so it can't be replaced: order {', '.join(placed)}.",
         )
+    return list(orders)
 
-    request_address = bool(args.get("request_recipient_address"))
-    recipient_email = args.get("recipient_email")
-    if recipient_email:
-        recipient_email = _normalize_email(str(recipient_email))
 
-    payload: dict[str, Any] = {
-        "prospect_id": prospect_id,
-        "recipient_name": recipient_name,
-        "note": note,
-        "request_recipient_address": request_address,
-        "recipient_email": recipient_email,
-        "shipping_company": (str(args["shipping_company"]).strip() if args.get("shipping_company") else None),
-        "shipping_street": (str(args["shipping_street"]).strip() if args.get("shipping_street") else None),
-        "shipping_street2": (str(args["shipping_street2"]).strip() if args.get("shipping_street2") else None),
-        "shipping_city": (str(args["shipping_city"]).strip() if args.get("shipping_city") else None),
-        "shipping_state": (str(args["shipping_state"]).strip() if args.get("shipping_state") else None),
-        "shipping_postal_code": (
-            str(args["shipping_postal_code"]).strip() if args.get("shipping_postal_code") else None
-        ),
-    }
-
-    email_label = "recipient_email"
-    if request_address:
-        if not recipient_email:
-            recipient_email = prospect.email
-            payload["recipient_email"] = recipient_email
-            email_label = "recipient_email (the prospect's saved email)"
+def _gift_line(values: dict[str, Any]) -> str:
+    who = f"{values['recipient_name']} ({values['recipient_email']})"
+    if values["request_recipient_address"]:
+        where = f"Ask {values['recipient_email']} for the shipping address by email."
     else:
-        street = payload["shipping_street"]
-        city = payload["shipping_city"]
-        state = payload["shipping_state"]
-        postal = payload["shipping_postal_code"]
-        if not all([street, city, state, postal]):
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    "Provide shipping_street, shipping_city, shipping_state, and "
-                    "shipping_postal_code, or set request_recipient_address true."
-                ),
-            )
-
-    # Same rules confirm_gift_order applies, so a bad draft is never issued.
-    from .main import GiftOrderCreateRequest
-
-    checked = _check_website_rules(GiftOrderCreateRequest, payload, email_label=email_label)
-    if checked.recipient_email:
-        payload["recipient_email"] = _normalize_email(checked.recipient_email)
-
-    return payload
+        where = (
+            f"Ship to {values['shipping_street']}, {values['shipping_city']}, "
+            f"{values['shipping_state']} {values['shipping_postal_code']}."
+        )
+    return f"{who}. {where} Note: {values['note']}"
 
 
-def _draft_summary(
-    payload: dict[str, Any],
-    prospect: ProspectModel,
-    total: str,
+def _summary(
+    gifts: list[dict[str, Any]],
+    each_cents: int,
+    total_cents: int,
     card: Card | None,
     promo: PromoCodeModel | None,
+    link: str,
 ) -> str:
-    pack = f"{gift_cookie_count(GIFT_ID)}-pack"
-    lines = [
-        f"Send {pack} cookies to {payload['recipient_name']} ({prospect.email}).",
-        f"Note: {payload['note']}",
-    ]
-    if payload.get("request_recipient_address"):
-        lines.append(
-            f"Ask {payload.get('recipient_email') or prospect.email} for the shipping address by email."
-        )
+    pack = f"a {gift_cookie_count(GIFT_ID)}-pack of cookies"
+    if len(gifts) == 1:
+        lines = [f"Send {pack} to {_gift_line(gifts[0])}"]
     else:
-        lines.append(
-            "Ship to "
-            f"{payload.get('shipping_street')}, {payload.get('shipping_city')}, "
-            f"{payload.get('shipping_state')} {payload.get('shipping_postal_code')}."
-        )
+        lines = [f"Send {pack} to each of {len(gifts)} people:"]
+        lines += [f"{n}. {_gift_line(values)}" for n, values in enumerate(gifts, start=1)]
     if promo:
         lines.append(f"Promo code: {promo.code} ({promo.discount_percentage}% off).")
-    lines.append(f"Total: {total}.")
+    each = f" ({format_money(each_cents)} each)" if len(gifts) > 1 else ""
+    lines.append(f"Total: {format_money(total_cents)}{each}.")
     if card:
-        lines.append(f"Card: {card.label}. It's charged when we send the gift, not now.")
+        lines.append(f"Card: {card.label}. Each gift is charged when we send it, not now.")
         lines.append(
             "By placing this order, you agree to our Terms of Service: "
             f"{settings.web_base_url.rstrip('/')}/terms"
@@ -379,50 +347,16 @@ def _draft_summary(
     else:
         lines.append("Card: none saved.")
         lines.append(
-            "Reply yes to get a link where you add a card and place the order, or change the "
-            "details. The card is charged when we send the gift, not now."
+            f"To place this order, open {link}, add a card and press Place order. Each gift is "
+            "charged when we send it, not now."
         )
+        if promo:
+            lines.append(f"Enter promo code {promo.code} on that page.")
     return "\n".join(lines)
 
 
-def draft_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) -> dict[str, Any]:
-    _require_scope(auth, "orders:write")
-    payload = _validate_draft_payload(auth.user, args, db)
-    prospect = db.get(ProspectModel, payload["prospect_id"])
-    assert prospect is not None
-
-    promo = find_promo_code(args.get("promo_code"), auth.user, db)
-    total_cents = discounted(gift_price(GIFT_ID), promo)
-    card = saved_card(auth.user)
-    summary = _draft_summary(payload, prospect, format_money(total_cents), card, promo)
-    # What the seller is asked to agree to. Placing checks that it's still true.
-    agreed = {
-        "total_cents": total_cents,
-        "card_id": card.id if card else None,
-        "card_last4": card.short_name if card else None,
-        "promo_code": promo.code if promo else None,
-    }
-    draft_id = f"drf_{token_urlsafe(18)}"
-    record = McpOrderDraftModel(
-        draft_id=draft_id,
-        user_id=auth.user.id,
-        payload={**payload, "agreed": agreed},
-        summary=summary,
-        expires_at=datetime.now(UTC) + DRAFT_TTL,
-    )
-    db.add(record)
-    db.commit()
-    return {
-        "draft_id": draft_id,
-        "summary": summary,
-        "total_cents": agreed["total_cents"],
-        "card_last4": agreed["card_last4"],
-        "expires_in_seconds": int(DRAFT_TTL.total_seconds()),
-    }
-
-
 class _ToolRequest(Request):
-    """Minimal ASGI request so create_gift_order can rate-limit and read origin."""
+    """Minimal ASGI request so the order rate limit can read a client address."""
 
     def __init__(self) -> None:
         scope = {
@@ -441,209 +375,131 @@ class _ToolRequest(Request):
         super().__init__(scope)
 
 
-def confirm_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) -> dict[str, Any]:
+def create_gift_orders(auth: McpAuthContext, args: dict[str, Any], db: Session) -> dict[str, Any]:
     _require_scope(auth, "orders:write")
-    draft_id = str(args.get("draft_id") or "").strip()
-    if not draft_id:
-        raise HTTPException(status_code=400, detail="draft_id is required")
-
-    record = db.scalar(
-        select(McpOrderDraftModel).where(McpOrderDraftModel.draft_id == draft_id)
+    from .main import (
+        GiftOrderCreateRequest,
+        _enforce_order_create_rate_limit,
+        _find_or_create_prospect,
+        _new_gift,
     )
-    if record is None or record.user_id != auth.user.id:
-        raise HTTPException(status_code=404, detail="Draft not found.")
-    if record.consumed_at is not None:
-        raise HTTPException(status_code=400, detail="Draft already used.")
-    expires = record.expires_at
-    if expires.tzinfo is None:
-        expires = expires.replace(tzinfo=UTC)
-    if expires <= datetime.now(UTC):
-        raise HTTPException(status_code=400, detail="Draft expired. Create a new draft.")
 
-    payload = dict(record.payload)
-    agreed = payload.pop("agreed", None)
-    if agreed is None:
-        raise HTTPException(status_code=400, detail="Draft expired. Create a new draft.")
-    promo = find_promo_code(agreed.get("promo_code"), auth.user, db)
-    card = _check_agreement(auth, args, payload, agreed, promo)
+    gifts_in = args.get("gifts") or []
+    replace_ids = [int(i) for i in args.get("replaces") or []]
+    if not gifts_in and not replace_ids:
+        raise HTTPException(status_code=400, detail="Provide gifts, replaces or both.")
 
-    # Atomic claim: a draft is used once, even if two confirms arrive together.
-    claimed = db.execute(
-        update(McpOrderDraftModel)
-        .where(McpOrderDraftModel.id == record.id, McpOrderDraftModel.consumed_at.is_(None))
-        .values(consumed_at=datetime.now(UTC))
-    )
-    db.commit()
-    if claimed.rowcount == 0:
-        raise HTTPException(status_code=400, detail="Draft already used.")
+    # Check everything before saving anything.
+    gifts: list[dict[str, Any]] = []
+    problems: list[str] = []
+    for index, gift in enumerate(gifts_in):
+        values, gift_problems = _check_gift(index, gift)
+        gifts.append(values)
+        problems += gift_problems
+    if problems:
+        raise HTTPException(status_code=400, detail=" ".join(problems))
+    replaced = _drafts_to_replace(replace_ids, auth.user, db)
+    promo = find_promo_code(args.get("promo_code"), auth.user, db) if gifts else None
+    each_cents = discounted(gift_price(GIFT_ID), promo) if gifts else 0
+    if gifts:
+        _enforce_order_create_rate_limit(_ToolRequest(), auth.user)
 
-    from .main import GiftOrderCreateRequest, create_gift_order
-
-    created = create_gift_order(
-        payload=GiftOrderCreateRequest(**payload),
-        request=_ToolRequest(),
-        current_user=auth.user,
-        db=db,
-    )
-    gift = db.get(GiftOrderModel, created.id)
-    if card is None:
-        return {
-            "placed": False,
-            "order": _order_dict(gift),
-            "review_url": next_step_url(gift),
-            "message": (
-                "Not placed yet. The seller opens review_url, adds a card and presses Place "
-                "order. Nobody is emailed until then. If other gifts in this request aren't placed "
-                "either, give the seller one link for all of them: add their order numbers to the "
-                "end of review_url, separated by commas."
-                + (f" The seller enters promo code {promo.code} on that page." if promo else "")
-            ),
-        }
-
-    placed = place_orders(
-        [gift], card=card, expected_total_cents=agreed["total_cents"], db=db, promo=promo
-    )
-    send_address_requests(placed)
-    tell_team_orders_placed(placed)
-    db.refresh(gift)
-    return {
-        "placed": True,
-        "order": _order_dict(gift),
-        "review_url": None,
-        "message": (
-            f"Order placed. Nothing has been charged yet. {card.label} is charged "
-            f"{format_money(gift.price_cents)} when the gift is sent."
-        ),
-    }
-
-
-def _check_agreement(
-    auth: McpAuthContext,
-    args: dict[str, Any],
-    payload: dict[str, Any],
-    agreed: dict[str, Any],
-    promo: PromoCodeModel | None,
-) -> Card | None:
-    """Refuse unless the total and card are the ones in the draft, and still true."""
-    if int(args["total_cents"]) != agreed["total_cents"]:
-        raise HTTPException(status_code=400, detail="total_cents doesn't match the draft.")
-    if (args.get("card_last4") or None) != agreed["card_last4"]:
-        raise HTTPException(status_code=400, detail="card_last4 doesn't match the draft.")
-    card = saved_card(auth.user)
-    if (card.id if card else None) != agreed["card_id"]:
-        raise HTTPException(
-            status_code=400, detail="The saved card changed since this draft. Create a new draft."
+    for order in replaced:
+        if order.status == "canceled":
+            continue
+        canceled = db.execute(
+            update(GiftOrderModel)
+            .where(GiftOrderModel.id == order.id, GiftOrderModel.status == "draft")
+            .values(status="canceled", payment_status="canceled")
         )
-    if discounted(gift_price(GIFT_ID), promo) != agreed["total_cents"]:
-        raise HTTPException(
-            status_code=400, detail="The price changed since this draft. Create a new draft."
-        )
-    return card
-
-
-def list_gifts(_auth: McpAuthContext, _args: dict[str, Any], _db: Session) -> dict[str, Any]:
-    from .stripe_payments import list_gift_prices
-
-    try:
-        gifts = list_gift_prices()
-    except Exception:
-        gifts = [
-            {"id": str(item["id"]), "cookie_count": item.get("cookie_count")}
-            for item in GIFT_CATALOG
-        ]
-    return {"gifts": gifts, "base_url": settings.api_base_url}
-
-
-def list_prospects(auth: McpAuthContext, args: dict[str, Any], db: Session) -> dict[str, Any]:
-    _require_scope(auth, "orders:read")
-    q = (args.get("q") or "").strip()
-    filters = [ProspectModel.owner_user_id == auth.user.id]
-    if q:
-        filters.append(
-            or_(
-                ProspectModel.name.icontains(q, autoescape=True),
-                ProspectModel.email.icontains(q, autoescape=True),
+        if canceled.rowcount == 0:
+            db.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail=f"Order {order.id} was just placed, so it can't be replaced.",
             )
+    orders = []
+    for values in gifts:
+        prospect, _ = _find_or_create_prospect(
+            owner=auth.user, name=values["recipient_name"], email=values["recipient_email"], db=db
         )
-    rows = db.scalars(
-        select(ProspectModel)
-        .where(*filters)
-        .order_by(ProspectModel.id.desc())
-        .limit(100)
-    ).all()
-    prospects = []
-    for row in rows:
-        prospects.append(
-            {
-                "id": row.id,
-                "name": row.name,
-                "email": row.email,
-                "deal_status": row.deal_status,
-            }
-        )
-    return {"prospects": prospects}
-
-
-def create_prospect(auth: McpAuthContext, args: dict[str, Any], db: Session) -> dict[str, Any]:
-    _require_scope(auth, "orders:write")
-    name = str(args.get("name") or "").strip()
-    email = _normalize_email(str(args.get("email") or ""))
-    if not name or not email:
-        raise HTTPException(status_code=400, detail="name and email are required")
-    deal_status = str(args.get("deal_status") or "open")
-    if deal_status not in {"open", "won", "lost"}:
-        raise HTTPException(status_code=400, detail="deal_status must be open, won, or lost")
-
-    from .main import ProspectCreateRequest
-
-    checked = _check_website_rules(
-        ProspectCreateRequest,
-        {"name": name, "email": email, "deal_status": deal_status},
-        email_label="email",
-    )
-    email = _normalize_email(checked.email)
-
-    existing = db.scalar(
-        select(ProspectModel).where(
-            ProspectModel.owner_user_id == auth.user.id,
-            ProspectModel.email == email,
-        )
-    )
-    if existing:
-        return {
-            "id": existing.id,
-            "name": existing.name,
-            "email": existing.email,
-            "deal_status": existing.deal_status,
-            "reused": True,
-        }
-
-    prospect = ProspectModel(
-        owner_user_id=auth.user.id,
-        name=name,
-        email=email,
-        deal_status=deal_status,
-    )
-    db.add(prospect)
+        order = _new_gift(GiftOrderCreateRequest(prospect_id=prospect.id, **values), auth.user, db)
+        db.add(order)
+        orders.append(order)
     db.commit()
-    db.refresh(prospect)
+
+    replaced_ids = [order.id for order in replaced]
+    if not orders:
+        return {
+            "order_ids": [],
+            "replaced_order_ids": replaced_ids,
+            "summary": f"Canceled order {', '.join(map(str, replaced_ids))}. Nothing was sent.",
+            "total_cents": 0,
+            "card": None,
+            "review_url": None,
+        }
+    card = saved_card(auth.user)
+    link = review_url(orders)
+    total_cents = each_cents * len(orders)
     return {
-        "id": prospect.id,
-        "name": prospect.name,
-        "email": prospect.email,
-        "deal_status": prospect.deal_status,
-        "reused": False,
+        "order_ids": [order.id for order in orders],
+        "replaced_order_ids": replaced_ids,
+        "summary": _summary(gifts, each_cents, total_cents, card, promo, link),
+        "total_cents": total_cents,
+        "card": card.label if card else None,
+        "review_url": link,
     }
 
 
-def get_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) -> dict[str, Any]:
-    _require_scope(auth, "orders:read")
-    order_id = int(args["order_id"])
-    order = db.get(GiftOrderModel, order_id)
-    if not order or order.owner_user_id != auth.user.id:
-        raise HTTPException(status_code=404, detail="Order not found.")
+# --- place_gift_orders -------------------------------------------------------
 
-    return _order_dict(order)
+
+def _owned_orders(ids: list[int], user: UserModel, db: Session) -> list[GiftOrderModel]:
+    orders = list(
+        db.scalars(
+            select(GiftOrderModel)
+            .where(GiftOrderModel.id.in_(ids), GiftOrderModel.owner_user_id == user.id)
+            .order_by(GiftOrderModel.id)
+        )
+    )
+    missing = sorted(set(ids) - {order.id for order in orders})
+    if missing:
+        raise HTTPException(
+            status_code=404, detail=f"Order not found: {', '.join(map(str, missing))}."
+        )
+    return orders
+
+
+def place_gift_orders(auth: McpAuthContext, args: dict[str, Any], db: Session) -> dict[str, Any]:
+    _require_scope(auth, "orders:write")
+    orders = _owned_orders([int(i) for i in args["order_ids"]], auth.user, db)
+    card = saved_card(auth.user)
+    if card is None:
+        raise HTTPException(
+            status_code=400,
+            detail=f"No card is saved. The seller places these orders at {review_url(orders)}",
+        )
+    promo = find_promo_code(args.get("promo_code"), auth.user, db)
+    placed = place_orders(
+        orders, card=card, expected_total_cents=int(args["total_cents"]), db=db, promo=promo
+    )
+    for order in orders:
+        db.refresh(order)
+    if not placed:
+        message = "These orders were already placed. Nothing changed."
+    else:
+        send_address_requests(placed)
+        tell_team_orders_placed(placed)
+        first = next(order for order in orders if order.id == placed[0])
+        each = format_money(first.price_cents or 0)
+        message = (
+            f"Placed. Nothing has been charged yet. {card.label} is charged {each} for each gift "
+            "when we send it."
+        )
+    return {"orders": [_order_dict(order) for order in orders], "message": message}
+
+
+# --- Reading -----------------------------------------------------------------
 
 
 def list_gift_orders(auth: McpAuthContext, args: dict[str, Any], db: Session) -> dict[str, Any]:
@@ -653,12 +509,14 @@ def list_gift_orders(auth: McpAuthContext, args: dict[str, Any], db: Session) ->
     limit = max(1, min(limit, 50))
     filters = [GiftOrderModel.owner_user_id == auth.user.id]
     if q:
-        filters.append(
-            or_(
-                GiftOrderModel.recipient_name.icontains(q, autoescape=True),
-                GiftOrderModel.recipient_email.icontains(q, autoescape=True),
-            )
-        )
+        matches = [
+            GiftOrderModel.recipient_name.icontains(q, autoescape=True),
+            GiftOrderModel.recipient_email.icontains(q, autoescape=True),
+        ]
+        number = q.removeprefix("#")
+        if number.isdecimal() and len(number) < 10:
+            matches.append(GiftOrderModel.id == int(number))
+        filters.append(or_(*matches))
     rows = db.scalars(
         select(GiftOrderModel)
         .where(*filters)
@@ -669,14 +527,13 @@ def list_gift_orders(auth: McpAuthContext, args: dict[str, Any], db: Session) ->
 
 
 TOOL_HANDLERS = {
-    "list_gifts": list_gifts,
-    "list_prospects": list_prospects,
-    "create_prospect": create_prospect,
-    "draft_gift_order": draft_gift_order,
-    "confirm_gift_order": confirm_gift_order,
-    "get_gift_order": get_gift_order,
+    "create_gift_orders": create_gift_orders,
+    "place_gift_orders": place_gift_orders,
     "list_gift_orders": list_gift_orders,
 }
+
+
+# --- Arguments ---------------------------------------------------------------
 
 
 def _is_whole_number(value: Any) -> bool:
@@ -696,40 +553,63 @@ _ARGUMENT_TYPES = {
     "string": (lambda value: isinstance(value, str), "a string"),
     "integer": (_is_whole_number, "a whole number"),
     "boolean": (lambda value: isinstance(value, bool), "true or false"),
+    "array": (lambda value: isinstance(value, list), "a list"),
+    "object": (lambda value: isinstance(value, dict), "an object"),
 }
+
+
+def _plural(word: str, items: list[str]) -> str:
+    return f"{word}{'s' if len(items) > 1 else ''}: {', '.join(items)}."
+
+
+def _check_object(path: str, value: dict[str, Any], schema: dict[str, Any], problems: list[str]) -> None:
+    """Add a problem for every field of ``value`` that doesn't match ``schema``."""
+    properties = schema["properties"]
+    # An explicit null means "not provided".
+    provided = {key: item for key, item in value.items() if item is not None}
+    missing = [path + key for key in schema.get("required", []) if key not in provided]
+    if missing:
+        problems.append(_plural("Missing required field", missing))
+    unknown = [path + key for key in provided if key not in properties]
+    if unknown:
+        problems.append(_plural("Unknown field", unknown))
+    for key, prop in properties.items():
+        if key in provided:
+            _check_value(path + key, provided[key], prop, problems)
+
+
+def _check_value(path: str, value: Any, schema: dict[str, Any], problems: list[str]) -> None:
+    is_valid, expected = _ARGUMENT_TYPES[schema["type"]]
+    if "enum" in schema:
+        if value not in schema["enum"]:
+            problems.append(f"{path} must be one of: {', '.join(schema['enum'])}.")
+        return
+    if not is_valid(value):
+        problems.append(f"{path} must be {expected}.")
+        return
+    if schema["type"] == "integer" and abs(int(value)) >= 2**31:
+        problems.append(f"{path} is too large.")
+        return
+    if schema["type"] == "object":
+        _check_object(f"{path}.", value, schema, problems)
+    elif schema["type"] == "array":
+        if len(value) < schema.get("minItems", 0):
+            problems.append(f"{path} must have at least {schema['minItems']} item.")
+            return
+        if len(value) > schema.get("maxItems", len(value)):
+            problems.append(f"{path} can have at most {schema['maxItems']} items.")
+            return
+        for index, item in enumerate(value):
+            _check_value(f"{path}[{index}]", item, schema["items"], problems)
 
 
 def _check_arguments(name: str, arguments: Any) -> None:
     """Raise a 400 naming every argument that does not match the tool's inputSchema."""
     if not isinstance(arguments, dict):
         raise HTTPException(status_code=400, detail="arguments must be an object.")
-
     schema = next(tool["inputSchema"] for tool in TOOL_DEFINITIONS if tool["name"] == name)
-    properties = schema["properties"]
-    # An explicit null means "not provided". gift_id is extra data from clients that still
-    # have the old draft_gift_order schema; there is one pack, so it is ignored.
-    provided = {
-        key: value
-        for key, value in arguments.items()
-        if value is not None and not (name == "draft_gift_order" and key == "gift_id")
-    }
-
-    problems = []
-    missing = [key for key in schema.get("required", []) if key not in provided]
-    if missing:
-        problems.append(f"Missing required field{'s' if len(missing) > 1 else ''}: {', '.join(missing)}.")
-    unknown = [key for key in provided if key not in properties]
-    if unknown:
-        problems.append(f"Unknown field{'s' if len(unknown) > 1 else ''}: {', '.join(unknown)}.")
-    for key, prop in properties.items():
-        if key not in provided:
-            continue
-        is_valid, expected = _ARGUMENT_TYPES[prop["type"]]
-        if "enum" in prop:
-            if provided[key] not in prop["enum"]:
-                problems.append(f"{key} must be one of: {', '.join(prop['enum'])}.")
-        elif not is_valid(provided[key]):
-            problems.append(f"{key} must be {expected}.")
+    problems: list[str] = []
+    _check_object("", arguments, schema, problems)
     if problems:
         raise HTTPException(status_code=400, detail=" ".join(problems))
 
@@ -746,7 +626,7 @@ def call_tool(
     if arguments is None:
         arguments = {}
     _check_arguments(name, arguments)
-    return handler(auth, arguments, db)
+    return handler(auth, {key: value for key, value in arguments.items() if value is not None}, db)
 
 
 def tool_result_content(result: dict[str, Any]) -> list[dict[str, Any]]:

@@ -58,10 +58,10 @@ def error(mcp):
     return _call
 
 
-def _draft(prospect_id, **overrides):
+def _gift(**overrides):
     return {
-        "prospect_id": prospect_id,
         "recipient_name": "Dana Buyer",
+        "recipient_email": "dana@example.com",
         "note": "Thanks for the demo!",
         "shipping_street": "123 Main St",
         "shipping_city": "Springfield",
@@ -87,38 +87,36 @@ def _count(model_name):
 @pytest.mark.parametrize(
     ("tool", "arguments", "expected"),
     [
-        ("get_gift_order", {}, "Missing required field: order_id."),
-        ("get_gift_order", None, "Missing required field: order_id."),
-        ("get_gift_order", {"order_id": None}, "Missing required field: order_id."),
+        ("place_gift_orders", {}, "Missing required fields: order_ids, total_cents."),
+        ("place_gift_orders", None, "Missing required fields: order_ids, total_cents."),
         (
-            "draft_gift_order",
-            {"recipient_name": "Dana", "note": "Hi"},
-            "Missing required field: prospect_id.",
+            "place_gift_orders",
+            {"order_ids": None, "total_cents": 1},
+            "Missing required field: order_ids.",
         ),
-        ("create_prospect", {}, "Missing required fields: name, email."),
-        ("list_gifts", {"color": "red"}, "Unknown field: color."),
-        ("list_prospects", {"color": "red", "size": 1}, "Unknown fields: color, size."),
-        ("list_prospects", {"q": 12}, "q must be a string."),
+        ("list_gift_orders", {"color": "red", "size": 1}, "Unknown fields: color, size."),
+        ("list_gift_orders", {"q": 12}, "q must be a string."),
+        ("place_gift_orders", {"order_ids": 5, "total_cents": 1}, "order_ids must be a list."),
+        ("place_gift_orders", {"order_ids": [], "total_cents": 1}, "order_ids must have at least 1 item."),
         (
-            "confirm_gift_order",
-            {"draft_id": ["drf_1"], "total_cents": 1},
-            "draft_id must be a string.",
+            "place_gift_orders",
+            {"order_ids": [1, "two"], "total_cents": 1},
+            "order_ids[1] must be a whole number.",
         ),
+        ("create_gift_orders", {"gifts": [{}] * 51}, "gifts can have at most 50 items."),
         (
-            "create_prospect",
-            {"name": "Dana", "email": "dana@example.com", "deal_status": "maybe"},
-            "deal_status must be one of: open, won, lost.",
+            "place_gift_orders",
+            {"order_ids": ["99999999999999999999"], "total_cents": 1e300},
+            "order_ids[0] is too large. total_cents is too large.",
         ),
+        ("create_gift_orders", {"gifts": ["Dana"]}, "gifts[0] must be an object."),
         (
-            "create_prospect",
-            {"name": "Dana", "email": "dana@example.com", "deal_status": ["open"]},
-            "deal_status must be one of: open, won, lost.",
-        ),
-        (
-            "draft_gift_order",
-            {"prospect_id": "abc", "note": 5, "zip": "62704"},
-            "Missing required field: recipient_name. Unknown field: zip. "
-            "prospect_id must be a whole number. note must be a string.",
+            "create_gift_orders",
+            {"gifts": [{"recipient_name": "Dana", "note": 5, "zip": "62704"}]},
+            (
+                "Missing required field: gifts[0].recipient_email. Unknown field: gifts[0].zip. "
+                "gifts[0].note must be a string."
+            ),
         ),
     ],
 )
@@ -128,28 +126,30 @@ def test_bad_arguments_are_named(error, tool, arguments, expected):
 
 @pytest.mark.parametrize("value", ["abc", "", "1.5", 1.5, True, False, [1], {"id": 1}])
 def test_integer_rejects_other_values(error, value):
-    assert error("get_gift_order", {"order_id": value}) == "order_id must be a whole number."
+    assert error("list_gift_orders", {"limit": value}) == "limit must be a whole number."
 
 
 @pytest.mark.parametrize("value", ["false", "true", "", 0, 1])
-def test_boolean_must_be_a_real_boolean(error, prospect_id, value):
-    text = error("draft_gift_order", _draft(prospect_id, request_recipient_address=value))
-    assert text == "request_recipient_address must be true or false."
-    assert _count("McpOrderDraftModel") == 0
+def test_boolean_must_be_a_real_boolean(error, value):
+    text = error("create_gift_orders", {"gifts": [_gift(request_recipient_address=value)]})
+    assert text == "gifts[0].request_recipient_address must be true or false."
+    assert _count("GiftOrderModel") == 0
 
 
 @pytest.mark.parametrize("arguments", [[], ["order_id"], "order_id", "", 0, False])
 def test_arguments_must_be_an_object(error, arguments):
-    assert error("list_gifts", arguments) == "arguments must be an object."
+    assert error("list_gift_orders", arguments) == "arguments must be an object."
 
 
 def test_unknown_tool_message_is_unchanged(error):
     assert error("send_cake", {"flavor": "lemon"}) == "Unknown tool: send_cake"
 
 
-def test_handler_http_errors_are_unchanged(error, prospect_id):
-    assert error("get_gift_order", {"order_id": 999999}) == "Order not found."
-    assert error("draft_gift_order", _draft(999999)) == "Prospect not found."
+def test_handler_http_errors_are_unchanged(error):
+    assert error("place_gift_orders", {"order_ids": [999999], "total_cents": 1}) == (
+        "Order not found: 999999."
+    )
+    assert error("create_gift_orders", {"replaces": [999999]}) == "Order not found: 999999."
 
 
 # --- Unexpected failures -----------------------------------------------------
@@ -161,9 +161,9 @@ def test_unexpected_error_is_logged_but_not_returned(mcp, monkeypatch, caplog):
     def _boom(*_args):
         raise RuntimeError(SECRET)
 
-    monkeypatch.setitem(mcp_tools.TOOL_HANDLERS, "list_gifts", _boom)
+    monkeypatch.setitem(mcp_tools.TOOL_HANDLERS, "list_gift_orders", _boom)
     with caplog.at_level(logging.ERROR, logger="app.mcp_routes"):
-        body = mcp(_message("list_gifts", {}))
+        body = mcp(_message("list_gift_orders", {}))
 
     assert body["result"]["isError"] is True
     assert SECRET not in str(body)
@@ -172,7 +172,7 @@ def test_unexpected_error_is_logged_but_not_returned(mcp, monkeypatch, caplog):
     assert "Before retrying" in text
     assert "contact CloseAndKeep support" in text
 
-    assert "MCP tool list_gifts failed" in caplog.text
+    assert "MCP tool list_gift_orders failed" in caplog.text
     assert "Traceback" in caplog.text
     assert SECRET in caplog.text
 
@@ -185,19 +185,19 @@ def test_failed_db_write_does_not_break_the_rest_of_the_batch(mcp, monkeypatch, 
         db.add(ProspectModel(owner_user_id=auth.user.id, name=None, email="x@example.com"))
         db.commit()
 
-    monkeypatch.setitem(mcp_tools.TOOL_HANDLERS, "list_gifts", _bad_insert)
+    monkeypatch.setitem(mcp_tools.TOOL_HANDLERS, "place_gift_orders", _bad_insert)
     failed, listed, created = mcp(
         [
-            _message("list_gifts", {}, 1),
-            _message("list_prospects", {}, 2),
-            _message("create_prospect", {"name": "Lee", "email": "lee@example.com"}, 3),
+            _message("place_gift_orders", {"order_ids": [1], "total_cents": 1}, 1),
+            _message("list_gift_orders", {}, 2),
+            _message("create_gift_orders", {"gifts": [_gift(recipient_email="lee@example.com")]}, 3),
         ]
     )
 
     assert failed["result"]["isError"] is True
     assert "INSERT" not in str(failed)
     assert listed["result"]["isError"] is False, listed
-    assert [p["id"] for p in listed["result"]["structuredContent"]["prospects"]] == [prospect_id]
+    assert listed["result"]["structuredContent"] == {"orders": []}
     assert created["result"]["isError"] is False, created
     assert _count("ProspectModel") == 2
 
@@ -205,74 +205,57 @@ def test_failed_db_write_does_not_break_the_rest_of_the_batch(mcp, monkeypatch, 
 # --- Valid calls keep working ------------------------------------------------
 
 
-def test_valid_calls_to_all_tools(ok):
+def test_valid_calls_to_all_tools(ok, auth_client, stripe_stub):
+    from conftest import save_card
+
     from app.mcp_tools import TOOL_DEFINITIONS
 
+    save_card(auth_client, stripe_stub)
     called = set()
 
     def call(name, arguments):
         called.add(name)
         return ok(name, arguments)
 
-    assert call("list_gifts", {})["gifts"]
-    prospect = call(
-        "create_prospect",
-        {"name": "Dana Buyer", "email": "dana@example.com", "deal_status": "won"},
+    created = call("create_gift_orders", {"gifts": [_gift()]})
+    placed = call(
+        "place_gift_orders",
+        {"order_ids": created["order_ids"], "total_cents": created["total_cents"]},
     )
-    assert prospect["deal_status"] == "won"
-    assert call("list_prospects", {"q": "dana"})["prospects"][0]["id"] == prospect["id"]
-    draft = call("draft_gift_order", _draft(prospect["id"], request_recipient_address=False))
-    confirmed = call("confirm_gift_order", {"draft_id": draft["draft_id"], "total_cents": draft["total_cents"]})
-    order_id = confirmed["order"]["id"]
-    assert call("get_gift_order", {"order_id": order_id})["id"] == order_id
+    order_id = placed["orders"][0]["id"]
     assert call("list_gift_orders", {"q": "dana", "limit": 5})["orders"][0]["id"] == order_id
 
     assert called == {tool["name"] for tool in TOOL_DEFINITIONS}
 
 
 def test_arguments_can_be_left_out(mcp, ok):
-    assert ok("list_gifts", None)["gifts"]
-    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "list_gifts"}}
+    assert ok("list_gift_orders", None) == {"orders": []}
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "list_gift_orders"}}
     assert mcp(body)["result"]["isError"] is False
 
 
-def test_whole_number_strings_and_floats_are_accepted(ok, prospect_id):
-    assert ok("draft_gift_order", _draft(str(prospect_id)))["draft_id"]
-    assert ok("draft_gift_order", _draft(float(prospect_id)))["draft_id"]
-    assert ok("list_gift_orders", {"limit": "5"}) == {"orders": []}
+def test_whole_number_strings_and_floats_are_accepted(ok):
+    created = ok("create_gift_orders", {"gifts": [_gift()]})
+    [order_id] = created["order_ids"]
+    assert ok("create_gift_orders", {"gifts": [_gift()], "replaces": [str(order_id)]})["order_ids"]
+    assert ok("list_gift_orders", {"limit": "5"})["orders"]
+    assert ok("list_gift_orders", {"limit": 5.0})["orders"]
 
 
-def test_null_optional_fields_count_as_not_provided(ok, prospect_id):
-    created = ok(
-        "create_prospect", {"name": "Lee", "email": "lee@example.com", "deal_status": None}
-    )
-    assert created["deal_status"] == "open"
+def test_null_optional_fields_count_as_not_provided(ok):
     assert ok("list_gift_orders", {"q": None, "limit": None}) == {"orders": []}
-    draft = ok(
-        "draft_gift_order",
-        _draft(prospect_id, request_recipient_address=None, shipping_company=None),
+    created = ok(
+        "create_gift_orders",
+        {
+            "gifts": [_gift(request_recipient_address=None, shipping_company=None)],
+            "promo_code": None,
+            "replaces": None,
+        },
     )
-    assert "Ship to 123 Main St" in draft["summary"]
+    assert "Ship to 123 Main St" in created["summary"]
 
 
 @pytest.mark.parametrize(("limit", "expected"), [(-5, 1), (0, 2), (500, 2)])
-def test_out_of_range_limit_is_still_clamped(ok, prospect_id, limit, expected):
-    for _ in range(2):
-        draft = ok("draft_gift_order", _draft(prospect_id))
-        ok("confirm_gift_order", {"draft_id": draft["draft_id"], "total_cents": draft["total_cents"]})
+def test_out_of_range_limit_is_still_clamped(ok, limit, expected):
+    ok("create_gift_orders", {"gifts": [_gift(), _gift()]})
     assert len(ok("list_gift_orders", {"limit": limit})["orders"]) == expected
-
-
-def test_draft_ignores_a_gift_id(mcp, ok):
-    from app.mcp_tools import TOOL_DEFINITIONS
-
-    prospect = ok("create_prospect", {"name": "Pat Buyer", "email": "pat@example.com"})
-    draft_tool = next(tool for tool in TOOL_DEFINITIONS if tool["name"] == "draft_gift_order")
-    assert "gift_id" not in draft_tool["inputSchema"]["properties"]
-
-    draft = ok("draft_gift_order", _draft(prospect["id"]) | {"gift_id": "cookies-12"})
-    assert "4-pack" in draft["summary"]
-
-    agreed = {"draft_id": draft["draft_id"], "total_cents": draft["total_cents"]}
-    confirmed = ok("confirm_gift_order", agreed)
-    assert confirmed["order"]["gift_id"] == "cookies-4"
