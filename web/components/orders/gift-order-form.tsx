@@ -39,7 +39,6 @@ export function GiftOrderForm() {
   );
   const [address, setAddress] = useState<ShippingAddressValue>(linkPrefill.address);
   const [note, setNote] = useState(linkPrefill.note);
-  const [isGuest, setIsGuest] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { byId: priceById } = useGiftPrices();
@@ -47,20 +46,13 @@ export function GiftOrderForm() {
   useEffect(() => {
     let active = true;
     async function load() {
-      const [me, prospect] = await Promise.all([
-        apiFetch<{ role?: string; is_guest?: boolean }>("/auth/me", {
-          errorMessage: "Unable to load session.",
-        }).catch(() => null),
-        prefillProspectId
-          ? apiFetch<Prospect>(`/prospects/${encodeURIComponent(prefillProspectId)}`, {
-              errorMessage: "Unable to load prospect.",
-            }).catch(() => null)
-          : null,
-      ]);
-      if (!active) return;
-      setIsGuest(me ? me.role === "guest" || me.is_guest === true : false);
+      if (!prefillProspectId) return;
+      const prospect = await apiFetch<Prospect>(
+        `/prospects/${encodeURIComponent(prefillProspectId)}`,
+        { errorMessage: "Unable to load prospect." },
+      ).catch(() => null);
       // Only fill an untouched form; a slow load must not replace what the seller chose.
-      if (prospect && !recipientTouched.current) {
+      if (active && prospect && !recipientTouched.current) {
         setRecipient({ name: prospect.name, email: prospectEmail(prospect) });
       }
     }
@@ -73,7 +65,7 @@ export function GiftOrderForm() {
   const recipientName = recipient.name.trim();
   const recipientEmail = recipient.email.trim();
   const selectedPriceLabel = formatGiftPrice(priceById.get(cookiePack.id));
-  const requestAddress = !isGuest && addressMode === "request";
+  const requestAddress = addressMode === "request";
 
   async function submitOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -149,43 +141,41 @@ export function GiftOrderForm() {
           }}
         />
 
-        {!isGuest ? (
-          <fieldset>
-            <legend className="block text-sm font-medium text-espresso">Shipping address</legend>
-            <div className="mt-2 grid gap-2 sm:grid-cols-2">
-              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 px-4 py-3 text-sm has-[:checked]:border-wood has-[:checked]:bg-wood/5">
-                <input
-                  type="radio"
-                  name="address-mode"
-                  className="mt-1"
-                  checked={addressMode === "known"}
-                  onChange={() => setAddressMode("known")}
-                />
-                <span>
-                  <span className="font-medium text-espresso">I know the address</span>
-                  <span className="mt-0.5 block text-xs text-stone-500">
-                    Enter it now and pay at checkout.
-                  </span>
+        <fieldset>
+          <legend className="block text-sm font-medium text-espresso">Shipping address</legend>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 px-4 py-3 text-sm has-[:checked]:border-wood has-[:checked]:bg-wood/5">
+              <input
+                type="radio"
+                name="address-mode"
+                className="mt-1"
+                checked={addressMode === "known"}
+                onChange={() => setAddressMode("known")}
+              />
+              <span>
+                <span className="font-medium text-espresso">I know the address</span>
+                <span className="mt-0.5 block text-xs text-stone-500">
+                  Enter it now and pay at checkout.
                 </span>
-              </label>
-              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 px-4 py-3 text-sm has-[:checked]:border-wood has-[:checked]:bg-wood/5">
-                <input
-                  type="radio"
-                  name="address-mode"
-                  className="mt-1"
-                  checked={addressMode === "request"}
-                  onChange={() => setAddressMode("request")}
-                />
-                <span>
-                  <span className="font-medium text-espresso">Ask recipient for address</span>
-                  <span className="mt-0.5 block text-xs text-stone-500">
-                    We email them a link. You&apos;re charged only after they submit it.
-                  </span>
+              </span>
+            </label>
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 px-4 py-3 text-sm has-[:checked]:border-wood has-[:checked]:bg-wood/5">
+              <input
+                type="radio"
+                name="address-mode"
+                className="mt-1"
+                checked={addressMode === "request"}
+                onChange={() => setAddressMode("request")}
+              />
+              <span>
+                <span className="font-medium text-espresso">Ask recipient for address</span>
+                <span className="mt-0.5 block text-xs text-stone-500">
+                  We email them a link. You&apos;re charged only after they submit it.
                 </span>
-              </label>
-            </div>
-          </fieldset>
-        ) : null}
+              </span>
+            </label>
+          </div>
+        </fieldset>
 
         {requestAddress ? null : (
           <ShippingAddressSearch idPrefix="order-shipping" value={address} onChange={setAddress} />

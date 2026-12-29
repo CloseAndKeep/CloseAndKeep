@@ -96,7 +96,8 @@ Acceptance criteria:
 The system shall allow existing users to log in.
 
 Acceptance criteria:
-- User can log in with email and password, or with Google
+- User can log in with a one-time link sent to their email, or with Google
+- Password login exists in the API but is hidden in the web app
 - Incorrect credentials show a safe error message
 - Authenticated users can access the dashboard
 - Unauthenticated users are redirected to login

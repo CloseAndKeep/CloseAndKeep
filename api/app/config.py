@@ -69,7 +69,7 @@ class Settings(BaseModel):
     rate_limit_order_create_ip_window_seconds: int = int(
         os.getenv("RATE_LIMIT_ORDER_CREATE_IP_WINDOW_SECONDS", "60")
     )
-    # Auth endpoints (login / signup / guest) — IP + email buckets.
+    # Auth endpoints (login / signup) — IP + email buckets.
     rate_limit_auth_ip: int = int(os.getenv("RATE_LIMIT_AUTH_IP", "30"))
     rate_limit_auth_ip_window_seconds: int = int(
         os.getenv("RATE_LIMIT_AUTH_IP_WINDOW_SECONDS", "60")
@@ -77,6 +77,14 @@ class Settings(BaseModel):
     rate_limit_auth_email: int = int(os.getenv("RATE_LIMIT_AUTH_EMAIL", "10"))
     rate_limit_auth_email_window_seconds: int = int(
         os.getenv("RATE_LIMIT_AUTH_EMAIL_WINDOW_SECONDS", "60")
+    )
+    # Login-link emails to one address: from one IP, then from everyone together.
+    rate_limit_magic_link_email: int = int(os.getenv("RATE_LIMIT_MAGIC_LINK_EMAIL", "5"))
+    rate_limit_magic_link_email_total: int = int(
+        os.getenv("RATE_LIMIT_MAGIC_LINK_EMAIL_TOTAL", "20")
+    )
+    rate_limit_magic_link_email_window_seconds: int = int(
+        os.getenv("RATE_LIMIT_MAGIC_LINK_EMAIL_WINDOW_SECONDS", "900")
     )
     # Shared rate-limit store for multi-worker / multi-instance deploys.
     # When unset, counters stay in-process (fine for a single uvicorn worker).

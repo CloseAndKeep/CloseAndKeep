@@ -12,7 +12,7 @@ API docs: [https://www.closeandkeep.com/developers](https://www.closeandkeep.com
 
 ## Part 1 — Create your CloseAndKeep account
 
-Do this in a browser. Do **not** use “Continue as guest.” Guest sessions cannot create API keys or keep your history.
+Do this in a browser.
 
 ### Step 1. Open the website
 
@@ -35,32 +35,24 @@ Fill in:
 | **Name** | Required |
 | **Company** | Required |
 | **Email** | Use an inbox you can open now |
-| **Password** | At least **12 characters**, with at least **one letter** and **one number** |
-| **Confirm password** | Must match |
 
-Click **Create account**.
+Click **Create account**, or use **Sign in with Google** if you see it. (Older screenshots show password fields. You no longer need a password.)
 
 ### Step 3. Verify your email
 
-You are sent to **Check your email**.
-
-![Check your email page](images/04-check-email.png)
-
 1. Open the message from CloseAndKeep.
-2. Click the verification link.
-3. If nothing arrives, enter the same email and click **Resend verification email**. Check spam.
+2. Click **Verify email**, then **Verify email** again on the page that opens. You are now logged in.
+3. If nothing arrives, check spam, then click **Send it again or change the email**.
 
-Until you verify, you cannot sign in to the dashboard.
+The link works once and expires after 10 minutes. On a different device, enter your email again.
 
-### Step 4. Sign in
+### Step 4. Logging in later
 
 Go to **[https://www.closeandkeep.com/login](https://www.closeandkeep.com/login)** (or click **Log in** on the homepage).
 
 ![Login page](images/03-login.png)
 
-Enter your email and password, then click **Sign in**.
-
-Skip **Continue as guest**. Guests cannot create API keys, and the session cannot be restored later.
+Enter your email and click **Continue with email**, then open the link we send you. Or use Google.
 
 ### Step 5. You land on the Dashboard
 
@@ -68,7 +60,7 @@ After a full signup, the left nav includes **Dashboard**, **Prospects**, **Order
 
 ![Dashboard](images/07-dashboard.png)
 
-*(The screenshot above is a guest preview of the same layout. On your real account you will not see “Guest session,” and **API keys** / **Integrations** appear in the left nav.)*
+*(The screenshot above is an older preview. It says “Guest session,” which no longer exists. On your account, **API keys** / **Integrations** appear in the left nav.)*
 
 Optional but useful: open **Profile**, click **Upload photo**, and add a JPEG/PNG/WebP (up to 2 MB). Recipients can see that photo on gift emails.
 

@@ -37,6 +37,9 @@ os.environ.setdefault("STRIPE_WEBHOOK_SECRET", "whsec_test_dummy")
 os.environ.setdefault("STRIPE_PRICE_ID", "price_default_test")
 # Keep email a no-op (send_new_order_notification short-circuits without a key).
 os.environ.setdefault("RESEND_API_KEY", "")
+# Ignore real Google keys in a local .env.
+os.environ["GOOGLE_CLIENT_ID"] = ""
+os.environ["GOOGLE_CLIENT_SECRET"] = ""
 os.environ.setdefault("ADMIN_EMAILS", "admin@example.com")
 
 

@@ -248,13 +248,6 @@ def test_hubspot_check_setup_requires_token(auth_client, monkeypatch):
     assert resp.status_code == 401
 
 
-def test_guest_cannot_check_setup(client, monkeypatch):
-    _configure_salesforce(monkeypatch)
-    client.post("/auth/guest")
-    resp = client.post("/integrations/salesforce/check-setup")
-    assert resp.status_code == 403
-
-
 def test_check_setup_scoped_to_owner(make_client, monkeypatch):
     _configure_salesforce(monkeypatch)
     owner = signup(make_client(), "check-owner@example.com")
