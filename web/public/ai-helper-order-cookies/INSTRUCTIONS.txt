@@ -26,7 +26,7 @@ Build this URL (URL-encode `name`, `email`, and `note`):
 
 Rules:
 
-- `pack=4` or `pack=12` only
+- `pack=4` only
 - No address → keep `ask_address=1` and omit street fields
 - Full address → omit `ask_address` and add `street`, `city`, `state`, `zip` (and optional `company`, `street2`)
 - Truncate `note` to 150 characters before encoding

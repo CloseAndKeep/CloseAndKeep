@@ -39,8 +39,8 @@ Equivalent: `https://www.closeandkeep.com/orders/new` (`/send` redirects here, q
 |-------|---------|--------|
 | `name` | Recipient / prospect name | Required for helper links |
 | `email` | Recipient email | Required for helper links |
-| `pack` | `4` or `12` | Maps to `cookies-4` / `cookies-12`; default `4` |
-| `gift_id` | `cookies-4` \| `cookies-12` | Alternate to `pack` (existing) |
+| `pack` | `4` | Maps to `cookies-4`; any other value uses `4` |
+| `gift_id` | `cookies-4` | Alternate to `pack` (existing) |
 | `note` | Gift note | URL-encoded; truncate to 150 chars |
 | `ask_address` | `1` / `true` | Default **on** when name+email present and no street |
 | `street`, `city`, `state`, `zip` | Optional known address | If all present, use known-address mode |

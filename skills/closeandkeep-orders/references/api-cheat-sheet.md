@@ -12,4 +12,4 @@ Auth: `Authorization: Bearer cak_…`
 | GET | `/gift-orders` | List owned orders. |
 | GET | `/gift-orders/{id}` | Status / payment_status. |
 
-Gift ids: `cookies-4`, `cookies-12`. Note max 150 characters.
+Gift id: `cookies-4`. Note max 150 characters.
