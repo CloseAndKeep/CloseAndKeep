@@ -28,7 +28,6 @@ def _hold_order(seller) -> dict:
         "/gift-orders",
         json={
             "prospect_id": prospect["id"],
-            "gift_id": "cookies-4",
             "recipient_name": "Dana Buyer",
             "note": "Thanks!",
             "request_recipient_address": True,

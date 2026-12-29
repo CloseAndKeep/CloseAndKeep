@@ -135,7 +135,6 @@ def _enable_auto_order(user_id: int, *, monthly: bool = True) -> None:
         user = db.get(UserModel, user_id)
         assert user is not None
         user.auto_order_enabled = True
-        user.auto_order_gift_id = "cookies-4"
         if monthly:
             user.billing_mode = "monthly"
             user.stripe_customer_id = "cus_test_123"
