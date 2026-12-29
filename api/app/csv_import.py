@@ -41,8 +41,8 @@ NOTE_HEADER = f"Note: {GIFT_NOTE_MAX_LENGTH} char"
 COMMENT_HEADER = NOTE_HEADER
 
 CSV_TEMPLATE_NOTE = (
-    "Keep these column names. Put 4 or 12 under Cookies. "
-    "Do not rename that column to Number of Cookies (4 or 12). "
+    "Keep these column names. Put 4 under Cookies. "
+    "Do not rename that column to Number of Cookies. "
     f"{NOTE_HEADER} is optional; leave it blank for the default gift note.\n"
 )
 CSV_TEMPLATE_HEADERS = (
@@ -52,9 +52,9 @@ CSV_TEMPLATE_HEADERS = (
 # Filled example rows so users can see both known-address and request-address cases.
 CSV_EXAMPLE_BODY = (
     "Jane Smith,jane@example.com,4,,123 Main St,,Springfield,IL,62704,Thanks for the great meeting!\n"
-    "Bob Jones,bob@example.com,12,,,,,,,\n"
+    "Bob Jones,bob@example.com,4,,,,,,,\n"
     "Casey NoEmail,,4,,,,,,,\n"
-    "Alex Rivera,alex@example.com,12,Acme Tower,456 Oak Ave,Apt 2,Austin,TX,78701,\n"
+    "Alex Rivera,alex@example.com,4,Acme Tower,456 Oak Ave,Apt 2,Austin,TX,78701,\n"
 )
 
 DEFAULT_IMPORT_NOTE = "Enjoy these cookies — a small thank-you from us."
@@ -315,7 +315,7 @@ def _missing_header_error(cells: list[str]) -> RowError:
         found = ", ".join(_quote_header(name) for name in cookie_like)
         parts.append(
             f"Found {found} instead of Cookies. Rename it to Cookies. "
-            "Put 4 or 12 in the cells, not in the column name."
+            "Put the number of cookies (4) in the cells, not in the column name."
         )
     elif unrecognized:
         found = ", ".join(_quote_header(name) for name in unrecognized[:6])

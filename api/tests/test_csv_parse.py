@@ -38,7 +38,7 @@ def test_template_and_example_helpers():
     by_email = {row.recipient_email: row for row in example_rows}
     assert by_email["jane@example.com"].cookie_count == 4
     assert by_email["jane@example.com"].note == "Thanks for the great meeting!"
-    assert by_email["bob@example.com"].cookie_count == 12
+    assert by_email["bob@example.com"].cookie_count == 4
     assert by_email["bob@example.com"].request_recipient_address is True
     assert by_email["bob@example.com"].note == DEFAULT_IMPORT_NOTE
 
@@ -54,7 +54,7 @@ def test_parse_names_cookie_header_to_rename():
     message = errors[0].message
     assert "Number of Cookies(4 or 12)" in message
     assert "Rename it to Cookies" in message
-    assert "4 or 12" in message
+    assert "number of cookies (4)" in message
 
 
 def test_parse_accepts_header_aliases():
@@ -156,7 +156,7 @@ def test_parse_google_sheets_semicolon_two_rows():
     csv_text = (
         "Name;Email;Cookies;Company;Street;Street2;City;State;Postal Code\n"
         "Jane Smith;jane@example.com;4;;123 Main St;;Springfield;IL;62704\n"
-        "Bob Jones;bob@example.com;12;Acme;456 Oak Ave;;Austin;TX;78701\n"
+        "Bob Jones;bob@example.com;4;Acme;456 Oak Ave;;Austin;TX;78701\n"
     )
     rows, errors = parse_gift_orders_csv(csv_text)
     assert errors == []
@@ -165,7 +165,7 @@ def test_parse_google_sheets_semicolon_two_rows():
     assert "Springfield" in rows[0].shipping_address
     assert rows[1].address_parts is not None
     assert rows[1].address_parts.city == "Austin"
-    assert rows[1].cookie_count == 12
+    assert rows[1].cookie_count == 4
 
 
 def test_parse_google_sheets_tab_and_title_row():
@@ -173,7 +173,7 @@ def test_parse_google_sheets_tab_and_title_row():
         "Cookie orders\n"
         "Name\tEmail\tCookies\n"
         "Jane Smith\tjane@example.com\t4\n"
-        "Bob Jones\tbob@example.com\t12\n"
+        "Bob Jones\tbob@example.com\t4\n"
     )
     rows, errors = parse_gift_orders_csv(csv_text)
     assert errors == []
@@ -185,7 +185,7 @@ def test_parse_google_sheets_bom_crlf_quoted_two_rows():
     text = (
         '"Name","Email","Cookies","Company","Street","Street2","City","State","Postal Code"\r\n'
         '"Jane Smith","jane@example.com","4","","123 Main St","","Springfield","IL","62704"\r\n'
-        '"Bob Jones","bob@example.com","12","Acme, Inc","456 Oak Ave","","Austin","TX","78701"\r\n'
+        '"Bob Jones","bob@example.com","4","Acme, Inc","456 Oak Ave","","Austin","TX","78701"\r\n'
     )
     raw = b"\xef\xbb\xbf" + text.encode("utf-8")
     rows, errors = parse_gift_orders_csv(raw)
@@ -196,18 +196,18 @@ def test_parse_google_sheets_bom_crlf_quoted_two_rows():
 
 
 def test_parse_utf16_and_leading_blank_line():
-    text = "\nName,Email,Cookies\nJane,jane@example.com,4\nBob,bob@example.com,12\n"
+    text = "\nName,Email,Cookies\nJane,jane@example.com,4\nBob,bob@example.com,4\n"
     rows, errors = parse_gift_orders_csv(text.encode("utf-16"))
     assert errors == []
     assert len(rows) == 2
-    assert rows[1].gift_id == "cookies-12"
+    assert rows[1].gift_id == "cookies-4"
 
 
 def test_parse_ignores_zero_width_space_in_postal_header():
     csv_text = (
         "Name,Email,Cookies,Company,Street,Street2,City,State,Postal\u200b Code\n"
         "Jane Smith,jane@example.com,4,,123 Main St,,Springfield,IL,62704\n"
-        "Bob Jones,bob@example.com,12,,,,,,\n"
+        "Bob Jones,bob@example.com,4,,,,,,\n"
     )
     rows, errors = parse_gift_orders_csv(csv_text)
     assert errors == []
@@ -240,7 +240,7 @@ def test_parse_comment_defaults_when_blank_or_missing():
     blank = (
         "Name,Email,Cookies,Comment,Address\n"
         "Jane,jane@example.com,4,,1 Main\n"
-        "Bob,bob@example.com,12,  ,\n"
+        "Bob,bob@example.com,4,  ,\n"
     )
     rows, errors = parse_gift_orders_csv(blank)
     assert errors == []
@@ -270,7 +270,7 @@ def test_parse_comment_header_with_char_limit_hint():
 
     paren = (
         "Name,Email,Cookies,Comment (150 characters),Address\n"
-        "Bob,bob@example.com,12,See you next week,2 Oak\n"
+        "Bob,bob@example.com,4,See you next week,2 Oak\n"
     )
     rows, errors = parse_gift_orders_csv(paren)
     assert errors == []

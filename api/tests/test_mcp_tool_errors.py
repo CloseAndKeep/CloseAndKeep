@@ -149,7 +149,7 @@ def test_handler_http_errors_are_unchanged(error, prospect_id):
     assert error("draft_gift_order", _draft(999999)) == "Prospect not found."
     assert (
         error("draft_gift_order", _draft(prospect_id, gift_id="cake"))
-        == "Unknown gift_id. Use cookies-4 or cookies-12."
+        == "Unknown gift_id. Use cookies-4."
     )
 
 

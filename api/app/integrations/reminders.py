@@ -156,7 +156,7 @@ def default_stage_recipes() -> list[dict[str, str | None]]:
     """First-connect recipes: Demo / Closed Won / Renewal → pack."""
     return [
         {"stage_name": "Demo Completed", "gift_id": "cookies-4", "note": None},
-        {"stage_name": "Closed Won", "gift_id": "cookies-12", "note": None},
+        {"stage_name": "Closed Won", "gift_id": "cookies-4", "note": None},
         {"stage_name": "Renewal", "gift_id": "cookies-4", "note": None},
     ]
 

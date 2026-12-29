@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from starlette.requests import Request
 from pydantic import BaseModel, ValidationError
 
-from .config import GIFT_CATALOG, is_known_gift, settings
+from .config import GIFT_CATALOG, KNOWN_GIFT_IDS, gift_cookie_count, is_known_gift, settings
 from .gift_notes import GIFT_NOTE_MAX_LENGTH
 from .mcp_oauth import DRAFT_TTL, McpAuthContext
 from .models import GiftOrderModel, McpOrderDraftModel, ProspectModel, UserModel
@@ -114,7 +114,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "type": "integer",
                 "description": "Prospect id from list_prospects or create_prospect",
             },
-            "gift_id": {"type": "string", "description": "cookies-4 or cookies-12"},
+            "gift_id": {"type": "string", "description": "cookies-4"},
             "recipient_name": {"type": "string", "description": "Name of the person getting the gift"},
             "note": {
                 "type": "string",
@@ -250,7 +250,8 @@ def _order_dict(order: GiftOrderModel) -> dict[str, Any]:
 def _validate_draft_payload(user: UserModel, args: dict[str, Any], db: Session) -> dict[str, Any]:
     gift_id = str(args.get("gift_id") or "").strip()
     if not is_known_gift(gift_id):
-        raise HTTPException(status_code=400, detail="Unknown gift_id. Use cookies-4 or cookies-12.")
+        choices = " or ".join(sorted(KNOWN_GIFT_IDS))
+        raise HTTPException(status_code=400, detail=f"Unknown gift_id. Use {choices}.")
 
     prospect_id = int(args["prospect_id"])
     prospect = db.get(ProspectModel, prospect_id)
@@ -322,7 +323,7 @@ def _validate_draft_payload(user: UserModel, args: dict[str, Any], db: Session) 
 
 
 def _draft_summary(payload: dict[str, Any], prospect: ProspectModel, monthly: bool) -> str:
-    pack = "4-pack" if payload["gift_id"] == "cookies-4" else "12-pack"
+    pack = f"{gift_cookie_count(payload['gift_id'])}-pack"
     lines = [
         f"Send {pack} cookies to {payload['recipient_name']} ({prospect.email}).",
         f"Note: {payload['note']}",

@@ -283,7 +283,7 @@ def test_pay_balance_marks_orders_paid(auth_client, stripe_stub, monkeypatch):
 def test_auto_order_path_vs_reminder(auth_client, stripe_stub, monkeypatch):
     me = auth_client.get("/auth/me").json()
     connection_id = _seed_crm(me["user_id"])
-    _enable_monthly_with_pm(me["user_id"], gift_id="cookies-12")
+    _enable_monthly_with_pm(me["user_id"], gift_id="cookies-4")
 
     db = SessionLocal()
     try:
@@ -328,7 +328,7 @@ def test_auto_order_path_vs_reminder(auth_client, stripe_stub, monkeypatch):
 
     orders = auth_client.get("/gift-orders").json()
     match = next(o for o in orders if o["id"] == body["order_id"])
-    assert match["gift_id"] == "cookies-12"
+    assert match["gift_id"] == "cookies-4"
     assert match["payment_status"] == "owed"
     assert match["status"] == "no_address"
 
