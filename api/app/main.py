@@ -23,7 +23,7 @@ from .api_keys import (
     revoke_api_key,
 )
 from .auth_email import send_email_verification
-from .config import KNOWN_GIFT_IDS, is_known_gift, settings
+from .config import GIFT_ID, settings
 from .analytics import record_address_open, record_address_outcome, summarize_analytics
 from .dashboard import list_needs_attention, summarize_dashboard
 from .csv_import import (
@@ -84,7 +84,6 @@ from .shipping_address import (
     shipping_address_values,
 )
 from .stripe_payments import (
-    AUTO_ORDER_GIFT_IDS,
     BILLING_MODE_MONTHLY,
     BILLING_MODE_PER_ORDER,
     _gift_label,
@@ -321,7 +320,6 @@ def _strip_optional_text(value: str | None) -> str | None:
 
 class GiftOrderCreateRequest(BaseModel):
     prospect_id: int
-    gift_id: str = Field(min_length=1, max_length=64)
     recipient_name: str = Field(min_length=1, max_length=255)
     shipping_company: str | None = Field(default=None, max_length=255)
     shipping_street: str | None = Field(default=None, max_length=255)
@@ -423,14 +421,11 @@ class StripeCheckoutResponse(BaseModel):
     checkout_url: str
 
 
-def _gift_id_choices() -> str:
-    return ", ".join(f"'{gift_id}'" for gift_id in sorted(KNOWN_GIFT_IDS))
 
 
 class BillingPrefsUpdateRequest(BaseModel):
     billing_mode: str | None = None
     auto_order_enabled: bool | None = None
-    auto_order_gift_id: str | None = None
     # Null clears the limit when the field is present in the PATCH body.
     max_spending_cents: int | None = None
 
@@ -442,16 +437,6 @@ class BillingPrefsUpdateRequest(BaseModel):
         normalized = value.strip().lower()
         if normalized not in {BILLING_MODE_PER_ORDER, BILLING_MODE_MONTHLY}:
             raise ValueError("billing_mode must be 'per_order' or 'monthly'")
-        return normalized
-
-    @field_validator("auto_order_gift_id")
-    @classmethod
-    def _valid_auto_order_gift(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        normalized = value.strip()
-        if normalized not in AUTO_ORDER_GIFT_IDS:
-            raise ValueError(f"auto_order_gift_id must be one of: {_gift_id_choices()}")
         return normalized
 
     @field_validator("max_spending_cents")
@@ -666,7 +651,6 @@ class ApiKeyCreateResponse(ApiKeyResponse):
 
 class StageRecipeItem(BaseModel):
     stage_name: str = Field(min_length=1, max_length=255)
-    gift_id: str
     note: str | None = Field(default=None, max_length=GIFT_NOTE_MAX_LENGTH)
 
     @field_validator("stage_name")
@@ -676,14 +660,6 @@ class StageRecipeItem(BaseModel):
         if not stripped:
             raise ValueError("stage_name must not be blank")
         return stripped
-
-    @field_validator("gift_id")
-    @classmethod
-    def _valid_recipe_gift(cls, value: str) -> str:
-        normalized = (value or "").strip()
-        if normalized not in AUTO_ORDER_GIFT_IDS:
-            raise ValueError(f"gift_id must be one of: {_gift_id_choices()}")
-        return normalized
 
     @field_validator("note")
     @classmethod
@@ -1526,7 +1502,6 @@ def _me_response(
         "has_avatar": bool(user.avatar_data),
         "billing_mode": user.billing_mode or BILLING_MODE_PER_ORDER,
         "auto_order_enabled": bool(user.auto_order_enabled),
-        "auto_order_gift_id": user.auto_order_gift_id,
         "has_payment_method": user_has_saved_payment_method(user),
         "crm_connected": False,
         "has_api_key": False,
@@ -1603,17 +1578,7 @@ def update_billing_prefs(
             )
         current_user.billing_mode = payload.billing_mode
 
-    if payload.auto_order_gift_id is not None:
-        current_user.auto_order_gift_id = payload.auto_order_gift_id
-
     if payload.auto_order_enabled is not None:
-        if payload.auto_order_enabled:
-            gift_id = current_user.auto_order_gift_id
-            if gift_id not in AUTO_ORDER_GIFT_IDS:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Choose a cookie pack before enabling auto-order.",
-                )
         current_user.auto_order_enabled = payload.auto_order_enabled
 
     if updating_limit:
@@ -2084,8 +2049,6 @@ def create_gift_order(
     db: Session = Depends(get_db),
 ) -> GiftOrderCreateResponse:
     _enforce_order_create_rate_limit(request, current_user)
-    if not is_known_gift(payload.gift_id.strip()):
-        raise HTTPException(status_code=400, detail="Unknown gift selection.")
 
     prospect = db.get(ProspectModel, payload.prospect_id)
     if not prospect or prospect.owner_user_id != current_user.id:
@@ -2107,7 +2070,7 @@ def create_gift_order(
         order = GiftOrderModel(
             owner_user_id=current_user.id,
             prospect_id=payload.prospect_id,
-            gift_id=payload.gift_id.strip(),
+            gift_id=GIFT_ID,
             recipient_name=payload.recipient_name.strip(),
             **empty_shipping_address_values(),
             recipient_email=(
@@ -2166,7 +2129,7 @@ def create_gift_order(
     order = GiftOrderModel(
         owner_user_id=current_user.id,
         prospect_id=payload.prospect_id,
-        gift_id=payload.gift_id.strip(),
+        gift_id=GIFT_ID,
         recipient_name=payload.recipient_name.strip(),
         **address_values,
         note=payload.note.strip(),
@@ -2249,7 +2212,7 @@ async def import_gift_orders_csv(
 ) -> GiftOrderImportResponse:
     """Create multiple cookie orders from a CSV upload.
 
-    Columns: Name, Email, Cookies (4), Note: 150 char (optional), Address
+    Columns: Name, Email, Note: 150 char (optional), Address
     (optional). Blank comments use the default gift note. Rows without an
     address request shipping from the recipient via email after payment is
     authorized. Guests cannot import.
@@ -2941,12 +2904,8 @@ def admin_update_gift_order(
     )
 
 
-def _integration_response(
-    row: IntegrationConnectionModel,
-    *,
-    fallback_gift_id: str | None = None,
-) -> IntegrationConnectionResponse:
-    recipes = effective_stage_recipes(row, fallback_gift_id=fallback_gift_id)
+def _integration_response(row: IntegrationConnectionModel) -> IntegrationConnectionResponse:
+    recipes = effective_stage_recipes(row)
     return IntegrationConnectionResponse(
         id=row.id,
         provider=row.provider,
@@ -3000,7 +2959,7 @@ def list_integrations(
         )
     ).all()
     return [
-        _integration_response(row, fallback_gift_id=current_user.auto_order_gift_id)
+        _integration_response(row)
         for row in rows
     ]
 
@@ -3117,7 +3076,7 @@ def update_integration(
     row.updated_at = datetime.now(UTC)
     db.commit()
     db.refresh(row)
-    return _integration_response(row, fallback_gift_id=current_user.auto_order_gift_id)
+    return _integration_response(row)
 
 
 @app.delete("/integrations/{connection_id}", response_model=IntegrationConnectionResponse)
@@ -3130,7 +3089,7 @@ def disconnect_integration(
     row = db.get(IntegrationConnectionModel, connection_id)
     if not row or row.owner_user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Integration not found.")
-    response = _integration_response(row, fallback_gift_id=current_user.auto_order_gift_id)
+    response = _integration_response(row)
     db.delete(row)
     db.commit()
     return response

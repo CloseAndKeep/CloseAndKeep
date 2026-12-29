@@ -182,15 +182,12 @@ class Settings(BaseModel):
 # can reach Stripe.
 GIFT_CATALOG: tuple[dict[str, object], ...] = ({"id": "cookies-4", "cookie_count": 4},)
 
-KNOWN_GIFT_IDS: frozenset[str] = frozenset(str(item["id"]) for item in GIFT_CATALOG)
+# The one product. Every order is this pack, so no request carries a pack.
+GIFT_ID: str = str(GIFT_CATALOG[0]["id"])
 
 _GIFT_PRICE_ENV_KEYS: dict[str, str] = {
     "cookies-4": "STRIPE_PRICE_COOKIES_4",
 }
-
-
-def is_known_gift(gift_id: str) -> bool:
-    return gift_id in KNOWN_GIFT_IDS
 
 
 def gift_cookie_count(gift_id: str) -> int | None:

@@ -13,7 +13,6 @@ from app.models import GiftOrderModel, UserModel
 def _request_payload(prospect_id: int, **overrides) -> dict:
     payload = {
         "prospect_id": prospect_id,
-        "gift_id": "cookies-4",
         "recipient_name": "Dana Buyer",
         "note": "Thanks for the great meeting!",
         "request_recipient_address": True,
@@ -108,7 +107,6 @@ def test_list_excludes_canceled_order_that_had_an_address(
         "/gift-orders",
         json={
             "prospect_id": prospect_id,
-            "gift_id": "cookies-4",
             "recipient_name": "Dana Buyer",
             "shipping_address": "123 Main St\nSpringfield, IL 62704",
             "note": "Thanks!",

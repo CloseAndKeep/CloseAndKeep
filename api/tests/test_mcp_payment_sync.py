@@ -106,7 +106,6 @@ def test_address_request_hold_is_reported_authorized(
         "/gift-orders",
         json={
             "prospect_id": prospect_id,
-            "gift_id": "cookies-4",
             "recipient_name": "Dana Buyer",
             "note": "Thanks for the great meeting!",
             "request_recipient_address": True,

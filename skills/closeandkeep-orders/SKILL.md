@@ -39,7 +39,7 @@ If the key leaks: Dashboard → API keys → **Revoke** that key → create a ne
 Collect (ask only for what is missing):
 
 - Recipient **name** and **email** (email required for address-request path)
-- Pack: always 4 cookies → `cookies-4` (the only pack; if asked for more, offer 4)
+- Every order is 4 cookies; there is no pack field (if asked for more, offer 4)
 - Gift **note** (≤150 chars). Default: `Thanks for meeting with us — enjoy these cookies!`
 - Shipping: either full street + city + state + ZIP (+ optional company / street2), or none → `request_recipient_address: true`
 
@@ -67,7 +67,6 @@ With address:
 ```json
 {
   "prospect_id": 123,
-  "gift_id": "cookies-4",
   "recipient_name": "<name>",
   "shipping_company": "<optional>",
   "shipping_street": "<street>",
@@ -84,7 +83,6 @@ Without address (email recipient for `/ship` link):
 ```json
 {
   "prospect_id": 123,
-  "gift_id": "cookies-4",
   "recipient_name": "<name>",
   "note": "<note>",
   "request_recipient_address": true,

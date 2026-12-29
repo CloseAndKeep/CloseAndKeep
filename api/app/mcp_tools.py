@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from starlette.requests import Request
 from pydantic import BaseModel, ValidationError
 
-from .config import GIFT_CATALOG, KNOWN_GIFT_IDS, gift_cookie_count, is_known_gift, settings
+from .config import GIFT_CATALOG, GIFT_ID, gift_cookie_count, settings
 from .gift_notes import GIFT_NOTE_MAX_LENGTH
 from .mcp_oauth import DRAFT_TTL, McpAuthContext
 from .models import GiftOrderModel, McpOrderDraftModel, ProspectModel, UserModel
@@ -114,7 +114,6 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "type": "integer",
                 "description": "Prospect id from list_prospects or create_prospect",
             },
-            "gift_id": {"type": "string", "description": "cookies-4"},
             "recipient_name": {"type": "string", "description": "Name of the person getting the gift"},
             "note": {
                 "type": "string",
@@ -138,7 +137,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "shipping_state": {"type": "string"},
             "shipping_postal_code": {"type": "string"},
         },
-        required=["prospect_id", "gift_id", "recipient_name", "note"],
+        required=["prospect_id", "recipient_name", "note"],
     ),
     _tool(
         "confirm_gift_order",
@@ -248,11 +247,6 @@ def _order_dict(order: GiftOrderModel) -> dict[str, Any]:
 
 
 def _validate_draft_payload(user: UserModel, args: dict[str, Any], db: Session) -> dict[str, Any]:
-    gift_id = str(args.get("gift_id") or "").strip()
-    if not is_known_gift(gift_id):
-        choices = " or ".join(sorted(KNOWN_GIFT_IDS))
-        raise HTTPException(status_code=400, detail=f"Unknown gift_id. Use {choices}.")
-
     prospect_id = int(args["prospect_id"])
     prospect = db.get(ProspectModel, prospect_id)
     if not prospect or prospect.owner_user_id != user.id:
@@ -277,7 +271,6 @@ def _validate_draft_payload(user: UserModel, args: dict[str, Any], db: Session) 
 
     payload: dict[str, Any] = {
         "prospect_id": prospect_id,
-        "gift_id": gift_id,
         "recipient_name": recipient_name,
         "note": note,
         "request_recipient_address": request_address,
@@ -323,7 +316,7 @@ def _validate_draft_payload(user: UserModel, args: dict[str, Any], db: Session) 
 
 
 def _draft_summary(payload: dict[str, Any], prospect: ProspectModel, monthly: bool) -> str:
-    pack = f"{gift_cookie_count(payload['gift_id'])}-pack"
+    pack = f"{gift_cookie_count(GIFT_ID)}-pack"
     lines = [
         f"Send {pack} cookies to {payload['recipient_name']} ({prospect.email}).",
         f"Note: {payload['note']}",
@@ -644,8 +637,13 @@ def _check_arguments(name: str, arguments: Any) -> None:
 
     schema = next(tool["inputSchema"] for tool in TOOL_DEFINITIONS if tool["name"] == name)
     properties = schema["properties"]
-    # An explicit null means "not provided".
-    provided = {key: value for key, value in arguments.items() if value is not None}
+    # An explicit null means "not provided". gift_id is extra data from clients that still
+    # have the old draft_gift_order schema; there is one pack, so it is ignored.
+    provided = {
+        key: value
+        for key, value in arguments.items()
+        if value is not None and not (name == "draft_gift_order" and key == "gift_id")
+    }
 
     problems = []
     missing = [key for key in schema.get("required", []) if key not in provided]

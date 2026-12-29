@@ -14,12 +14,12 @@ from app.csv_import import (
 
 def test_template_and_example_helpers():
     header = (
-        f"Name,Email,Cookies,Company,Street,Street2,City,State,Postal Code,{NOTE_HEADER}"
+        f"Name,Email,Company,Street,Street2,City,State,Postal Code,{NOTE_HEADER}"
     )
     template = template_csv()
     assert header in template
     assert NOTE_HEADER == "Note: 150 char"
-    assert "Do not rename that column" in template
+    assert "Every row is a 4-cookie order" in template
     assert f"{NOTE_HEADER} is optional" in template
     assert "jane@example.com" not in template
     # Reminder is a title row, not a data row. Header-only file has no orders.
@@ -36,25 +36,30 @@ def test_template_and_example_helpers():
     example_rows, example_errors = parse_gift_orders_csv(example)
     assert example_errors == []
     by_email = {row.recipient_email: row for row in example_rows}
-    assert by_email["jane@example.com"].cookie_count == 4
+    assert by_email["jane@example.com"].gift_id == "cookies-4"
     assert by_email["jane@example.com"].note == "Thanks for the great meeting!"
-    assert by_email["bob@example.com"].cookie_count == 4
+    assert by_email["bob@example.com"].gift_id == "cookies-4"
     assert by_email["bob@example.com"].request_recipient_address is True
     assert by_email["bob@example.com"].note == DEFAULT_IMPORT_NOTE
 
 
-def test_parse_names_cookie_header_to_rename():
+def test_parse_ignores_old_cookie_columns():
     csv_text = (
         "Name,Email,Number of Cookies(4 or 12),Company,Street,Street 2,City,State,Postal Code\n"
-        "Alex Example,alex@example.com,4,Example Homes,123 Main St,,Springfield,IL,62704\n"
+        "Alex Example,alex@example.com,12,Example Homes,123 Main St,,Springfield,IL,62704\n"
     )
     rows, errors = parse_gift_orders_csv(csv_text)
+    assert errors == []
+    assert [row.gift_id for row in rows] == ["cookies-4"]
+    assert rows[0].address_parts is not None
+
+
+def test_parse_reports_missing_name_or_email():
+    rows, errors = parse_gift_orders_csv("Name,Company\nJane,Acme\n")
     assert rows == []
     assert len(errors) == 1
-    message = errors[0].message
-    assert "Number of Cookies(4 or 12)" in message
-    assert "Rename it to Cookies" in message
-    assert "number of cookies (4)" in message
+    assert errors[0].message.startswith("Missing required column(s): Email.")
+    assert "Use the header Name, Email." in errors[0].message
 
 
 def test_parse_accepts_header_aliases():
@@ -145,11 +150,11 @@ def test_parse_header_only_is_error():
     assert any("no data" in e.message.lower() for e in errors)
 
 
-def test_parse_cookie_count_from_text():
-    csv_text = "Name,Email,Cookies,Address\nJane,jane@example.com,4 cookies,1 Main\n"
+def test_parse_without_a_cookies_column():
+    csv_text = "Name,Email,Address\nJane,jane@example.com,1 Main\n"
     rows, errors = parse_gift_orders_csv(csv_text)
     assert errors == []
-    assert rows[0].cookie_count == 4
+    assert rows[0].gift_id == "cookies-4"
 
 
 def test_parse_google_sheets_semicolon_two_rows():
@@ -165,7 +170,7 @@ def test_parse_google_sheets_semicolon_two_rows():
     assert "Springfield" in rows[0].shipping_address
     assert rows[1].address_parts is not None
     assert rows[1].address_parts.city == "Austin"
-    assert rows[1].cookie_count == 4
+    assert rows[1].gift_id == "cookies-4"
 
 
 def test_parse_google_sheets_tab_and_title_row():
@@ -297,3 +302,11 @@ def test_parse_comment_accepts_max_length():
     rows, errors = parse_gift_orders_csv(csv_text)
     assert errors == []
     assert rows[0].note == note
+
+
+def test_missing_header_error_describes_the_header_not_the_title_row():
+    csv_text = "Cookie orders\nRecipient;Mail;Cookies\nJane;jane@example.com;4\n"
+    rows, errors = parse_gift_orders_csv(csv_text)
+    assert rows == []
+    assert "“Recipient”" in errors[0].message
+    assert "“Cookie orders”" not in errors[0].message

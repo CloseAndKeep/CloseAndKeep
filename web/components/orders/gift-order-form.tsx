@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { cookiePacks, labelForGiftId } from "@/lib/gift-catalog";
+import { cookieCountLabel, cookiePack } from "@/lib/gift-catalog";
 import { GIFT_NOTE_MAX_LENGTH } from "@/lib/gift-notes";
 import { formatGiftPrice, useGiftPrices } from "@/lib/gifts";
 import { apiFetch } from "@/lib/api";
@@ -34,7 +34,6 @@ export function GiftOrderForm() {
     email: linkPrefill.email,
   });
   const recipientTouched = useRef(false);
-  const [giftId, setGiftId] = useState(linkPrefill.giftId);
   const [addressMode, setAddressMode] = useState<AddressMode>(
     linkPrefill.name || linkPrefill.email ? linkPrefill.addressMode : "known",
   );
@@ -73,7 +72,7 @@ export function GiftOrderForm() {
 
   const recipientName = recipient.name.trim();
   const recipientEmail = recipient.email.trim();
-  const selectedPriceLabel = formatGiftPrice(priceById.get(giftId));
+  const selectedPriceLabel = formatGiftPrice(priceById.get(cookiePack.id));
   const requestAddress = !isGuest && addressMode === "request";
 
   async function submitOrder(event: FormEvent<HTMLFormElement>) {
@@ -97,7 +96,6 @@ export function GiftOrderForm() {
 
       const body = {
         prospect_id: prospect.id,
-        gift_id: giftId,
         recipient_name: recipientName,
         note: note.trim(),
         ...(requestAddress
@@ -140,44 +138,6 @@ export function GiftOrderForm() {
           <p className="rounded-xl bg-wood/10 px-3 py-2 text-sm text-wood-dark">
             Prefilled from your link — check the details, then pay on Stripe.
           </p>
-        ) : null}
-
-        {/* With a single pack there is nothing to choose; the summary shows it. */}
-        {cookiePacks.length > 1 ? (
-        <div>
-          <span className="block text-sm font-medium text-espresso" id="cookie-amount-label">
-            Number of cookies
-          </span>
-          <div
-            className="mt-2 flex flex-wrap gap-2"
-            role="radiogroup"
-            aria-labelledby="cookie-amount-label"
-          >
-            {cookiePacks.map((pack) => {
-              const selected = giftId === pack.id;
-              const packPrice = formatGiftPrice(priceById.get(pack.id));
-              return (
-                <button
-                  key={pack.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  onClick={() => setGiftId(pack.id)}
-                  className={`min-w-[5.5rem] flex-1 rounded-xl border px-3 py-3 text-left text-sm transition sm:min-w-0 sm:flex-none ${
-                    selected
-                      ? "border-wood bg-wood/10 font-medium text-wood-dark ring-2 ring-wood/30"
-                      : "border-stone-200 bg-white text-espresso hover:border-stone-300"
-                  }`}
-                >
-                  <span className="block">{pack.cookieCount === 1 ? "1 cookie" : `${pack.cookieCount} cookies`}</span>
-                  <span className="mt-0.5 block text-xs font-normal text-stone-600">
-                    {packPrice ?? "Price at checkout"}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
         ) : null}
 
         <RecipientSearch
@@ -254,7 +214,7 @@ export function GiftOrderForm() {
       <aside className="space-y-4 rounded-2xl border border-stone-200/90 bg-white/90 p-6 text-sm shadow-sm lg:sticky lg:top-6">
         <div>
           <p className="text-xs font-semibold uppercase text-stone-500">Cookies</p>
-          <p className="mt-1 font-medium text-espresso">{labelForGiftId(giftId)}</p>
+          <p className="mt-1 font-medium text-espresso">{cookieCountLabel(cookiePack.cookieCount)}</p>
         </div>
         <div>
           <p className="text-xs font-semibold uppercase text-stone-500">Ship to</p>

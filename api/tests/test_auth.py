@@ -397,7 +397,6 @@ def test_guest_order_survives_logout_but_next_guest_cannot_see_it(client, stripe
         "/gift-orders",
         json={
             "prospect_id": prospect_id,
-            "gift_id": "cookies-4",
             "recipient_name": "Ship Me",
             "shipping_address": "1 Main St",
             "note": "Thanks for the demo",
