@@ -13,7 +13,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..config import settings
+from ..config import GIFT_ID, settings
 from ..gift_notes import GIFT_NOTE_MAX_LENGTH
 from ..models import (
     CrmReminderEventModel,
@@ -33,7 +33,6 @@ from ..shipping_address import (
     shipping_address_values,
 )
 from ..stripe_payments import (
-    AUTO_ORDER_GIFT_IDS,
     create_checkout_session_for_order,
     prepare_monthly_owed_order,
     user_has_saved_payment_method,
@@ -153,11 +152,11 @@ def _skipped_regift_result(
 
 
 def default_stage_recipes() -> list[dict[str, str | None]]:
-    """First-connect recipes: Demo / Closed Won / Renewal → pack."""
+    """First-connect recipes: the stages that send cookies."""
     return [
-        {"stage_name": "Demo Completed", "gift_id": "cookies-4", "note": None},
-        {"stage_name": "Closed Won", "gift_id": "cookies-12", "note": None},
-        {"stage_name": "Renewal", "gift_id": "cookies-4", "note": None},
+        {"stage_name": "Demo Completed", "note": None},
+        {"stage_name": "Closed Won", "note": None},
+        {"stage_name": "Renewal", "note": None},
     ]
 
 
@@ -179,10 +178,9 @@ def parse_stored_recipes(raw: object) -> list[dict[str, str | None]]:
         if not isinstance(item, dict):
             continue
         stage = str(item.get("stage_name") or "").strip()
-        gift = str(item.get("gift_id") or "").strip()
         note_raw = item.get("note")
         note = str(note_raw).strip() if note_raw else None
-        if not stage or gift not in AUTO_ORDER_GIFT_IDS:
+        if not stage:
             continue
         key = stage.casefold()
         if key in seen:
@@ -191,7 +189,6 @@ def parse_stored_recipes(raw: object) -> list[dict[str, str | None]]:
         out.append(
             {
                 "stage_name": stage[:255],
-                "gift_id": gift,
                 "note": (note[:1000] if note else None),
             }
         )
@@ -200,11 +197,7 @@ def parse_stored_recipes(raw: object) -> list[dict[str, str | None]]:
     return out
 
 
-def effective_stage_recipes(
-    connection: IntegrationConnectionModel,
-    *,
-    fallback_gift_id: str | None = None,
-) -> list[dict[str, str | None]]:
+def effective_stage_recipes(connection: IntegrationConnectionModel) -> list[dict[str, str | None]]:
     """Stored recipes, or a single fallback from trigger_stage_name."""
     parsed = parse_stored_recipes(getattr(connection, "stage_recipes", None))
     if parsed:
@@ -212,24 +205,19 @@ def effective_stage_recipes(
     stage = (connection.trigger_stage_name or DEFAULT_TRIGGER_STAGE).strip()
     if not stage:
         stage = DEFAULT_TRIGGER_STAGE
-    gift = (fallback_gift_id or "").strip()
-    if gift not in AUTO_ORDER_GIFT_IDS:
-        gift = "cookies-4"
-    return [{"stage_name": stage, "gift_id": gift, "note": None}]
+    return [{"stage_name": stage, "note": None}]
 
 
 def match_stage_recipe(
     connection: IntegrationConnectionModel,
     stage_name: str,
-    *,
-    fallback_gift_id: str | None = None,
 ) -> dict[str, str | None] | None:
     """Return the recipe whose stage matches incoming (case-insensitive)."""
     incoming = (stage_name or "").strip()
     if not incoming:
         return None
     wanted = incoming.casefold()
-    for recipe in effective_stage_recipes(connection, fallback_gift_id=fallback_gift_id):
+    for recipe in effective_stage_recipes(connection):
         if str(recipe["stage_name"]).casefold() == wanted:
             return recipe
     return None
@@ -240,20 +228,13 @@ def recipe_stage_names(connection: IntegrationConnectionModel) -> list[str]:
 
 
 def ensure_crm_auto_order_defaults(db: Session, user_id: int) -> None:
-    """Turn on auto-order with a default pack when a user first connects a CRM."""
+    """Turn on auto-order when a user first connects a CRM."""
     user = db.get(UserModel, user_id)
-    if user is None:
+    if user is None or user.auto_order_enabled:
         return
-    changed = False
-    if not user.auto_order_enabled:
-        user.auto_order_enabled = True
-        changed = True
-    if (user.auto_order_gift_id or "").strip() not in AUTO_ORDER_GIFT_IDS:
-        user.auto_order_gift_id = "cookies-4"
-        changed = True
-    if changed:
-        db.add(user)
-        db.commit()
+    user.auto_order_enabled = True
+    db.add(user)
+    db.commit()
 
 
 def upsert_prospect_from_crm(
@@ -329,7 +310,6 @@ def _create_auto_order(
     *,
     owner: UserModel,
     prospect: ProspectModel,
-    gift_id: str | None = None,
     cookie_note: str | None = None,
     cookie_company: str | None = None,
     cookie_street: str | None = None,
@@ -341,13 +321,6 @@ def _create_auto_order(
     cookie_address: str | None = None,
 ) -> dict:
     """Create a gift order from a CRM stage hit, using CRM note/address when present."""
-    chosen = (gift_id or "").strip()
-    if chosen not in AUTO_ORDER_GIFT_IDS:
-        chosen = (owner.auto_order_gift_id or "").strip()
-    if chosen not in AUTO_ORDER_GIFT_IDS:
-        chosen = "cookies-4"
-    gift_id = chosen
-
     recipient_email = (prospect.email or "").strip().lower()
     email_junk = is_junk_crm_email(recipient_email)
     order_email = None if email_junk else (recipient_email or None)
@@ -394,7 +367,7 @@ def _create_auto_order(
         order = GiftOrderModel(
             owner_user_id=owner.id,
             prospect_id=prospect.id,
-            gift_id=gift_id,
+            gift_id=GIFT_ID,
             recipient_name=prospect.name,
             **address_values,
             recipient_email=order_email,
@@ -407,7 +380,7 @@ def _create_auto_order(
         order = GiftOrderModel(
             owner_user_id=owner.id,
             prospect_id=prospect.id,
-            gift_id=gift_id,
+            gift_id=GIFT_ID,
             recipient_name=prospect.name,
             **empty_shipping_address_values(),
             recipient_email=order_email,
@@ -464,7 +437,7 @@ def _create_auto_order(
     send_auto_order_checkout(
         to_email=owner.email,
         prospect_name=prospect.name,
-        gift_label=_gift_label(gift_id),
+        gift_label=_gift_label(GIFT_ID),
         checkout_url=checkout_url,
         order_url=order_url,
     )
@@ -575,18 +548,13 @@ def process_stage_completed_reminder(
     if not owner:
         return {"status": "error", "reason": "owner_missing"}
 
-    gift_id = str(recipe["gift_id"])
-    if not parse_stored_recipes(getattr(connection, "stage_recipes", None)):
-        profile_gift = (owner.auto_order_gift_id or "").strip()
-        if profile_gift in AUTO_ORDER_GIFT_IDS:
-            gift_id = profile_gift
     recipe_note = recipe.get("note")
     note_for_order = cookie_note if (cookie_note or "").strip() else recipe_note
 
     from_param = _REMINDER_FROM.get(connection.provider, "crm_reminder")
     order_url = (
         f"{settings.web_base_url.rstrip('/')}/orders/new"
-        f"?prospect_id={prospect.id}&from={from_param}&gift_id={gift_id}"
+        f"?prospect_id={prospect.id}&from={from_param}"
     )
 
     now = datetime.now(UTC)
@@ -644,7 +612,6 @@ def process_stage_completed_reminder(
             db,
             owner=owner,
             prospect=prospect,
-            gift_id=gift_id,
             cookie_note=note_for_order,
             cookie_company=cookie_company,
             cookie_street=cookie_street,

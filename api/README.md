@@ -122,9 +122,9 @@ See `.env.example` for the full list. Important knobs:
 
 ### Test promotion code `TEST1C` (Dashboard, test mode only)
 
-Stripe coupons are **amount off** or **percentage off**. There is no Dashboard field that sets the charge to $0.01. Percentage-off is wrong here because the 4- and 12-cookie packs have different prices and will not land on 1¢. Use a fixed **Discount amount** of `catalog_price − $0.01` (look up the live Price under **Product catalog** / **Products**). Stripe usually will not charge $0, so do not set amount-off ≥ the pack price.
+Stripe coupons are **amount off** or **percentage off**. There is no Dashboard field that sets the charge to $0.01. Percentage-off is wrong here because it will not land on 1¢. Use a fixed **Discount amount** of `catalog_price − $0.01` (look up the live Price under **Product catalog** / **Products**). Stripe usually will not charge $0, so do not set amount-off ≥ the pack price.
 
-One amount-off coupon cannot leave 1¢ on both packs. Prefer **Apply to specific products** = the 4-cookie product, and test with a 4-cookie order. Create a second test coupon if you also need 1¢ on the 12-pack.
+Set **Apply to specific products** = the 4-cookie product, and test with a 4-cookie order.
 
 1. In the Stripe Dashboard, turn on **Test mode** (toggle). Never create `TEST1C` in live mode.
 2. Open **Product catalog → Coupons** (same page as **Products → Coupons**).
