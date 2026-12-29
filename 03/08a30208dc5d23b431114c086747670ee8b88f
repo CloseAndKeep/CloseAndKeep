@@ -1,0 +1,99 @@
+.cursor/rules/api.mdc
+  s_393795defe41ad::t_6d6ee45e968401 44
+USER_GUIDE.md
+  s_393795defe41ad::t_eab98716f7c8c5 28,72,77-79,88,118,130,203,222
+ai-helper-order-cookies/INSTRUCTIONS.md
+  s_393795defe41ad::t_f6c5f17d20832b 21,42
+api/.env.example
+  s_393795defe41ad::t_435f088c09bf32 65
+api/README.md
+  s_393795defe41ad::t_3a399004424924 130,132
+api/app/config.py
+  s_393795defe41ad::t_2cb316ee42f2e9 191,193-194,201-205
+api/app/csv_import.py
+  s_393795defe41ad::t_59c7e8df189e11 13,18,40,44,49-52,264-265,268,277-278,289,299,301,312,467,474
+api/app/integrations/reminders.py
+  s_393795defe41ad::t_b171809cffd04a 16,155,157-159,183,200,208,220,231,233,235-237,370,383,440,557
+api/app/main.py
+  s_393795defe41ad::t_ae14c713860f56 31,384-385,2150,2209,2292,2978-2979,3024,3137,3149
+api/app/mcp_tools.py
+  s_393795defe41ad::t_9b586303b648d4 18,140,319,640-646
+api/app/models.py
+  s_393795defe41ad::t_3f4daaf811c945 29
+api/app/stripe_payments.py
+  s_393795defe41ad::t_8e840722cbe78e 15,143-146
+api/tests/conftest.py
+  s_393795defe41ad::t_94a0feb7b2e750 356-357,410
+api/tests/test_checkout.py
+  s_393795defe41ad::t_b03ca35baeff7a 15-16,29
+api/tests/test_csv_import.py
+  s_393795defe41ad::t_5a0b15b48e373e 27,31,42,53,78,106,157,160,163,165-166,229,317,361-362
+api/tests/test_csv_parse.py
+  s_393795defe41ad::t_be3e19db9ee031 17,22,39,41,46,49,52-58,61-62,153-154,157,164,173,181,193,204,208,215,248,278,305-312
+api/tests/test_gift_orders.py
+  s_393795defe41ad::t_232e5e283fbb00 71
+api/tests/test_health_gifts.py
+  s_393795defe41ad::t_03e46354d9bf7b 36,38
+api/tests/test_hold_resend.py
+  s_393795defe41ad::t_fef1f590db0af2 261
+api/tests/test_mcp_tool_errors.py
+  s_393795defe41ad::t_a7618ed78c9eb2 95,115,261-274
+api/tests/test_monthly_billing.py
+  s_393795defe41ad::t_b53d9388047c8e 36,84,284,329,364
+api/tests/test_single_pack.py
+  s_393795defe41ad::t_9b3c8fa8b939f8 1-41
+api/tests/test_stage_recipes.py
+  s_393795defe41ad::t_04dbe8fa9d7925 50,72,74,117,126-128,142,145,159-160,167,173,193,202,231,282,301,369,394,417
+docs/bakery-fulfill-later.md
+  s_393795defe41ad::t_b647be4da51429 24,48,50,52
+docs/custom-crm-setup.md
+  s_393795defe41ad::t_a87c86c3a32fad 99,171,191,196,199-200,253
+docs/headless-ai-orders.md
+  s_393795defe41ad::t_08656d03398512 92,145,159,238,262-263,272
+skills/closeandkeep-orders/SKILL.md
+  s_393795defe41ad::t_92bc9020f68119 28,42,123
+skills/closeandkeep-orders/evals.md
+  s_393795defe41ad::t_5b4334d31862b1 5
+skills/closeandkeep-orders/references/api-cheat-sheet.md
+  s_393795defe41ad::t_e761a17e66ca77 15
+skills/closeandkeep-orders/references/openapi-orders.yaml
+  s_393795defe41ad::t_daef0fa46b87ae 94
+web/app/(dashboard)/integrations/integrations-client.tsx
+  s_393795defe41ad::t_a6e1006e8420e7 208,233-234
+web/app/(dashboard)/orders/import/page.tsx
+  s_393795defe41ad::t_a3e1a8fc03e849 183-184,191-192,195-197
+web/app/(dashboard)/orders/new/page.tsx
+  s_393795defe41ad::t_82773e7c19240f 11
+web/app/(dashboard)/profile/page.tsx
+  s_393795defe41ad::t_53307e6c2011b5 527
+web/app/(marketing)/developers/ai/page.tsx
+  s_393795defe41ad::t_44dfc2a00ea5c4 26
+web/app/(marketing)/developers/page.tsx
+  s_393795defe41ad::t_fb2395013a40f3 82-83
+web/app/(marketing)/pricing/page.tsx
+  s_393795defe41ad::t_d5c099d19ce153 31
+web/components/integrations/stage-recipes.tsx
+  s_393795defe41ad::t_9f7bd5f84f9a56 50-51,59,80
+web/components/orders/gift-order-form.tsx
+  s_393795defe41ad::t_b5afbcd265339c 7,67,207
+web/lib/gift-catalog.ts
+  s_393795defe41ad::t_2fda085538a645 8-11
+web/public/ai-helper-order-cookies/INSTRUCTIONS.txt
+  s_393795defe41ad::t_46c5794bd51e8e 22,43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0308a30208dc5d23b431114c086747670ee8b88f",
+  "prompts": {},
+  "sessions": {
+    "s_393795defe41ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e36b360-80ae-4a62-9aac-5e1fbcda339e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

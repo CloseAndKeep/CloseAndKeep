@@ -1,0 +1,69 @@
+Architecture.MD
+  s_47a5a650069fc8::t_79c9f7b7fa2234 13,461,535-536
+DECISIONS.md
+  s_47a5a650069fc8::t_a8d572bfcaffea 130-133
+USER_GUIDE.md
+  s_47a5a650069fc8::t_076588e5f21ea6 29,39-42
+api/README.md
+  s_47a5a650069fc8::t_7402bf1199e4a9 86,88,127,145
+api/alembic/versions/0039_promo_codes.py
+  s_47a5a650069fc8::t_0e5a2ede3865bf 1-41
+api/app/main.py
+  s_47a5a650069fc8::t_e6f112ebb0fffc 24,103,137,443-445,458,465-466,663-686,1010,1054-1055,2247-2250,2256,2258-2259,2266,2294-2296,2325,2327,2330-2332,2335-2337,2356,2361-2363,2373,2378-2380,2393,2395-2397,2806-2867,2911,3034
+api/app/mcp_tools.py
+  s_47a5a650069fc8::t_88cbf07edb6888 27-33,36,152-155,352,369-370,394-395,397,403,467-468,499,504,525,537
+api/app/models.py
+  s_47a5a650069fc8::t_d80769e64f39dd 230-240,275-276,280-282
+api/app/orders.py
+  s_47a5a650069fc8::t_456fd72fc6077b 23,25,71-76,88,103
+api/app/promo_codes.py
+  s_47a5a650069fc8::t_2abf8d795d1f28 1-66
+api/tests/test_promo_codes.py
+  s_47a5a650069fc8::t_0b2e62887dc351 1-244
+docs/mcp-orders.md
+  s_47a5a650069fc8::t_9b39ac5156fcf6 117
+web/app/(admin)/admin/orders/[id]/page.tsx
+  s_47a5a650069fc8::t_284a3a9f7720fe 40-41
+web/app/(admin)/admin/promo-codes/page.tsx
+  s_47a5a650069fc8::t_7385ccec92ec0f 1-201
+web/app/(dashboard)/review/[orders]/review-order.tsx
+  s_47a5a650069fc8::t_90fce13d758680 3,7,37,61,75,79-81,83,87-93,97,115,149-155,161,244
+web/app/(marketing)/developers/ai/page.tsx
+  s_47a5a650069fc8::t_de0b66f397ee25 94
+web/app/(marketing)/terms/page.tsx
+  s_47a5a650069fc8::t_18ae5a2563b253 25,123-127
+web/components/admin/charge-card.tsx
+  s_47a5a650069fc8::t_3900683020192e 17-18,43-47
+web/components/layout/admin-shell.tsx
+  s_47a5a650069fc8::t_24d3bd116faea8 5,12,39-42
+web/components/orders/gift-order-form.tsx
+  s_47a5a650069fc8::t_8e9d8e1c99d134 8,33-34,89-93,95,100-101,105,109-116,153,267-273
+web/components/orders/order-summary.tsx
+  s_47a5a650069fc8::t_ddaecc47820675 9-10,15-18,22-40,42
+web/components/orders/placing-note.tsx
+  s_47a5a650069fc8::t_ac0bed2f2ff60b 4,8-9
+web/components/orders/promo-code.tsx
+  s_47a5a650069fc8::t_8cba5346109646 1-81
+web/components/payment/card-form.tsx
+  s_47a5a650069fc8::t_928c65f729c7b1 4,13-35,85
+web/components/payment/payment.tsx
+  s_47a5a650069fc8::t_e306367dab84c8 3,42,45-47,50,54,122
+web/lib/card-pages.ts
+  s_47a5a650069fc8::t_a9896e36983a76 32-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f3575c2605a27efd32099d6f78939051defb9297",
+  "prompts": {},
+  "sessions": {
+    "s_47a5a650069fc8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "83e99829-56ee-4258-a383-03e12a2f4d3e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
