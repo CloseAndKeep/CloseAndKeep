@@ -1,0 +1,101 @@
+web/components/integrations/stage-recipes.tsx
+  s_a8dfc8313bdfbc::t_bd0acb7ea82695 59
+  s_a8dfc8313bdfbc::t_4e52bb08f4cf26 50-51,80
+.cursor/rules/api.mdc
+  s_a8dfc8313bdfbc::t_e9e91fa0a4f203 43
+api/tests/test_mcp_tool_errors.py
+  s_77a2b553336a11::t_f3ae9ca4019c83 95,115
+  s_a8dfc8313bdfbc::t_2cdcc27b549d2e 261-274
+api/tests/test_single_pack.py
+  s_a8dfc8313bdfbc::t_76a62c7c79cb0d 1,6,9-10,12,14-15,18-19,21-24,26-29,32-33,35-38,40-41
+docs/custom-crm-setup.md
+  s_a8dfc8313bdfbc::t_ab6772eb3c61fb 275
+api/app/mcp_tools.py
+  s_77a2b553336a11::t_10ae621c127c59 640-646
+  s_a8dfc8313bdfbc::t_8cf0c4d0640ebe 18,319
+  s_77a2b553336a11::t_1fa73957175da5 140
+web/public/ai-helper-order-cookies/INSTRUCTIONS.txt
+  s_77a2b553336a11::t_26f3f0d73b3781 43
+  s_a8dfc8313bdfbc::t_651e9d9673d72f 22
+web/app/(dashboard)/orders/import/page.tsx
+  s_a8dfc8313bdfbc::t_997f471b9cdb55 183-184,191-192,195-197
+docs/headless-ai-orders.md
+  s_a8dfc8313bdfbc::t_253c60afd2dc91 159
+api/app/integrations/reminders.py
+  s_a8dfc8313bdfbc::t_473c8be2386b92 158
+  s_a8dfc8313bdfbc::t_a86d235092a699 16,155,157,159,183,200,208,220,231,233,235-237,370,383,440,557
+api/tests/test_stage_recipes.py
+  s_a8dfc8313bdfbc::t_7b5cd58ae45606 72,74,117,126-128,142,145,159-160,173,202,231,282,369,394
+  s_a8dfc8313bdfbc::t_c8c62f0be5eae8 50,417
+api/app/csv_import.py
+  6d8fc2926f8d16e9 268,277-278
+  s_a8dfc8313bdfbc::t_0664be6d75a0a6 18,40,44,49-52,264-265,289,299,301,312,467,474
+  s_a8dfc8313bdfbc::t_8579e33bc55514 13
+api/app/main.py
+  s_a8dfc8313bdfbc::t_b4184c15fa796a 2215
+  s_a8dfc8313bdfbc::t_f6eaa7499847a7 26
+  s_a8dfc8313bdfbc::t_cfaf02bc82cd23 2073,2132,2907-2908,2962,3079,3092
+api/tests/test_monthly_billing.py
+  s_a8dfc8313bdfbc::t_4881b57967cb94 284,364
+  s_a8dfc8313bdfbc::t_36952c373a892e 36,84
+ai-helper-order-cookies/INSTRUCTIONS.md
+  s_77a2b553336a11::t_ce46e787615ac6 42
+  s_a8dfc8313bdfbc::t_8a53039c50030e 21
+skills/closeandkeep-orders/references/openapi-orders.yaml
+  e88f4a9a9ca01da5 94
+USER_GUIDE.md
+  s_a8dfc8313bdfbc::t_a5f804eddf8167 72,77-79,88
+  s_a8dfc8313bdfbc::t_da335f0212a49d 222
+web/lib/gift-catalog.ts
+  s_a8dfc8313bdfbc::t_37f2ded481ea75 10-11
+  s_a8dfc8313bdfbc::t_8a8787c3dd6b5d 12
+web/app/(marketing)/developers/ai/page.tsx
+  s_77a2b553336a11::t_581d1377749b1e 26
+api/app/stripe_payments.py
+  s_a8dfc8313bdfbc::t_68256dd3ec9a44 15
+api/tests/test_csv_import.py
+  s_a8dfc8313bdfbc::t_004b03461d468c 27,31,42,157,160,163,165-166
+api/tests/test_csv_parse.py
+  s_a8dfc8313bdfbc::t_ea53ceab60de84 17,22,39,41,46,49,52-58,61-62,153-154,157,173
+  s_a8dfc8313bdfbc::t_8ff33a3f955736 305-312
+skills/closeandkeep-orders/SKILL.md
+  s_a8dfc8313bdfbc::t_5562651157b1a9 42
+api/app/config.py
+  s_a8dfc8313bdfbc::t_a46bc161e1d8c9 185-186
+api/tests/conftest.py
+  s_a8dfc8313bdfbc::t_45dc44296be290 363-364,418
+api/tests/test_checkout.py
+  s_a8dfc8313bdfbc::t_a0e9db8a8d3e47 15-16,29
+api/tests/test_gift_orders.py
+  s_a8dfc8313bdfbc::t_b57e670fb6adda 71
+web/app/(dashboard)/integrations/integrations-client.tsx
+  s_a8dfc8313bdfbc::t_d6ce63490e6780 233-234
+web/app/(dashboard)/profile/page.tsx
+  s_a8dfc8313bdfbc::t_10eb826bbaed73 558
+web/components/orders/gift-order-form.tsx
+  s_a8dfc8313bdfbc::t_05580d6f3d4644 7,75,217
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b845e1e65e596a44a0c19f3ce7741f360587eb1e",
+  "prompts": {},
+  "sessions": {
+    "s_77a2b553336a11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "84bcc3fc-0559-4661-b059-0b5d5a48e7f2",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    },
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
