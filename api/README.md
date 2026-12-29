@@ -42,7 +42,6 @@ See `.env.example` for the full list. Important knobs:
 | `RATE_LIMIT_API_KEY_CREATE*` | API-key create limits |
 | `CSV_IMPORT_MAX_BYTES` / `CSV_IMPORT_MAX_ROWS` | Upload caps (defaults 256 KiB / 100 rows) |
 | `ADDRESS_REQUEST_TTL_DAYS` | Public address-link lifetime (default 7) |
-| `PASSWORD_MIN_LENGTH` | Signup minimum password length (default 12; letter + digit required) |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Sign in with Google; setup in `docs/google-sign-in.md` |
 | `STRIPE_*` | Secret key, webhook secret, default / per-pack price IDs |
 | `RESEND_*` / `ORDER_NOTIFICATION_TO` | Internal new-order email |
@@ -51,7 +50,7 @@ See `.env.example` for the full list. Important knobs:
 
 **Auth**
 
-- `POST /auth/signup`, `POST /auth/login`, `POST /auth/verify-email`, `POST /auth/resend-verification`, `POST /auth/logout`, `GET /auth/me`
+- `POST /auth/verify-email`, `POST /auth/resend-verification`, `POST /auth/logout`, `GET /auth/me`
 - `POST /auth/magic-link` — emails a one-time login link; `POST /auth/magic-link/confirm` — uses it (creates the account if needed)
 - `GET /auth/google/start` — redirects to Google; `GET /auth/google/callback` — signs in and redirects to web
 - `POST /auth/google/link` — signed-in user connects Google (returns the Google URL); `POST /auth/google/disconnect` removes it. Both need a login in the last 5 minutes

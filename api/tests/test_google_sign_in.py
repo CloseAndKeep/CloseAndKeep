@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
-from conftest import signup, signup_payload
+from conftest import create_unverified_user, signup
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
@@ -291,7 +291,6 @@ def test_new_user_is_created_and_signed_in(client, google):
     assert me["name"] == "Riley Rep"
     assert me["role"] == "user"
     assert me["google_connected"] is True
-    assert me["has_password"] is False
     assert google.token_requests[0].pop("code_verifier")
     assert google.token_requests == [
         {
@@ -399,14 +398,12 @@ def test_failed_code_exchange_is_reported(client, google):
 
 
 def test_verified_account_is_linked_when_google_controls_the_email(client, google, make_client):
-    signup(client, "rep@gmail.com", "hunter2-correct-horse")
+    signup(client, "rep@gmail.com")
     user_id = client.get("/auth/me").json()["user_id"]
     browser = make_client()
     _sign_in(browser, google)
     me = browser.get("/auth/me").json()
     assert me["user_id"] == user_id
-    # The owner's password keeps working.
-    assert me["has_password"] is True
 
 
 def test_workspace_email_is_linked(client, google, make_client):
@@ -421,23 +418,19 @@ def test_email_google_does_not_control_is_not_linked(client, google, make_client
     signup(client, "rep@acme.com")
     google.user(email="rep@acme.com")
     browser = make_client()
-    assert "error=google_use_password" in _sign_in(browser, google)
+    assert "error=google_use_email" in _sign_in(browser, google)
     assert browser.get("/auth/me").status_code == 401
     assert _user("rep@acme.com").google_sub is None
 
 
-def test_unverified_account_loses_its_old_password(client, google):
-    """Someone who signed up with another person's email must not keep access."""
-    payload = signup_payload("rep@gmail.com", "attacker-pass-123", name="Attacker")
-    assert client.post("/auth/signup", json=payload).status_code == 200
+def test_unverified_account_goes_to_the_real_owner(client, google):
+    """Details from someone who used another person's email must not survive."""
+    user_id = create_unverified_user("rep@gmail.com", name="Attacker")
     _sign_in(client, google)
     me = client.get("/auth/me").json()
+    assert me["user_id"] == user_id
     assert me["name"] == "Riley Rep"
-    assert me["has_password"] is False
-    login = client.post(
-        "/auth/login", json={"email": "rep@gmail.com", "password": "attacker-pass-123"}
-    )
-    assert login.status_code == 401
+    assert me["company"] is None
 
 
 def test_new_account_must_verify_an_email_google_does_not_control(client, google):
@@ -479,7 +472,7 @@ def test_verifying_the_email_removes_an_unproven_google_login(
     resp = owner.post("/auth/verify-email", json={"token": verify_token()})
     assert resp.json()["next_path"] == "/profile?google=reconnect"
     assert owner.get("/auth/me").json()["google_connected"] is False
-    assert "error=google_use_password" in _sign_in(client, google)
+    assert "error=google_use_email" in _sign_in(client, google)
     assert client.get("/auth/me").status_code == 401
     # The owner can connect Google again.
     google.user(sub="g-owner", email="rep@acme.com")
@@ -493,21 +486,6 @@ def test_reused_email_does_not_take_over_a_connected_account(client, google, mak
     browser = make_client()
     assert "error=google_other_account" in _sign_in(browser, google)
     assert browser.get("/auth/me").status_code == 401
-
-
-# --- Password routes for Google-only accounts --------------------------------
-
-
-def test_google_only_account_has_no_password_login(client, google):
-    _sign_in(client, google)
-    login = client.post("/auth/login", json={"email": "rep@gmail.com", "password": ""})
-    assert login.status_code == 401
-    change = client.post(
-        "/auth/me/password",
-        json={"current_password": "anything", "new_password": "brand-new-pass-1"},
-    )
-    assert change.status_code == 400
-    assert "Google" in change.json()["detail"]
 
 
 # --- Connecting from Profile -------------------------------------------------

@@ -47,8 +47,7 @@ export default function PrivacyPage() {
           <ul className="mt-2 list-disc space-y-1 pl-5">
             <li>
               <span className="font-medium text-espresso">Account information:</span> name, work
-              email, company name, a password if you set one (stored only as a secure hash), and a
-              profile photo if you add one.
+              email, company name, and a profile photo if you add one.
             </li>
             <li>
               <span className="font-medium text-espresso">Google sign-in:</span> if you sign in with
@@ -254,7 +253,7 @@ export default function PrivacyPage() {
           <h2 className="font-display text-xl text-espresso">6. Security</h2>
           <p className="mt-2">
             We use reasonable safeguards designed to protect information, including SSL/TLS
-            encryption in transit, hashed passwords, and access controls on our systems.
+            encryption in transit and access controls on our systems.
             No method of transmission or storage is completely secure, and we cannot guarantee
             absolute security.
           </p>

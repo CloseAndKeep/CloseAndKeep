@@ -11,8 +11,6 @@ class UserModel(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     email: Mapped[str] = mapped_column(String(320), unique=True, nullable=False, index=True)
-    # Null when the user only signs in with Google.
-    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # Google's permanent user id (the ID token ``sub`` claim).
     google_sub: Mapped[str | None] = mapped_column(
         String(255), nullable=True, unique=True, index=True
