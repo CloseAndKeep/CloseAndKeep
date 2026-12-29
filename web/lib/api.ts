@@ -41,6 +41,15 @@ export function fetchErrorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
+/** True for gateway / upstream outages (empty bodies are common when Render is hibernating). */
+export function isUpstreamUnavailableStatus(status: number): boolean {
+  return status === 502 || status === 503 || status === 504;
+}
+
+export function upstreamUnavailableMessage(): string {
+  return "The server is waking up or temporarily unavailable. Wait about a minute and try again.";
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly detail: unknown;
@@ -54,7 +63,9 @@ export class ApiError extends Error {
             "message" in detail &&
             typeof (detail as { message: unknown }).message === "string"
           ? (detail as { message: string }).message
-          : fallback;
+          : isUpstreamUnavailableStatus(status)
+            ? upstreamUnavailableMessage()
+            : fallback;
     super(message);
     this.name = "ApiError";
     this.status = status;
@@ -101,7 +112,11 @@ export async function apiFetch<T = unknown>(
     } catch {
       detail = null;
     }
-    throw new ApiError(response.status, detail, errorMessage);
+    const fallback =
+      isUpstreamUnavailableStatus(response.status) && detail == null
+        ? upstreamUnavailableMessage()
+        : errorMessage;
+    throw new ApiError(response.status, detail, fallback);
   }
 
   if (response.status === 204) {
