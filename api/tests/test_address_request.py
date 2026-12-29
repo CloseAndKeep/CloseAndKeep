@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from conftest import make_order_payload
+from conftest import make_order_payload, order_with_unknown_address
 
 
 def _request_payload(prospect_id: int, **overrides) -> dict:
@@ -25,15 +25,6 @@ def _token_for(order_id: int) -> str:
         return db.get(GiftOrderModel, order_id).address_request_token
 
 
-def _send_address_request(order_id: int) -> None:
-    import app.stripe_payments as sp
-    from app.db import SessionLocal
-    from app.models import GiftOrderModel
-
-    with SessionLocal() as db:
-        sp.send_address_request_for_order(db.get(GiftOrderModel, order_id), db)
-
-
 def test_request_address_creates_unpaid_order(
     auth_client, prospect_id, stripe_stub
 ):
@@ -41,9 +32,10 @@ def test_request_address_creates_unpaid_order(
     assert resp.status_code == 201, resp.text
     order = resp.json()
 
-    assert order["status"] == "no_address"
+    assert order["status"] == "draft"
     assert order["payment_status"] == "pending"
     assert order["shipping_address"] is None
+    assert order["redeem_code"] is None
     assert order["recipient_email"] == "dana@example.com"
 
 
@@ -54,13 +46,12 @@ def test_address_request_email_has_links_and_sender(
     import app.stripe_payments as sp
 
     monkeypatch.setattr(
-        sp, "send_recipient_address_request", lambda **kw: recipient_mail.update(kw)
+        sp, "send_recipient_address_request", lambda **kw: recipient_mail.update(kw) or True
     )
 
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
     assert order["redeem_code"]
     assert order["redeem_code"].startswith("CK-")
-    _send_address_request(order["id"])
 
     assert recipient_mail["recipient_email"] == "dana@example.com"
     assert "/ship/" in recipient_mail["address_form_url"]
@@ -95,11 +86,10 @@ def test_address_request_email_includes_buyer_avatar(
     import app.stripe_payments as sp
 
     monkeypatch.setattr(
-        sp, "send_recipient_address_request", lambda **kw: recipient_mail.update(kw)
+        sp, "send_recipient_address_request", lambda **kw: recipient_mail.update(kw) or True
     )
 
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
-    _send_address_request(order["id"])
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
 
     assert recipient_mail["sender_avatar_data"] == tiny_png
     assert recipient_mail["sender_avatar_content_type"] == "image/png"
@@ -112,19 +102,16 @@ def test_request_address_without_email_skips_send_but_mints_redeem_code(
     import app.stripe_payments as sp
 
     monkeypatch.setattr(
-        sp, "send_recipient_address_request", lambda **kw: recipient_mail.update(kw)
+        sp, "send_recipient_address_request", lambda **kw: recipient_mail.update(kw) or True
     )
 
-    payload = _request_payload(prospect_id)
-    del payload["recipient_email"]
-    resp = auth_client.post("/gift-orders", json=payload)
-    assert resp.status_code == 201, resp.text
-    order = resp.json()
+    order = order_with_unknown_address(
+        auth_client, stripe_stub, prospect_id, recipient_email=None
+    )
     assert order["recipient_email"] is None
     assert order["redeem_code"]
     assert order["status"] == "no_address"
 
-    _send_address_request(order["id"])
     assert recipient_mail == {}
     refreshed = auth_client.get(f"/gift-orders/{order['id']}").json()
     assert refreshed["redeem_code"] == order["redeem_code"]
@@ -137,10 +124,10 @@ def test_normal_order_still_requires_shipping_address(auth_client, prospect_id, 
     assert resp.status_code == 422
 
 
-def test_recipient_submit_records_address_and_waits_for_payment(
+def test_recipient_submit_makes_the_gift_ready_and_charges_nothing(
     auth_client, prospect_id, stripe_stub
 ):
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
     token = _token_for(order["id"])
     assert token
 
@@ -155,7 +142,7 @@ def test_recipient_submit_records_address_and_waits_for_payment(
     assert submit.json()["already_submitted"] is True
 
     refreshed = auth_client.get(f"/gift-orders/{order['id']}").json()
-    assert refreshed["status"] == "pending_payment"
+    assert refreshed["status"] == "ready"
     assert refreshed["shipping_address"] == "456 Oak Ave\nAustin, TX 78701"
     assert refreshed["payment_status"] == "pending"
     assert _token_for(order["id"]) is None
@@ -164,7 +151,7 @@ def test_recipient_submit_records_address_and_waits_for_payment(
 def test_admin_can_filter_no_address_orders(
     auth_client, admin_client, prospect_id, stripe_stub
 ):
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
 
     listed = admin_client.get("/admin/gift-orders?status=no_address")
     assert listed.status_code == 200
@@ -173,7 +160,7 @@ def test_admin_can_filter_no_address_orders(
 
 
 def test_public_get_address_request(auth_client, prospect_id, stripe_stub):
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
     token = _token_for(order["id"])
 
     # Public GET does not require auth.
@@ -198,7 +185,7 @@ def test_public_address_request_unknown_token_404(client):
 
 
 def test_resubmit_address_is_idempotent(auth_client, prospect_id, stripe_stub):
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
     token = _token_for(order["id"])
 
     first = auth_client.post(
@@ -221,7 +208,7 @@ def test_resubmit_address_is_idempotent(auth_client, prospect_id, stripe_stub):
 def test_admin_cancel_clears_address_links(
     auth_client, admin_client, prospect_id, stripe_stub
 ):
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
     code = order["redeem_code"]
 
     resp = admin_client.patch(
@@ -237,7 +224,7 @@ def test_admin_cancel_clears_address_links(
 def test_blank_shipping_address_on_public_submit_rejected(
     auth_client, prospect_id, stripe_stub
 ):
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
     token = _token_for(order["id"])
 
     resp = auth_client.post(
@@ -248,7 +235,7 @@ def test_blank_shipping_address_on_public_submit_rejected(
 
 
 def test_recipient_submit_accepts_structured_address(auth_client, prospect_id, stripe_stub):
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
     token = _token_for(order["id"])
     assert token
 
@@ -271,11 +258,11 @@ def test_recipient_submit_accepts_structured_address(auth_client, prospect_id, s
     assert refreshed["shipping_state"] == "TX"
     assert refreshed["shipping_postal_code"] == "78701"
     assert refreshed["shipping_address"] == "Acme Corp\n456 Oak Ave\nAustin, TX 78701"
-    assert refreshed["status"] == "pending_payment"
+    assert refreshed["status"] == "ready"
 
 
 def test_public_redeem_by_code_submits_address(auth_client, prospect_id, stripe_stub):
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
     code = order["redeem_code"]
 
     auth_client.post("/auth/logout")
@@ -304,7 +291,7 @@ def test_decline_redeem_cancels_order(auth_client, prospect_id, stripe_stub, mon
         main, "send_orderer_gift_declined", lambda **kw: declined_mail.update(kw)
     )
 
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
     code = order["redeem_code"]
 
     resp = auth_client.post(f"/public/redeem/{code}/decline")
@@ -335,7 +322,7 @@ def test_address_request_followup_after_72_hours(
         followups, "send_recipient_address_followup", lambda **kw: followup_mail.update(kw)
     )
 
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
 
     with SessionLocal() as db:
         row = db.get(GiftOrderModel, order["id"])
@@ -372,7 +359,7 @@ def test_address_request_followup_skips_before_window(
         followups, "send_recipient_address_followup", lambda **kw: followup_mail.update(kw)
     )
 
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
     with SessionLocal() as db:
         row = db.get(GiftOrderModel, order["id"])
         row.address_request_sent_at = datetime.now(UTC)
@@ -399,7 +386,7 @@ def test_address_request_followup_skips_expired_link(
         followups, "send_recipient_address_followup", lambda **kw: followup_mail.update(kw)
     )
 
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
 
     with SessionLocal() as db:
         row = db.get(GiftOrderModel, order["id"])
@@ -420,7 +407,7 @@ def test_expired_public_token_cancels_order(auth_client, prospect_id, stripe_stu
     from app.db import SessionLocal
     from app.models import GiftOrderModel
 
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
 
     with SessionLocal() as db:
         row = db.get(GiftOrderModel, order["id"])
@@ -454,7 +441,7 @@ def test_followups_cron_expires_link_without_emailing_recipient(
         followups, "send_recipient_address_followup", lambda **kw: followup_mail.update(kw)
     )
 
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
 
     with SessionLocal() as db:
         row = db.get(GiftOrderModel, order["id"])
@@ -489,7 +476,7 @@ def test_seller_is_told_once_that_the_link_expired(
     monkeypatch.setattr(
         "app.address_requests.send_seller_address_hold_expired", lambda **kw: sent.append(kw)
     )
-    order = auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
     with SessionLocal() as db:
         row = db.get(GiftOrderModel, order["id"])
         row.address_request_expires_at = datetime.now(UTC) - timedelta(hours=1)
@@ -502,6 +489,31 @@ def test_seller_is_told_once_that_the_link_expired(
     ]
 
 
+def test_seller_is_emailed_before_the_card_is_deleted(
+    auth_client, prospect_id, stripe_stub, monkeypatch
+):
+    from datetime import UTC, datetime, timedelta
+
+    from app.db import SessionLocal
+    from app.models import GiftOrderModel
+
+    steps: list[str] = []
+    monkeypatch.setattr(
+        "app.address_requests.send_seller_address_hold_expired", lambda **kw: steps.append("email")
+    )
+    monkeypatch.setattr(
+        "app.address_requests.delete_card_if_unneeded", lambda *args: steps.append("delete card")
+    )
+    order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
+    with SessionLocal() as db:
+        row = db.get(GiftOrderModel, order["id"])
+        row.address_request_expires_at = datetime.now(UTC) - timedelta(hours=1)
+        db.commit()
+
+    auth_client.post("/internal/jobs/address-request-followups")
+    assert steps == ["email", "delete card"]
+
+
 def test_one_order_that_fails_to_expire_does_not_stop_the_rest(
     auth_client, prospect_id, stripe_stub, monkeypatch
 ):
@@ -512,7 +524,7 @@ def test_one_order_that_fails_to_expire_does_not_stop_the_rest(
     from app.models import GiftOrderModel
 
     ids = [
-        auth_client.post("/gift-orders", json=_request_payload(prospect_id)).json()["id"]
+        order_with_unknown_address(auth_client, stripe_stub, prospect_id)["id"]
         for _ in range(2)
     ]
     with SessionLocal() as db:

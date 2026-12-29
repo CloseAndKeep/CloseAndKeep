@@ -16,18 +16,20 @@ export async function fetchGiftPrices(): Promise<GiftPrice[]> {
   return apiFetch<GiftPrice[]>("/gifts", { errorMessage: "Unable to load gift prices." });
 }
 
+/** "$64.00" from an amount in the smallest currency unit. */
+export function formatMoney(cents: number, currency = "usd"): string {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: currency.toUpperCase(),
+  }).format(cents / 100);
+}
+
 /** Format a live price, or return null when the amount is not available. */
 export function formatGiftPrice(price?: GiftPrice | null): string | null {
   if (!price || price.unit_amount == null) {
     return null;
   }
-  const currency = (price.currency ?? "usd").toUpperCase();
-  const amount = price.unit_amount / 100;
-  try {
-    return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amount);
-  } catch {
-    return `$${amount.toFixed(2)}`;
-  }
+  return formatMoney(price.unit_amount, price.currency ?? undefined);
 }
 
 /** Client hook that loads the live gift catalog with Stripe prices. */

@@ -18,6 +18,7 @@ from .config import GIFT_CATALOG, GIFT_ID, gift_cookie_count, settings
 from .gift_notes import GIFT_NOTE_MAX_LENGTH
 from .mcp_oauth import DRAFT_TTL, McpAuthContext
 from .models import GiftOrderModel, McpOrderDraftModel, ProspectModel, UserModel
+from .orders import next_step_url
 
 logger = logging.getLogger(__name__)
 
@@ -138,12 +139,13 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     _tool(
         "confirm_gift_order",
         "Place gift order",
-        "Places the gift order for a draft_id from draft_gift_order. Each draft works once.",
+        "Saves the gift for a draft_id from draft_gift_order and returns review_url, the page where "
+        "the seller adds a card and places the order. Each draft works once.",
         properties={
             "draft_id": {"type": "string", "description": "draft_id from draft_gift_order"},
         },
         required=["draft_id"],
-        # Nothing is deleted, but this places an order that these tools can't undo.
+        # Nothing is deleted, but these tools can't undo it.
         destructive=True,
         open_world=True,
     ),
@@ -188,7 +190,7 @@ SERVER_INSTRUCTIONS = (
     "CloseAndKeep sends cookie gifts to a sales rep's prospects. To send one: "
     "1) find the person with list_prospects, or add them with create_prospect; "
     "2) call draft_gift_order; 3) show the seller the draft summary and get their explicit yes; "
-    "4) call confirm_gift_order. Card numbers are never needed in chat. "
+    "4) call confirm_gift_order and give the seller the review_url to place the order. Card numbers are never needed in chat. "
     "Orders can't be changed or canceled with these tools."
 )
 
@@ -233,6 +235,7 @@ def _order_dict(order: GiftOrderModel) -> dict[str, Any]:
         "status": order.status,
         "payment_status": order.payment_status,
         "recipient_email": order.recipient_email,
+        "review_url": next_step_url(order),
     }
 
 
@@ -369,12 +372,6 @@ class _ToolRequest(Request):
         super().__init__(scope)
 
 
-def _placed_message(*, address_requested: bool) -> str:
-    if address_requested:
-        return "The recipient has not been emailed yet."
-    return "The gift is not paid for yet. The seller finishes the order on the CloseAndKeep website."
-
-
 def confirm_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) -> dict[str, Any]:
     _require_scope(auth, "orders:write")
     draft_id = str(args.get("draft_id") or "").strip()
@@ -411,7 +408,11 @@ def confirm_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) 
     body = result.model_dump()
     return {
         "order": {k: body[k] for k in ("id", "prospect_id", "gift_id", "recipient_name", "status", "payment_status", "note")},
-        "message": _placed_message(address_requested=payload.request_recipient_address),
+        "review_url": body["review_url"],
+        "message": (
+            "Not placed yet. The seller opens review_url, checks the gift and the total, and "
+            "presses Place order. Nothing is charged until the gift is sent."
+        ),
     }
 
 

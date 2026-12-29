@@ -17,16 +17,18 @@ The Dashboard shows open, won, and lost counts plus your overall win rate. It al
 
 **Analytics** (the button on the Dashboard, or **Analytics** in the nav) shows how often recipients open the address link or redeem page on **your own gifts**, how many of those gifts get an address, declines, expired links, and recent address activity. You cannot see another account’s analytics. You can filter by all time, the last 30 days, or the last 7 days. These counts do not include IP addresses, device details, or location. Your order page also shows how many times that gift’s address page was opened.
 
-**Needs you today** lists unpaid checkouts to finish, gifts still waiting on a shipping address, and orders that just shipped so you can follow up.
+**Needs you today** lists orders you haven’t placed yet, gifts still waiting on a shipping address, and orders that just shipped so you can follow up.
 
 **Logging in later:** go to **Log in**, enter your email, and click **Continue with email**. We email you a 6-digit code to type in, and a link you can click instead. Or use Google or Microsoft. If Microsoft cannot confirm your email, log in with Google or your email, then connect Microsoft from **Profile**. Never share the code; we will not ask you for it. You stay logged in until you have not used CloseAndKeep for 30 days. On a shared computer, click **Logout** when you are done. There are no passwords. If you made a password before, your account is the same; just use your email.
 
 **Typical first gift (manual):**
 
 1. **Prospects** → add someone you’re working. Search by name or email, and filter the list by Open, Won, or Lost.
-2. **Orders** → **Send cookies** (or start from the prospect — name and email are filled in). It's one form: start typing the recipient's name or email and pick them from the list to fill in both, or just type a name and email. When you submit, we use the prospect with that same name and email, or add a new one to **Prospects** (a different name with the same email counts as a new prospect).
+2. **Orders** → **Send cookies** (or start from the prospect — name and email are filled in). It's one form: start typing the recipient's name or email and pick them from the list to fill in both, or just type a name and email. When you continue, we use the prospect with that same name and email, or add a new one to **Prospects** (a different name with the same email counts as a new prospect).
 3. On the same form (every order is a **4-cookie** pack), add a note up to **150 characters** (Crumbl’s gift-note limit), enter shipping (company is optional — use it for office / building delivery) or skip address so we email them for it. If they never reply, that link lasts about **7 days**; if it expires, the order is canceled.
-4. If you entered the address, pay at Stripe Checkout. Have a code? Enter it on the Stripe checkout page. After you pay — or if you leave checkout — you stay signed in and land on **Orders** (`/orders`).
+4. Click **Review order**. Check the gift, the total and the card, then click **Place order**. Your saved card is already filled in; you can use a different one. If you don’t have one, enter it there, and tick **Save this card for future orders** if you want to skip this step next time.
+
+**You aren’t charged when you place an order.** We charge your card when we send the gift, at the price you saw. Nobody is emailed, and nothing is sent, until you place the order.
 
 **After you send a gift:**
 
@@ -92,9 +94,11 @@ Bob Jones,bob@example.com,,,,,,,
 3. If validation fails, **no orders are created** — fix the listed row errors and try again.
 
 From Excel, use **File → Save As** and choose **CSV UTF-8 (Comma delimited) (*.csv)**. Older Excel lists that type as **CSV (Comma delimited) (*.csv)**. From Google Sheets, use **File → Download → Comma-separated values (.csv)**. Uploading the workbook (`.xlsx`, `.xlsm`, or `.xls`) will not import, and renaming it to `.csv` does not convert it. Sheets can use commas, semicolons, or tabs; a title row above the headers is fine. If **Name** or **Email** is missing, the error lists the headers it did not recognize.
-4. If it succeeds:
-   - **Rows with an address** → one shared “pay together” Stripe checkout. After you pay, you stay signed in and return to **Orders**.
-   - **Rows without street/city/state/ZIP** → we email the recipient a shipping link. If they do not reply within about **7 days**, that order is canceled and we email you.
+4. If it succeeds, you go to one review page for the whole file. Check the gifts and the total, then click **Place order**.
+   - **Rows with an address** → we get them ready to send.
+   - **Rows without street/city/state/ZIP** → we email the recipient a shipping link once you place the order. If they do not reply within about **7 days**, that gift is canceled, you aren’t charged for it, and we email you.
+
+Each gift is charged on its own, when we send it.
 
 ### Limits & notes
 

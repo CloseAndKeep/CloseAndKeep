@@ -6,6 +6,7 @@ import { ExpiredAddressRequests } from "@/components/dashboard/expired-address-r
 import { PageHeader } from "@/components/ui/page-header";
 import { apiFetch } from "@/lib/api";
 import { labelForGiftId } from "@/lib/gift-catalog";
+import { orderStatusLabel } from "@/lib/order-status";
 
 type GiftOrder = {
   id: number;
@@ -17,6 +18,7 @@ type GiftOrder = {
   status: string;
   payment_status: string;
   requested_at: string;
+  review_url: string | null;
 };
 
 type Prospect = {
@@ -123,13 +125,13 @@ export default function OrdersPage() {
               key={status}
               type="button"
               onClick={() => setStatusFilter(status)}
-              className={`rounded-full px-3 py-1 text-xs font-medium capitalize ${
+              className={`rounded-full px-3 py-1 text-xs font-medium ${
                 statusFilter === status
                   ? "bg-wood/20 text-wood-dark"
                   : "bg-stone-100 text-stone-700 hover:bg-stone-200"
               }`}
             >
-              {status} ({count})
+              {orderStatusLabel(status)} ({count})
             </button>
           );
         })}
@@ -210,9 +212,17 @@ export default function OrdersPage() {
                     </span>
                   </td>
                   <td className="px-4 py-3">
-                    <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-700 capitalize">
-                      {order.status.replace("_", " ")}
+                    <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-700">
+                      {orderStatusLabel(order.status)}
                     </span>
+                    {order.review_url ? (
+                      <a
+                        href={order.review_url}
+                        className="ml-2 text-xs font-medium text-wood-dark hover:underline"
+                      >
+                        Review
+                      </a>
+                    ) : null}
                   </td>
                 </tr>
               );

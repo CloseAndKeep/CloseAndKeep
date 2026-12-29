@@ -63,6 +63,7 @@ export const config = {
     "/oauth/mcp/authorize",
     "/profile",
     "/profile/:path*",
+    "/review/:path*",
     "/gifts",
     "/gifts/:path*",
     "/admin",

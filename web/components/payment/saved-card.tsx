@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api";
 
-type SavedCardResponse = { label: string | null };
+type SavedCardResponse = { label: string | null; gifts_waiting: number };
 
 const linkClass =
   "rounded-full border border-stone-200/90 bg-white px-5 py-2.5 text-sm font-medium text-espresso shadow-sm hover:bg-stone-50";
@@ -56,7 +56,12 @@ export function SavedCard() {
           <p className="mt-4 font-medium text-espresso">{card.label ?? "No saved card"}</p>
           {asking ? (
             <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-              <p>Remove this card?</p>
+              <p>
+                Remove this card?
+                {card.gifts_waiting > 0
+                  ? ` ${card.gifts_waiting === 1 ? "1 gift" : `${card.gifts_waiting} gifts`} you already ordered will need another card before we can send ${card.gifts_waiting === 1 ? "it" : "them"}.`
+                  : null}
+              </p>
               <div className="mt-3 flex gap-2">
                 <Button disabled={removing} onClick={() => void remove()}>
                   {removing ? "Removing…" : "Remove card"}

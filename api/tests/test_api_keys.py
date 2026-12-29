@@ -59,8 +59,15 @@ def test_bearer_key_can_create_prospect_and_order(make_client, stripe_stub):
     )
     assert order_resp.status_code == 201, order_resp.text
     data = order_resp.json()
-    assert data["status"] == "pending_payment"
+    assert data["status"] == "draft"
     assert data["payment_status"] == "pending"
+
+    # The seller reviews and places the order in their browser, not with the key.
+    token = data["review_url"].rsplit("/", 1)[1]
+    assert api.get(f"/reviews/{token}", headers=headers).status_code == 403
+    assert api.post(
+        f"/reviews/{token}/place", headers=headers, json={"total_cents": 1, "card_label": None}
+    ).status_code == 403
 
     get_resp = api.get(f"/gift-orders/{data['id']}", headers=headers)
     assert get_resp.status_code == 200

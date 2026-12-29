@@ -291,12 +291,54 @@ def create_order(client, prospect_id: int):
 
 def save_card(client, stripe_stub, **card) -> str:
     """Save a card in Profile. Returns its label."""
-    form = client.post("/auth/me/card/setup")
-    assert form.status_code == 200, form.text
-    setup_intent_id = stripe_stub.finish_card_form(form.json()["client_secret"], **card)
+    setup_intent_id = new_card(client, stripe_stub, **card)
     saved = client.put("/auth/me/card", json={"setup_intent_id": setup_intent_id})
     assert saved.status_code == 200, saved.text
     return saved.json()["label"]
+
+
+def review_path(review_url: str) -> str:
+    """The API address of a review page."""
+    return f"/reviews/{review_url.rsplit('/', 1)[1]}"
+
+
+def new_card(client, stripe_stub, **card) -> str:
+    """Type a card into the card form. Returns the finished form's id."""
+    form = client.post("/auth/me/card/setup")
+    assert form.status_code == 200, form.text
+    return stripe_stub.finish_card_form(form.json()["client_secret"], **card)
+
+
+def what_was_shown(client, path: str) -> dict:
+    """The total and saved card on the review page."""
+    review = client.get(path).json()
+    return {"total_cents": review["total_cents"], "card_label": review["card_label"]}
+
+
+def place_order(client, stripe_stub, review_url: str, *, expect: int = 200, **choices) -> dict:
+    """Press Place order on the review page, with the saved card unless told otherwise."""
+    path = review_path(review_url)
+    if "setup_intent_id" not in choices and not client.get("/auth/me/card").json()["label"]:
+        save_card(client, stripe_stub)
+    placed = client.post(f"{path}/place", json={**what_was_shown(client, path), **choices})
+    assert placed.status_code == expect, placed.text
+    return placed.json()
+
+
+def order_with_unknown_address(client, stripe_stub, prospect_id: int, **details) -> dict:
+    """A placed gift whose recipient we asked for the address."""
+    payload = {
+        "prospect_id": prospect_id,
+        "recipient_name": "Dana Buyer",
+        "note": "Thanks for the great meeting!",
+        "request_recipient_address": True,
+        "recipient_email": "dana@example.com",
+        **details,
+    }
+    created = client.post("/gift-orders", json=payload)
+    assert created.status_code == 201, created.text
+    place_order(client, stripe_stub, created.json()["review_url"])
+    return client.get(f"/gift-orders/{created.json()['id']}").json()
 
 
 def send_stripe_event(client, monkeypatch, event_type: str, payload: dict) -> None:

@@ -20,7 +20,7 @@ export function ProfileCardForm() {
         description="Saving a card doesn't charge it. Each gift is charged when we send it."
       />
       <div className="max-w-xl rounded-2xl border border-stone-200/90 bg-white/90 p-6 shadow-sm sm:p-8">
-        <CardForm setupPath="/auth/me/card/setup">
+        <CardForm>
           <SaveCardFields />
         </CardForm>
       </div>
@@ -29,7 +29,7 @@ export function ProfileCardForm() {
 }
 
 function SaveCardFields() {
-  const confirmCard = useConfirmCard();
+  const { accepted, confirmCard } = useConfirmCard();
   const [agreed, setAgreed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +55,7 @@ function SaveCardFields() {
 
   return (
     <form onSubmit={onSubmit}>
-      <CardFields />
+      <CardFields accepted={accepted} />
       <label className="mt-5 flex items-start gap-3 text-sm text-stone-700">
         <input
           type="checkbox"

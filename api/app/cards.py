@@ -1,8 +1,12 @@
 """Cards sellers give us: entered in our own form, charged later at fulfillment.
 
 Nothing in this module charges a card. Stripe holds the card and everything about
-it. We keep only Stripe's id for the card a seller saved, in
-``users.stripe_default_payment_method_id``, and ask Stripe for the rest.
+it. We keep only its Stripe id, and ask Stripe for the rest:
+
+- ``users.stripe_default_payment_method_id``: the card a seller saved.
+- ``gift_orders.stripe_payment_method_id``: the card an order will be charged to.
+
+A card that isn't saved, and that no unpaid order needs, is deleted at Stripe.
 """
 
 from __future__ import annotations
@@ -12,10 +16,11 @@ from dataclasses import dataclass
 
 import stripe
 from fastapi import HTTPException
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from .config import settings
-from .models import UserModel
+from .models import GiftOrderModel, UserModel
 from .stripe_payments import _ensure_stripe_customer, _field, ensure_stripe_configured
 
 logger = logging.getLogger(__name__)
@@ -131,16 +136,39 @@ def save_card(user: UserModel, card: Card, db: Session) -> None:
     user.stripe_default_payment_method_id = card.id
     db.add(user)
     db.commit()
-    if replaced and replaced != card.id:
-        try:
-            _delete_at_stripe(replaced)
-        except stripe.error.StripeError:
-            # Harmless: nothing points to it any more, so it can't be charged.
-            logger.exception("Could not delete replaced card %s at Stripe", replaced)
+    delete_card_if_unneeded(user, replaced, db)
+
+
+def _unpaid_orders(payment_method_id: str) -> Select:
+    """Placed orders that still have to be charged to this card."""
+    return select(GiftOrderModel.id).where(
+        GiftOrderModel.stripe_payment_method_id == payment_method_id,
+        GiftOrderModel.status != "canceled",
+        GiftOrderModel.payment_status != "paid",
+    )
+
+
+def count_unpaid_orders(card: Card, db: Session) -> int:
+    return db.scalar(select(func.count()).select_from(_unpaid_orders(card.id).subquery())) or 0
+
+
+def delete_card_if_unneeded(user: UserModel, payment_method_id: str | None, db: Session) -> None:
+    """Delete a card at Stripe unless it's saved or an order still needs it."""
+    if (
+        not payment_method_id
+        or payment_method_id == user.stripe_default_payment_method_id
+        or db.scalar(_unpaid_orders(payment_method_id).limit(1))
+    ):
+        return
+    try:
+        _delete_at_stripe(payment_method_id)
+    except stripe.error.StripeError:
+        # Harmless: nothing points to it any more, so it can't be charged.
+        logger.exception("Could not delete card %s at Stripe", payment_method_id)
 
 
 def remove_saved_card(user: UserModel, db: Session) -> None:
-    """Delete the saved card at Stripe, then forget it."""
+    """Delete the saved card at Stripe, then forget it. Unpaid orders will need another card."""
     if not user.stripe_default_payment_method_id:
         return
     try:
