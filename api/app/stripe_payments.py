@@ -12,7 +12,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .config import GIFT_CATALOG, settings, stripe_price_for_gift
+from .config import GIFT_CATALOG, KNOWN_GIFT_IDS, gift_cookie_count, settings, stripe_price_for_gift
 from .models import GiftOrderModel, ProspectModel, UserModel
 from .order_email import (
     send_monthly_billing_receipt,
@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 BILLING_MODE_PER_ORDER = "per_order"
 BILLING_MODE_MONTHLY = "monthly"
-AUTO_ORDER_GIFT_IDS = frozenset({"cookies-4", "cookies-12"})
+AUTO_ORDER_GIFT_IDS = KNOWN_GIFT_IDS
 
 
 def current_billing_period(now: datetime | None = None) -> str:
@@ -141,11 +141,10 @@ def _redeem_page_url() -> str:
 
 
 def _gift_label(gift_id: str) -> str:
-    for item in GIFT_CATALOG:
-        if str(item["id"]) == gift_id:
-            count = int(item["cookie_count"])
-            return "1 cookie" if count == 1 else f"{count} cookies"
-    return gift_id
+    count = gift_cookie_count(gift_id)
+    if count is None:
+        return gift_id
+    return "1 cookie" if count == 1 else f"{count} cookies"
 
 
 def _payment_intent_id_from_session(session: object) -> str | None:

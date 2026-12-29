@@ -70,9 +70,9 @@ def test_effective_recipes_fallback_when_unset():
         trigger_stage_name="Demo Completed",
         stage_recipes=None,
     )
-    recipes = effective_stage_recipes(row, fallback_gift_id="cookies-12")
+    recipes = effective_stage_recipes(row, fallback_gift_id="cookies-4")
     assert recipes == [
-        {"stage_name": "Demo Completed", "gift_id": "cookies-12", "note": None}
+        {"stage_name": "Demo Completed", "gift_id": "cookies-4", "note": None}
     ]
     assert match_stage_recipe(row, "demo completed") is not None
     assert match_stage_recipe(row, "Closed Won") is None
@@ -87,7 +87,7 @@ def test_match_stage_recipe_case_insensitive():
     )
     won = match_stage_recipe(row, "closed won")
     assert won is not None
-    assert won["gift_id"] == "cookies-12"
+    assert won["gift_id"] == "cookies-4"
     renewal = match_stage_recipe(row, "RENEWAL")
     assert renewal is not None
     assert renewal["gift_id"] == "cookies-4"
@@ -127,7 +127,7 @@ def test_patch_stage_recipes_persists(auth_client):
 
     recipes = [
         {"stage_name": "Demo Completed", "gift_id": "cookies-4"},
-        {"stage_name": "Closed Won", "gift_id": "cookies-12", "note": "Congrats on the close!"},
+        {"stage_name": "Closed Won", "gift_id": "cookies-4", "note": "Congrats on the close!"},
         {"stage_name": "Renewal", "gift_id": "cookies-4"},
     ]
     patched = auth_client.patch(
@@ -138,12 +138,12 @@ def test_patch_stage_recipes_persists(auth_client):
     saved = patched.json()["stage_recipes"]
     assert len(saved) == 3
     assert saved[1]["stage_name"] == "Closed Won"
-    assert saved[1]["gift_id"] == "cookies-12"
+    assert saved[1]["gift_id"] == "cookies-4"
     assert saved[1]["note"] == "Congrats on the close!"
     assert patched.json()["trigger_stage_name"] == "Demo Completed"
 
     listed = auth_client.get("/integrations").json()[0]
-    assert listed["stage_recipes"][1]["gift_id"] == "cookies-12"
+    assert listed["stage_recipes"][1]["gift_id"] == "cookies-4"
 
 
 def test_patch_rejects_invalid_gift_and_duplicate_stages(auth_client):
@@ -167,14 +167,14 @@ def test_patch_rejects_invalid_gift_and_duplicate_stages(auth_client):
         json={
             "stage_recipes": [
                 {"stage_name": "Closed Won", "gift_id": "cookies-4"},
-                {"stage_name": "closed won", "gift_id": "cookies-12"},
+                {"stage_name": "closed won", "gift_id": "cookies-4"},
             ]
         },
     )
     assert dupes.status_code == 422
 
 
-def test_closed_won_recipe_auto_orders_cookies_12(auth_client, stripe_stub):
+def test_closed_won_recipe_auto_orders_its_pack(auth_client, stripe_stub):
     me = auth_client.get("/auth/me").json()
     connection_id = _seed_connection(
         me["user_id"],
@@ -200,7 +200,7 @@ def test_closed_won_recipe_auto_orders_cookies_12(auth_client, stripe_stub):
     assert body["status"] == "auto_ordered"
     orders = auth_client.get("/gift-orders").json()
     match = next(o for o in orders if o["id"] == body["order_id"])
-    assert match["gift_id"] == "cookies-12"
+    assert match["gift_id"] == "cookies-4"
 
 
 def test_demo_recipe_auto_orders_cookies_4(auth_client, stripe_stub):
@@ -209,7 +209,7 @@ def test_demo_recipe_auto_orders_cookies_4(auth_client, stripe_stub):
         me["user_id"],
         recipes=default_stage_recipes(),
     )
-    _enable_auto_order(me["user_id"], gift_id="cookies-12")
+    _enable_auto_order(me["user_id"], gift_id="cookies-4")
 
     with patch("app.main.sf.verify_webhook_secret", return_value=True):
         resp = auth_client.post(
@@ -238,7 +238,7 @@ def test_hubspot_renewal_uses_same_recipe_logic(auth_client, stripe_stub):
         provider="hubspot",
         recipes=default_stage_recipes(),
     )
-    _enable_auto_order(me["user_id"], gift_id="cookies-12")
+    _enable_auto_order(me["user_id"], gift_id="cookies-4")
 
     with patch("app.main.hs.verify_webhook_secret", return_value=True):
         resp = auth_client.post(
@@ -289,7 +289,7 @@ def test_unmatched_stage_ignored_when_recipes_set(auth_client):
 def test_fallback_single_stage_still_uses_profile_pack(auth_client, stripe_stub):
     me = auth_client.get("/auth/me").json()
     connection_id = _seed_connection(me["user_id"])
-    _enable_auto_order(me["user_id"], gift_id="cookies-12")
+    _enable_auto_order(me["user_id"], gift_id="cookies-4")
 
     with patch("app.main.sf.verify_webhook_secret", return_value=True):
         resp = auth_client.post(
@@ -308,7 +308,7 @@ def test_fallback_single_stage_still_uses_profile_pack(auth_client, stripe_stub)
     assert body["status"] == "auto_ordered"
     orders = auth_client.get("/gift-orders").json()
     match = next(o for o in orders if o["id"] == body["order_id"])
-    assert match["gift_id"] == "cookies-12"
+    assert match["gift_id"] == "cookies-4"
 
 
 def test_recipe_note_used_when_crm_note_blank(auth_client, stripe_stub):
@@ -318,7 +318,7 @@ def test_recipe_note_used_when_crm_note_blank(auth_client, stripe_stub):
         recipes=[
             {
                 "stage_name": "Closed Won",
-                "gift_id": "cookies-12",
+                "gift_id": "cookies-4",
                 "note": "Congrats — cookies on us!",
             }
         ],
@@ -351,7 +351,7 @@ def test_crm_note_wins_over_recipe_note(auth_client, stripe_stub):
         recipes=[
             {
                 "stage_name": "Closed Won",
-                "gift_id": "cookies-12",
+                "gift_id": "cookies-4",
                 "note": "Recipe fallback note",
             }
         ],
@@ -403,7 +403,7 @@ def test_reminder_url_includes_recipe_pack(auth_client):
 
     assert resp.status_code == 200
     assert resp.json()["status"] == "sent"
-    assert "gift_id=cookies-12" in sent[0]["order_url"]
+    assert "gift_id=cookies-4" in sent[0]["order_url"]
 
 
 def test_first_connect_seeds_default_recipes(auth_client):
@@ -422,7 +422,7 @@ def test_first_connect_seeds_default_recipes(auth_client):
         )
         names = [item["stage_name"] for item in row.stage_recipes]
         assert names == ["Demo Completed", "Closed Won", "Renewal"]
-        assert row.stage_recipes[1]["gift_id"] == "cookies-12"
+        assert row.stage_recipes[1]["gift_id"] == "cookies-4"
     finally:
         db.close()
 

@@ -23,7 +23,7 @@ from .api_keys import (
     revoke_api_key,
 )
 from .auth_email import send_email_verification
-from .config import is_known_gift, settings
+from .config import KNOWN_GIFT_IDS, is_known_gift, settings
 from .analytics import record_address_open, record_address_outcome, summarize_analytics
 from .dashboard import list_needs_attention, summarize_dashboard
 from .csv_import import (
@@ -423,6 +423,10 @@ class StripeCheckoutResponse(BaseModel):
     checkout_url: str
 
 
+def _gift_id_choices() -> str:
+    return ", ".join(f"'{gift_id}'" for gift_id in sorted(KNOWN_GIFT_IDS))
+
+
 class BillingPrefsUpdateRequest(BaseModel):
     billing_mode: str | None = None
     auto_order_enabled: bool | None = None
@@ -447,7 +451,7 @@ class BillingPrefsUpdateRequest(BaseModel):
             return None
         normalized = value.strip()
         if normalized not in AUTO_ORDER_GIFT_IDS:
-            raise ValueError("auto_order_gift_id must be 'cookies-4' or 'cookies-12'")
+            raise ValueError(f"auto_order_gift_id must be one of: {_gift_id_choices()}")
         return normalized
 
     @field_validator("max_spending_cents")
@@ -678,7 +682,7 @@ class StageRecipeItem(BaseModel):
     def _valid_recipe_gift(cls, value: str) -> str:
         normalized = (value or "").strip()
         if normalized not in AUTO_ORDER_GIFT_IDS:
-            raise ValueError("gift_id must be 'cookies-4' or 'cookies-12'")
+            raise ValueError(f"gift_id must be one of: {_gift_id_choices()}")
         return normalized
 
     @field_validator("note")
@@ -1608,7 +1612,7 @@ def update_billing_prefs(
             if gift_id not in AUTO_ORDER_GIFT_IDS:
                 raise HTTPException(
                     status_code=400,
-                    detail="Choose a 4-cookie or 12-cookie pack before enabling auto-order.",
+                    detail="Choose a cookie pack before enabling auto-order.",
                 )
         current_user.auto_order_enabled = payload.auto_order_enabled
 
@@ -2245,7 +2249,7 @@ async def import_gift_orders_csv(
 ) -> GiftOrderImportResponse:
     """Create multiple cookie orders from a CSV upload.
 
-    Columns: Name, Email, Cookies (4 or 12), Note: 150 char (optional), Address
+    Columns: Name, Email, Cookies (4), Note: 150 char (optional), Address
     (optional). Blank comments use the default gift note. Rows without an
     address request shipping from the recipient via email after payment is
     authorized. Guests cannot import.

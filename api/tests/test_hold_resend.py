@@ -260,3 +260,4 @@ def test_resend_rejects_active_hold(auth_client, prospect_id, stripe_stub, monke
 def test_resend_unknown_order_404(auth_client):
     resp = auth_client.post("/gift-orders/999999/resend-address")
     assert resp.status_code == 404
+

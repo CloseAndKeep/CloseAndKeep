@@ -50,7 +50,7 @@ def test_import_creates_orders_with_and_without_address(auth_client, stripe_stub
         "Name,Email,Cookies,Comment,Address\n"
         'Jane Smith,jane@example.com,4,Thanks for the demo!,"123 Main St, Springfield, IL 62704"\n'
         "Bob Jones,bob@example.com,4,,\n"
-        "Alex Rivera,alex@example.com,12,,456 Oak Ave\n"
+        "Alex Rivera,alex@example.com,4,,456 Oak Ave\n"
     )
     resp = _upload(auth_client, csv_text)
     assert resp.status_code == 201, resp.text
@@ -75,7 +75,7 @@ def test_import_creates_orders_with_and_without_address(auth_client, stripe_stub
     assert bob["checkout_url"]
 
     alex = by_email["alex@example.com"]
-    assert alex["gift_id"] == "cookies-12"
+    assert alex["gift_id"] == "cookies-4"
     assert alex["status"] == "pending_payment"
     assert alex["note"] == "Enjoy these cookies — a small thank-you from us."
     assert alex["checkout_url"] == data["batch_checkout_url"]
@@ -103,7 +103,7 @@ def test_batch_checkout_webhook_marks_all_known_address_orders_paid(
     csv_text = (
         "Name,Email,Cookies,Address\n"
         "Jane Smith,jane@example.com,4,123 Main St\n"
-        "Alex Rivera,alex@example.com,12,456 Oak Ave\n"
+        "Alex Rivera,alex@example.com,4,456 Oak Ave\n"
     )
     resp = _upload(auth_client, csv_text)
     assert resp.status_code == 201, resp.text
@@ -163,7 +163,7 @@ def test_import_rejects_invalid_cookie_count(auth_client, stripe_stub):
     assert resp.status_code == 400
     detail = resp.json()["detail"]
     assert detail["message"].startswith("CSV validation failed")
-    assert any("4" in e["message"] and "12" in e["message"] for e in detail["errors"])
+    assert any("Cookies must be one of: 4" in e["message"] for e in detail["errors"])
     assert stripe_stub.session_create_calls == []
 
     listed = auth_client.get("/gift-orders")
@@ -241,7 +241,7 @@ def test_second_import_accepts_google_sheets_two_row_csv(auth_client, stripe_stu
         "Cookie orders\r\n"
         "Name;Email;Cookies;Company;Street;Street2;City;State;Postal Code\r\n"
         "Bob Jones;bob@example.com;4;;123 Main St;;Springfield;IL;62704\r\n"
-        "Alex Rivera;alex@example.com;12;;;;;;\r\n"
+        "Alex Rivera;alex@example.com;4;;;;;;\r\n"
     )
     raw = b"\xef\xbb\xbf" + sheets.encode("utf-8")
     second = auth_client.post(
@@ -329,7 +329,7 @@ def test_import_only_address_rows_still_batch_checkouts(auth_client, stripe_stub
     csv_text = (
         "Name,Email,Cookies,Address\n"
         "Jane Smith,jane@example.com,4,123 Main St\n"
-        "Alex Rivera,alex@example.com,12,456 Oak Ave\n"
+        "Alex Rivera,alex@example.com,4,456 Oak Ave\n"
     )
     resp = _upload(auth_client, csv_text)
     assert resp.status_code == 201, resp.text
@@ -373,8 +373,8 @@ def test_mixed_import_sends_address_emails_only_after_authorize(
         "Name,Email,Cookies,Address\n"
         "Jane Smith,jane@example.com,4,123 Main St\n"
         "Bob Jones,bob@example.com,4,\n"
-        "Casey Lee,casey@example.com,12,\n"
-        "Alex Rivera,alex@example.com,12,456 Oak Ave\n"
+        "Casey Lee,casey@example.com,4,\n"
+        "Alex Rivera,alex@example.com,4,456 Oak Ave\n"
     )
     resp = _upload(auth_client, csv_text)
     assert resp.status_code == 201, resp.text
