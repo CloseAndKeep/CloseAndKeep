@@ -3,8 +3,9 @@ info:
   title: CloseAndKeep Orders
   version: "1.0"
   description: >
-    Create prospects and gift orders. Humans complete Stripe Checkout when
-    checkout_url is returned. Never send card numbers.
+    Create prospects and draft gift orders. A person opens review_url to place
+    each order. The card is charged when the gift is sent. Never send card
+    numbers.
 servers:
   - url: https://api.closeandkeep.com
 paths:
@@ -67,7 +68,7 @@ paths:
               $ref: "#/components/schemas/GiftOrderCreate"
       responses:
         "201":
-          description: Created order (may include checkout_url)
+          description: Draft order. Includes review_url, where the seller places it.
   /gift-orders/{order_id}:
     get:
       operationId: getGiftOrder

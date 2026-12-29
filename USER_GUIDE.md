@@ -2,7 +2,7 @@
 
 CloseAndKeep helps sales teams send cookie gifts after a pitch, track prospects, and (optionally) trigger those gifts from Salesforce or HubSpot.
 
-> Maintainers: when you change signup, orders, order status emails, CSV import, Integrations, Profile (photo, auto-order), promo codes at checkout, or CRM-related settings, update this file in the same change. See `.cursor/rules/user-guide.mdc`.
+> Maintainers: when you change signup, orders, order status emails, CSV import, Integrations, Profile (photo, auto-order), saved cards, or CRM-related settings, update this file in the same change. See `.cursor/rules/user-guide.mdc`.
 
 ---
 
@@ -166,8 +166,9 @@ Create these on the **Opportunity** (Salesforce) or **Deal** (HubSpot). Reps fil
 | State | **Cookie_State__c** | **cookie_state** | Text (2-letter) |
 | ZIP / postal code | **Cookie_Postal_Code__c** | **cookie_postal_code** | Text |
 
-- If street, city, state, and ZIP are all filled → order is created ready to pay (and can ship after payment).
-- If those fields are blank → we still create the order and email the recipient for shipping. A legacy **Cookie_Address__c** / **cookie_address** long-text field is still read if the split fields are empty.
+- We create the order and email you a link to review and place it. Nothing is sent or charged until you do.
+- If street, city, state, and ZIP are all filled → the gift ships there.
+- If those fields are blank → we email the recipient for shipping once you place the order. A legacy **Cookie_Address__c** / **cookie_address** long-text field is still read if the split fields are empty.
 - If **Cookie Note** is blank → we use: *“Thanks for meeting with us — enjoy these cookies!”*
 - Cookie Note / gift notes are capped at **150 characters** (Crumbl’s limit). Longer CRM notes are shortened when we auto-create the order.
 
@@ -241,7 +242,7 @@ There is no OAuth “Connect” for a home-grown CRM. Use the API:
 3. In your CRM, add a **Send cookies** button plus **Cookie note**, optional **company**, and street / city / state / ZIP fields. Do not require a deal-stage change. When the rep clicks the button, call:
    - `POST /prospects` with name + email (if you already have a prospect with that same name and email, you get that one back instead of a duplicate)
    - `POST /gift-orders` with `recipient_name`, **`note`**, and either **`shipping_street` + `shipping_city` + `shipping_state` + `shipping_postal_code`** (optional **`shipping_company`**) or `request_recipient_address: true` (and `recipient_email` so we can ask for shipping)
-4. Open the response's `checkout_url` to pay (address orders).
+4. Open the response's `review_url`, signed in to CloseAndKeep, to review and place the order. Your card is charged when we send the gift.
 
 ### MCP Connect (Claude / ChatGPT / Cursor)
 
@@ -259,7 +260,7 @@ If your team will not Connect anything, use **AI Helper** instead:
 1. Open **Use with AI** (`/developers/ai`) and download **AI Helper: Order Cookies** instructions (`INSTRUCTIONS.txt`).
 2. Someone on your team pastes that file once into a shared Claude Project (or ChatGPT custom GPT).
 3. Ask the AI to send cookies (name, email, pack, note). After you confirm, it gives a CloseAndKeep `/send?…` link with the form prefilled.
-4. Open the link, confirm on Review, and pay on Stripe. Card numbers never go into the chat.
+4. Open the link, check the gift, and place the order. Your card is charged when we send the gift. Card numbers never go into the chat.
 
 ---
 
@@ -305,6 +306,6 @@ After Salesforce or HubSpot is connected, Profile shows auto-order controls:
 1. Sign up with your email, Google, or Microsoft
 2. On **Profile**: upload a photo (optional) so recipients see you on gift emails
 3. Add a prospect and send one test order
-4. (Optional) Import a small CSV to learn batch checkout
+4. (Optional) Import a small CSV to learn batch orders
 5. (Optional) Custom CRM: add a **Send cookies** button plus Cookie note and street/city/state/ZIP. Salesforce/HubSpot: add the **Demo Completed** stage (or your chosen name) and make sure deals have a contact with name + email
 6. (Optional) Connect Salesforce or HubSpot → save stage recipes → **Check setup** → try **Sync now**

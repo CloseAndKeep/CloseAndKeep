@@ -28,7 +28,7 @@ These IDs stay fixed even if section numbers shift. Other docs should cite **`TE
 
 ### Goals
 
-Confirm signup/login, one-time Checkout, **prospect → gift** flows (including recipient name, address or address-request, note on the gift), prospect outcomes, admin fulfillment, authz, and regression before release. Follow-up reminders are deferred and are not part of the current MVP gate.
+Confirm signup/login, card entry and charging at fulfillment, **prospect → gift** flows (including recipient name, address or address-request, note on the gift), prospect outcomes, admin fulfillment, authz, and regression before release. Follow-up reminders are deferred and are not part of the current MVP gate.
 
 ### Suggested tools
 
@@ -47,12 +47,12 @@ Confirm signup/login, one-time Checkout, **prospect → gift** flows (including 
 ### Reference fixtures (build data for tests)
 
 - [x] Fixture: authenticated user (pytest `auth_client`)
-- [ ] Fixture: individual unpaid order path (pending_payment)
+- [x] Fixture: placed, unpaid order (`place_order`)
 - [ ] Fixture: team owner + team member (if applicable)
 - [x] Fixture: internal admin (`admin_client`)
 - [x] Fixture: prospect with contact fields (`name` / `title` / `company` / `email`)
 - [ ] Fixture: prospect with minimal fields
-- [x] Fixture: gift order payment/status variants exercised in checkout + address-request suites
+- [x] Fixture: gift order payment/status variants exercised in review, charge and address-request suites
 - [ ] ~~Fixture: subscription states~~ — N/A (MVP is pay-per-order; no subscription gate)
 
 ---
@@ -174,32 +174,32 @@ See `api/tests/test_pending_signup.py`.
 
 ### 2.3 Subscription gate
 
-- [x] (I) N/A for MVP — no subscription gate; gift create requires auth + payment at Checkout (covered by gift-order / checkout suites)
-- [ ] (E) Unpaid / abandoned Checkout leaves order unfulfilled (staging smoke)
+- [x] (I) N/A for MVP — no subscription gate; placing an order requires auth and a card (`test_review.py`)
+- [x] (I) An order that isn't placed is never sent, emailed or charged
 
 ---
 
 ## 3. Stripe billing
 
-### 3.1 Checkout
+### 3.1 Cards, placing and charging
 
-- [x] (I) Checkout session created with correct price id for gift pack
-- [x] (I) Successful checkout webhook / fulfill marks order paid
-- [x] (I) Amount above catalog price is rejected (order stays unpaid / not advanced)
-- [x] (I) Below-catalog / promo amounts (including 1¢) are accepted (order advances to paid/queued)
-- [ ] (E) User completes test checkout in browser
+- [x] (I) Placing an order, receiving an address or adding a card charges nothing (`test_review.py`, `test_charges.py`)
+- [x] (I) **Charge card** charges one gift once, at the locked price
+- [x] (I) Declined and bank approval paths
+- [x] (I) Ordering in Claude (`test_mcp_order_messages.py`)
+- [ ] (E) Apple Pay, Google Pay and Link on a real device (staging)
 
 ### 3.2 Webhooks
 
 - [x] (I) Signature invalid → 400 and no DB change
-- [x] (I) Replay / duplicate `checkout.session.completed` is idempotent (`test_webhook_replay_does_not_double_process`)
+- [x] (I) Replayed `payment_intent.succeeded` is idempotent
 
 ### 3.3 Deferred address and admin cancel
 
-- [x] (I) Deferred-address submit moves the order to `pending_payment`
+- [x] (I) Deferred-address submit moves the order to `ready` and charges nothing
 - [x] (I) Expired address link cancels the order
-- [x] (I) Admin cancel fails closed when Stripe cannot expire the open Checkout
-- [ ] (E) Recipient completes `/ship/[token]` and order becomes `pending_payment`
+- [x] (I) A gift can't be canceled while its charge is in progress
+- [ ] (E) Recipient completes `/ship/[token]` and order becomes `ready`
 
 ### 3.4 Billing portal / subscriptions
 
@@ -391,7 +391,7 @@ See `api/tests/test_pending_signup.py`.
 **Smoke — run in staging**
 
 - [ ] (E) Signup or login
-- [ ] (E) Stripe checkout (test mode)
+- [ ] (E) Place an order and charge it (test mode)
 - [ ] (E) Create prospect → gift order with name, address (or address-request), note
 - [ ] (E) Admin moves order to shipped; user sees update
 - [ ] (E) Logout and authz spot-check
@@ -423,8 +423,8 @@ See `api/tests/test_pending_signup.py`.
 
 Double-check after billing or auth changes:
 
-- [x] Unpaid / amount-mismatched Checkout never advances to fulfilled payment state
-- [x] Unpaid order cancel fails closed if Stripe cannot expire the open Checkout
+- [x] A gift is marked paid only after Stripe confirms its charge
+- [x] A canceled gift is never charged
 - [ ] Gift never ships with wrong address or missing note on gift for fulfillment
 - [x] No cross-tenant data in API responses
 - [x] Webhook replay or duplicate does not double-charge state

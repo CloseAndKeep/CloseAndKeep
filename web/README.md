@@ -26,4 +26,4 @@ Open [http://localhost:3000](http://localhost:3000). Use `/login` to create a se
 
 Typography uses **DM Sans** + **Fraunces** (Google Fonts) with a warm cream / wood palette aligned to product docs.
 
-See root `DECISIONS.md` and `Architecture.MD` §0 for as-built backend behavior (Checkout, address TTL, rate limits).
+See root `DECISIONS.md` and `Architecture.MD` §0 for as-built backend behavior (payments, address TTL, rate limits).

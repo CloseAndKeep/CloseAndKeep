@@ -83,7 +83,7 @@ Before wiring the CRM, confirm the account works:
 
 2. **Orders** → **Send cookies** (or **New cookie order**).
 3. Add a note (every order is a 4-cookie pack), and either enter company (optional) plus street / city / state / ZIP or leave them blank so CloseAndKeep emails the recipient for it.
-4. Pay on Stripe Checkout.
+4. Add a card and press **Place order**. Your card is charged when we send the gift. To skip that, contact support to cancel before it's sent.
 
 ![New cookie order](images/11-new-order.png)
 
@@ -119,7 +119,7 @@ The button should:
 1. Sit on the deal (or opportunity) record so a rep can click it without leaving the CRM.
 2. Label: **Send cookies**. If this deal already created an order, label it **Send cookies again** and confirm before creating another.
 3. On click: disable the button, show “Sending…”, then call CloseAndKeep (prospect, then gift order).
-4. After success, show a **Pay for cookies** link that opens the response's `checkout_url` (new tab).
+4. After success, show a **Review and place order** link that opens the response's `review_url` (new tab).
 5. If contact name or email is missing, show an error and do not call the API.
 
 Also make sure the deal has a **contact name** and **contact email**. Email is required to create a prospect, and it is how we request a shipping address when street/city/state/ZIP are blank.
@@ -128,11 +128,12 @@ Also make sure the deal has a **contact name** and **contact email**. Email is r
 
 1. Your CRM creates (or reuses) a CloseAndKeep **prospect**.
 2. Your CRM creates a **gift order** with the note, optional company, and street/city/state/ZIP (or address-request).
-3. CloseAndKeep returns a **Stripe Checkout URL**. The CRM shows **Pay for cookies**.
+3. CloseAndKeep returns a **review link**. The CRM shows **Review and place order**. The rep opens it signed in to the CloseAndKeep account that owns the API key.
+4. The rep presses **Place order**. Until then, nothing is sent and nobody is emailed.
 
 Card numbers never go through your CRM or the CloseAndKeep API.
 
-Paid orders move toward fulfillment (`queued` after payment).
+The card is charged when CloseAndKeep sends the gift, not when the order is placed.
 
 ---
 
@@ -148,7 +149,7 @@ You are updating our custom CRM so that when a rep clicks a "Send cookies" butto
 - Base URL: https://api.closeandkeep.com
 - Auth: Authorization: Bearer <API_KEY>  (key starts with cak_)
 - Content-Type: application/json
-- Do NOT send or store credit card numbers. Payment is Stripe Checkout per order. Never charge a card from the CRM.
+- Do NOT send or store credit card numbers. The rep adds a card on CloseAndKeep. Never charge a card from the CRM.
 - Do NOT use Salesforce/HubSpot OAuth. Custom CRMs use API keys only.
 - Live docs: https://www.closeandkeep.com/developers
 - Gift id: cookies-4 (the only pack). Confirm prices with GET https://api.closeandkeep.com/gifts (public, no auth).
@@ -176,7 +177,7 @@ On the deal/opportunity detail page, next to Cookie note / address:
    - Disable the button and show "Sending…".
    - Call POST /prospects (or reuse cak_prospect_id), then POST /gift-orders.
    - Re-enable the button when the request finishes.
-5. After a successful create, show a **Pay for cookies** button/link that opens checkout_url in a new tab.
+5. After a successful create, show a **Review and place order** button/link that opens review_url in a new tab.
 6. If this deal already created a CloseAndKeep order, change the label to **Send cookies again** and confirm before creating another order.
 7. Surface API error bodies (400/401/404/429) next to the button.
 
@@ -233,13 +234,13 @@ Default note if cookie_note is blank:
 note and recipient_name must not be blank/whitespace.
 Every order is the 4-cookie pack; there is no pack field.
 
-### 3) Show checkout
+### 3) Show the review link
 
-The create-order response includes checkout_url.
-- Show a "Pay for cookies" button/link that opens it in a new tab.
+The create-order response includes review_url. The order is a draft until the rep opens it and presses Place order.
+- Show a "Review and place order" button/link that opens it in a new tab.
 - Do not try to charge a card via the API.
 - Optionally poll GET /gift-orders/{id} for payment_status and status.
-- After payment succeeds, status becomes queued.
+- Status goes from draft to ready (or no_address while we wait for the recipient), then queued once the card is charged and the gift is being sent.
 
 ## Implementation notes
 
@@ -255,7 +256,7 @@ The create-order response includes checkout_url.
 1. Open a test deal with name, email, cookie_note, and either street/city/state/ZIP or blank address fields. Confirm a **Send cookies** button is visible on the deal (not a stage change). Click it.
 2. Confirm a prospect appears at https://www.closeandkeep.com/prospects
 3. Confirm an order appears under Orders.
-4. Open checkout_url and complete Stripe Checkout.
+4. Open review_url, signed in to CloseAndKeep, and press Place order.
 ````
 
 Live request examples (same as [the API page](https://www.closeandkeep.com/developers)):
@@ -271,7 +272,7 @@ Live request examples (same as [the API page](https://www.closeandkeep.com/devel
 1. In your CRM, open a test deal with a real contact name and email you control.
 2. Fill **Cookie note**. Optional: fill **Cookie company** for office / building delivery. Leave street / city / state / ZIP blank the first time (tests the “email them for shipping” path).
 3. Click **Send cookies** (the button on the deal — not a stage change).
-4. Confirm the CRM shows a **Pay for cookies** / Checkout link and complete Stripe Checkout.
+4. Confirm the CRM shows a **Review and place order** link. Open it signed in to CloseAndKeep and press **Place order**. This is a real order: your card is charged when the gift is sent.
 5. In CloseAndKeep, open **Prospects** and **Orders** and confirm the records exist.
 6. Confirm the recipient gets the address-request email (if address was blank).
 

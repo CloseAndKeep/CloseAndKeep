@@ -45,5 +45,5 @@ def test_skill_mentions_confirm_and_key_hygiene():
     text = _SKILL.read_text(encoding="utf-8")
     assert "Confirm before create" in text
     assert "CLOSEANDKEEP_API_KEY" in text
-    assert "Never invent a payment link" in text
+    assert "Never invent a link" in text
     assert "/admin/*" in text

@@ -28,12 +28,14 @@ flowchart TD
   levainPay --> patch
 ```
 
+> Built since: a card is charged when an admin presses **Charge card**, right before the bakery order. This flow starts after that, once the gift is `queued` ("Paid, OK to order").
+
 ## Address gate (required)
 
 Do not open a bakery until all of these are true:
 
 - `payment_status` is `paid`
-- `status` is `queued` (not `no_address`, `pending_payment`, or already `ordered`)
+- `status` is `queued` (not `no_address`, `ready`, `needs_card`, or already `ordered`)
 - Structured ship-to is complete: `shipping_street`, `shipping_city`, `shipping_state`, `shipping_postal_code` (optional company / street2 / email / note)
 
 Fields live on `GiftOrderModel` / `GiftOrderResponse`. Admin read: `GET /admin/gift-orders/{order_id}`. Deferred gifts wait on `/ship/[token]` until the recipient submits an address.
@@ -75,4 +77,4 @@ Do not put bakery passwords in the repo. Log in once in the Cursor browser.
 - Add `.cursor/skills/bakery-fulfill/SKILL.md` so chats follow this routing.
 - No Crumbl/Olo or Shopify checkout API in `api/`.
 - No `/admin` Fulfill button unless the owner asks (chose Cursor-on-machine).
-- Seller Stripe Checkout is separate from bakery cost. If catalog prices sit under Levain landed cost, 4-pack margin is the first check.
+- What the seller is charged is separate from bakery cost. If catalog prices sit under Levain landed cost, 4-pack margin is the first check.
