@@ -19,7 +19,7 @@ The Dashboard shows open, won, and lost counts plus your overall win rate. It al
 
 **Needs you today** lists unpaid checkouts to finish, gifts still waiting on a shipping address, and orders that just shipped so you can follow up.
 
-**Logging in later:** go to **Log in**, enter your email, and click **Continue with email**. We email you a 6-digit code to type in, and a link you can click instead. Or use Google. Never share the code; we will not ask you for it. There are no passwords. If you made a password before, your account is the same; just use your email.
+**Logging in later:** go to **Log in**, enter your email, and click **Continue with email**. We email you a 6-digit code to type in, and a link you can click instead. Or use Google. Never share the code; we will not ask you for it. You stay logged in until you have not used CloseAndKeep for 30 days. On a shared computer, click **Logout** when you are done. There are no passwords. If you made a password before, your account is the same; just use your email.
 
 **Typical first gift (manual):**
 

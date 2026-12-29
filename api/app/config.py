@@ -26,8 +26,10 @@ class Settings(BaseModel):
     session_cookie_secure: bool = _env_bool(
         "SESSION_COOKIE_SECURE", _default_session_cookie_secure()
     )
-    session_ttl_hours: int = int(os.getenv("SESSION_TTL_HOURS", "24"))
-    session_refresh_threshold_minutes: int = int(os.getenv("SESSION_REFRESH_THRESHOLD_MINUTES", "60"))
+    # People stay logged in until they are away this long. The renewal time limits
+    # database writes. Both match Auth.js: https://authjs.dev/reference/core#session
+    session_ttl_days: int = int(os.getenv("SESSION_TTL_DAYS", "30"))
+    session_renew_after_hours: int = int(os.getenv("SESSION_RENEW_AFTER_HOURS", "24"))
     admin_emails: set[str] = {
         email.strip().lower()
         for email in os.getenv("ADMIN_EMAILS", "").split(",")

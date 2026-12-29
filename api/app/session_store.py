@@ -1,8 +1,8 @@
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta, UTC
 from secrets import token_urlsafe
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from .config import settings
 from .db import SessionLocal
@@ -19,7 +19,7 @@ class SessionRecord:
 
 
 def _compute_expires_at() -> datetime:
-    return datetime.now(UTC) + timedelta(hours=settings.session_ttl_hours)
+    return datetime.now(UTC) + timedelta(days=settings.session_ttl_days)
 
 
 def _as_aware_utc(value: datetime) -> datetime:
@@ -36,28 +36,16 @@ def _as_aware_utc(value: datetime) -> datetime:
 
 def create_session(user_id: int) -> SessionRecord:
     """Start a session for a user who just logged in."""
-    return _save_session(user_id, authenticated_at=datetime.now(UTC))
-
-
-def _save_session(user_id: int, *, authenticated_at: datetime | None) -> SessionRecord:
-    session_id = token_urlsafe(32)
-    expires_at = _compute_expires_at()
-    with SessionLocal() as db:
-        db.add(
-            SessionRecordModel(
-                session_id=session_id,
-                user_id=user_id,
-                expires_at=expires_at,
-                authenticated_at=authenticated_at,
-            )
-        )
-        db.commit()
-    return SessionRecord(
-        session_id=session_id,
+    session = SessionRecord(
+        session_id=token_urlsafe(32),
         user_id=user_id,
-        expires_at=expires_at,
-        authenticated_at=authenticated_at,
+        expires_at=_compute_expires_at(),
+        authenticated_at=datetime.now(UTC),
     )
+    with SessionLocal() as db:
+        db.add(SessionRecordModel(**asdict(session)))
+        db.commit()
+    return session
 
 
 def get_session(session_id: str | None) -> SessionRecord | None:
@@ -89,15 +77,25 @@ def rotate_session(session_id: str | None, user_id: int) -> SessionRecord:
 
 
 def refresh_session_if_needed(session_id: str | None) -> SessionRecord | None:
+    """Return the session, renewed to its full length at most once a day."""
     record = get_session(session_id)
     if not record:
         return None
 
-    refresh_threshold = timedelta(minutes=settings.session_refresh_threshold_minutes)
-    if record.expires_at - datetime.now(UTC) <= refresh_threshold:
-        delete_session(record.session_id)
-        return _save_session(record.user_id, authenticated_at=record.authenticated_at)
-    return record
+    expires_at = _compute_expires_at()
+    if expires_at - record.expires_at < timedelta(hours=settings.session_renew_after_hours):
+        return record
+    # Keep the same id: a page sends several requests at once, and a new id would
+    # log out the ones still using the old one.
+    with SessionLocal() as db:
+        renewed = db.execute(
+            update(SessionRecordModel)
+            .where(SessionRecordModel.session_id == record.session_id)
+            .values(expires_at=expires_at)
+        ).rowcount
+        db.commit()
+    # Nothing to renew means another request just logged out.
+    return replace(record, expires_at=expires_at) if renewed else None
 
 
 def delete_session(session_id: str | None) -> None:
