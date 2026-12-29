@@ -42,10 +42,18 @@ class Card:
     id: str
     # How we name it to its owner, like "Visa ending in 4242".
     label: str
+    # The last 4 digits, or "Link" when Link doesn't share them.
+    short_name: str
 
 
 def _card(method: object) -> Card:
-    return Card(id=str(_field(method, "id")), label=card_label(_field(method, "card") or {}))
+    details = _field(method, "card") or {}
+    last4 = _field(details, "last4")
+    return Card(
+        id=str(_field(method, "id")),
+        label=card_label(details),
+        short_name=str(last4) if last4 and last4 != "0000" else "Link",
+    )
 
 
 def card_label(details: object) -> str:

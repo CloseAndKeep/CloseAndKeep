@@ -171,7 +171,8 @@ function AuthorizeInner() {
       ) : (
         <>
           <ul className="mt-8 space-y-2 text-sm text-stone-700">
-            <li>Place and track cookie gift orders</li>
+            <li>Place cookie gift orders you confirm, using the card saved in your Profile</li>
+            <li>See your gift orders and their status</li>
             <li>Signed in as {me?.email}</li>
           </ul>
           <p className="mt-4 text-sm text-stone-700">

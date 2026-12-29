@@ -70,6 +70,10 @@ def test_instructions_ask_for_a_yes_between_draft_and_confirm(rpc):
     assert text.index("draft_gift_order") < text.index("explicit yes") < text.index("confirm_gift_order")
 
 
+def test_instructions_ask_for_one_review_link_for_several_gifts(rpc):
+    assert "one link with all their order numbers, like /review/12,13,14" in rpc("initialize")["instructions"]
+
+
 @pytest.mark.parametrize("name", [n for n, h in EXPECTED_HINTS.items() if h["readOnlyHint"]])
 def test_read_only_tools_do_not_write(auth_client, rpc, prospect_id, stripe_stub, name):
     from app.db import engine

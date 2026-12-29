@@ -99,7 +99,11 @@ def _count(model_name):
         ("list_gifts", {"color": "red"}, "Unknown field: color."),
         ("list_prospects", {"color": "red", "size": 1}, "Unknown fields: color, size."),
         ("list_prospects", {"q": 12}, "q must be a string."),
-        ("confirm_gift_order", {"draft_id": ["drf_1"]}, "draft_id must be a string."),
+        (
+            "confirm_gift_order",
+            {"draft_id": ["drf_1"], "total_cents": 1},
+            "draft_id must be a string.",
+        ),
         (
             "create_prospect",
             {"name": "Dana", "email": "dana@example.com", "deal_status": "maybe"},
@@ -218,7 +222,7 @@ def test_valid_calls_to_all_tools(ok):
     assert prospect["deal_status"] == "won"
     assert call("list_prospects", {"q": "dana"})["prospects"][0]["id"] == prospect["id"]
     draft = call("draft_gift_order", _draft(prospect["id"], request_recipient_address=False))
-    confirmed = call("confirm_gift_order", {"draft_id": draft["draft_id"]})
+    confirmed = call("confirm_gift_order", {"draft_id": draft["draft_id"], "total_cents": draft["total_cents"]})
     order_id = confirmed["order"]["id"]
     assert call("get_gift_order", {"order_id": order_id})["id"] == order_id
     assert call("list_gift_orders", {"q": "dana", "limit": 5})["orders"][0]["id"] == order_id
@@ -255,7 +259,7 @@ def test_null_optional_fields_count_as_not_provided(ok, prospect_id):
 def test_out_of_range_limit_is_still_clamped(ok, prospect_id, limit, expected):
     for _ in range(2):
         draft = ok("draft_gift_order", _draft(prospect_id))
-        ok("confirm_gift_order", {"draft_id": draft["draft_id"]})
+        ok("confirm_gift_order", {"draft_id": draft["draft_id"], "total_cents": draft["total_cents"]})
     assert len(ok("list_gift_orders", {"limit": limit})["orders"]) == expected
 
 
@@ -269,5 +273,6 @@ def test_draft_ignores_a_gift_id(mcp, ok):
     draft = ok("draft_gift_order", _draft(prospect["id"]) | {"gift_id": "cookies-12"})
     assert "4-pack" in draft["summary"]
 
-    confirmed = ok("confirm_gift_order", {"draft_id": draft["draft_id"]})
+    agreed = {"draft_id": draft["draft_id"], "total_cents": draft["total_cents"]}
+    confirmed = ok("confirm_gift_order", agreed)
     assert confirmed["order"]["gift_id"] == "cookies-4"

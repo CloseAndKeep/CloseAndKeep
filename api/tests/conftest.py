@@ -289,6 +289,9 @@ def stripe_stub(monkeypatch):
     """Patch the Stripe SDK used by the app with an in-memory recorder."""
     import stripe
 
+    from app.stripe_payments import _PRICE_CACHE
+
+    _PRICE_CACHE.clear()
     stub = StripeStub()
     monkeypatch.setattr(stripe.Customer, "create", staticmethod(stub._customer_create))
     monkeypatch.setattr(stripe.Customer, "retrieve", staticmethod(stub._customer_retrieve))

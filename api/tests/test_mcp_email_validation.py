@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 
 
 @pytest.fixture
-def call(auth_client, make_client):
+def call(auth_client, make_client, stripe_stub):
     """Call an MCP tool through POST /mcp with an API key; return the result."""
     created = auth_client.post("/api-keys", json={"name": "MCP key"})
     assert created.status_code == 201, created.text
@@ -182,10 +182,16 @@ def test_valid_draft_then_confirm(call, prospect_id, stripe_stub, build, overrid
     draft = call("draft_gift_order", build(prospect_id, **overrides))
     assert draft["isError"] is False, draft
     body = draft["structuredContent"]
-    assert set(body) == {"draft_id", "summary", "expires_in_seconds"}
+    assert set(body) == {
+        "draft_id",
+        "summary",
+        "total_cents",
+        "card_last4",
+        "expires_in_seconds",
+    }
     assert summary_line in body["summary"].splitlines()
 
-    confirm = call("confirm_gift_order", {"draft_id": body["draft_id"]})
+    confirm = call("confirm_gift_order", {"draft_id": body["draft_id"], "total_cents": body["total_cents"]})
     assert confirm["isError"] is False, confirm
     assert confirm["structuredContent"]["order"]["prospect_id"] == prospect_id
     assert _count("GiftOrderModel") == 1
