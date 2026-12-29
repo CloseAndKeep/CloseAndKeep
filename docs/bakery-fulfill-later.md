@@ -21,7 +21,7 @@ flowchart TD
   addr -->|yes and paid or owed| queued[status queued]
   queued --> crumbl[Cursor opens Crumbl delivery]
   crumbl --> inRange{Crumbl delivers here?}
-  inRange -->|yes| crumblPay[Fill 4 or 12 cookies, gift note, Pay]
+  inRange -->|yes| crumblPay[Fill 4 cookies, gift note, Pay]
   inRange -->|no| levain[Cursor opens Levain]
   levain --> levainPay[Fill Signature Assortment, ship-to, Pay]
   crumblPay --> patch[PATCH admin ordered]
@@ -45,11 +45,11 @@ From the admin order:
 - Recipient name, company, street, street2, city, state, ZIP, country
 - Recipient email if the bakery asks for it
 - Gift note → bakery gift message (app caps notes at **150** characters to match Crumbl’s sticker/checkout field)
-- Pack: `cookies-4` → 4 cookies, `cookies-12` → 12 cookies
+- Pack: `cookies-4` → 4 cookies
 
-**Crumbl first:** https://crumblcookies.com/order/delivery — enter the recipient address first. If a store will deliver, add 4 or 12 from this week’s menu (classics + featured). If delivery is unavailable, stop and go to Levain. DevTools cannot enlarge the radius.
+**Crumbl first:** https://crumblcookies.com/order/delivery — enter the recipient address first. If a store will deliver, add 4 from this week’s menu (classics + featured). If delivery is unavailable, stop and go to Levain. DevTools cannot enlarge the radius.
 
-**Levain fallback:** https://levainbakery.com/products/signature-cookie-assortment — matching 4-pack (~$32 + shipping from ~$12.50) or 12-pack (~$82, US shipping often discounted). Fill shipping and gift message. Levain rejects PO Boxes / APO. Delivery Tue–Fri; no ice packs.
+**Levain fallback:** https://levainbakery.com/products/signature-cookie-assortment — matching 4-pack (~$32 + shipping from ~$12.50). Fill shipping and gift message. Levain rejects PO Boxes / APO. Delivery Tue–Fri; no ice packs.
 
 ## Pay
 

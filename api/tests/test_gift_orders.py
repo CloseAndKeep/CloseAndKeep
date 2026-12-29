@@ -11,14 +11,6 @@ from conftest import create_prospect, make_order_payload
 # --- §7.1 Validation ---------------------------------------------------------
 
 
-def test_rejects_unknown_gift(auth_client, prospect_id, stripe_stub):
-    resp = auth_client.post(
-        "/gift-orders", json=make_order_payload(prospect_id, "not-a-real-gift")
-    )
-    assert resp.status_code == 400
-    assert "unknown gift" in resp.json()["detail"].lower()
-
-
 def test_rejects_blank_recipient_name(auth_client, prospect_id, stripe_stub):
     payload = make_order_payload(prospect_id)
     payload["recipient_name"] = ""
@@ -76,7 +68,7 @@ def test_order_for_foreign_prospect_returns_404(make_client, stripe_stub):
 
 
 def test_order_persists_all_fields_and_prospect_fk(auth_client, prospect_id, stripe_stub):
-    payload = make_order_payload(prospect_id, "cookies-4")
+    payload = make_order_payload(prospect_id)
     resp = auth_client.post("/gift-orders", json=payload)
     assert resp.status_code == 201, resp.text
     order = resp.json()

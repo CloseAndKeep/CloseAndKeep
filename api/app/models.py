@@ -26,7 +26,7 @@ class UserModel(Base):
     # per_order (default) | monthly — monthly accrues owed orders and charges at month end.
     billing_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="per_order")
     auto_order_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    # cookies-4 | cookies-12 when auto_order_enabled.
+    # A gift id from GIFT_CATALOG when auto_order_enabled.
     auto_order_gift_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     stripe_default_payment_method_id: Mapped[str | None] = mapped_column(
         String(255), nullable=True

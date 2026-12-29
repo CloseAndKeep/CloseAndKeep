@@ -18,7 +18,6 @@ def test_skill_file_exists():
 def test_skill_addressed_order_example_matches_schema():
     payload = GiftOrderCreateRequest(
         prospect_id=123,
-        gift_id="cookies-4",
         recipient_name="Dana Buyer",
         shipping_company="Acme Corp",
         shipping_street="123 Main St",
@@ -27,14 +26,12 @@ def test_skill_addressed_order_example_matches_schema():
         shipping_postal_code="62704",
         note="Thanks for the great meeting!",
     )
-    assert payload.gift_id == "cookies-4"
     assert len(payload.note) <= GIFT_NOTE_MAX_LENGTH
 
 
 def test_skill_address_request_example_matches_schema():
     payload = GiftOrderCreateRequest(
         prospect_id=123,
-        gift_id="cookies-4",
         recipient_name="Dana Buyer",
         note="Thanks for meeting with us — enjoy these cookies!",
         request_recipient_address=True,

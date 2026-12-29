@@ -1,4 +1,3 @@
-import { cookiePacks } from "@/lib/gift-catalog";
 import { GIFT_NOTE_MAX_LENGTH } from "@/lib/gift-notes";
 import type { ShippingAddressValue } from "@/components/orders/shipping-address-fields";
 import { EMPTY_SHIPPING_ADDRESS } from "@/components/orders/shipping-address-fields";
@@ -8,7 +7,6 @@ export type AddressMode = "known" | "request";
 export type OrderPrefill = {
   name: string;
   email: string;
-  giftId: string;
   note: string;
   addressMode: AddressMode;
   address: ShippingAddressValue;
@@ -16,22 +14,6 @@ export type OrderPrefill = {
 
 function firstParam(params: URLSearchParams, key: string): string {
   return params.get(key)?.trim() ?? "";
-}
-
-function resolveGiftId(params: URLSearchParams): string {
-  const giftId = firstParam(params, "gift_id");
-  if (giftId && cookiePacks.some((p) => p.id === giftId)) {
-    return giftId;
-  }
-  const pack = firstParam(params, "pack");
-  if (pack === "12" || pack === "cookies-12") {
-    return "cookies-12";
-  }
-  if (pack === "4" || pack === "cookies-4" || !pack) {
-    return cookiePacks[0]?.id ?? "cookies-4";
-  }
-  // Unknown pack → default 4-pack
-  return cookiePacks[0]?.id ?? "cookies-4";
 }
 
 function truthy(value: string): boolean {
@@ -47,7 +29,6 @@ export function parseOrderPrefill(params: URLSearchParams): OrderPrefill {
   const email = firstParam(params, "email");
   const noteRaw = params.get("note")?.trim() ?? "";
   const note = noteRaw.slice(0, GIFT_NOTE_MAX_LENGTH);
-  const giftId = resolveGiftId(params);
 
   const street = firstParam(params, "street") || firstParam(params, "shipping_street");
   const street2 = firstParam(params, "street2") || firstParam(params, "shipping_street2");
@@ -87,7 +68,6 @@ export function parseOrderPrefill(params: URLSearchParams): OrderPrefill {
   return {
     name,
     email,
-    giftId,
     note,
     addressMode,
     address,
