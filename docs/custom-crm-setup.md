@@ -118,7 +118,7 @@ Before wiring the CRM, confirm the account works:
 ![Prospects page](images/08-prospects.png)
 
 2. **Orders** → **Send cookies** (or **New cookie order**).
-3. Choose **4 cookies** or **12 cookies**, add a note, and either enter company (optional) plus street / city / state / ZIP or leave them blank so CloseAndKeep emails the recipient for it.
+3. Add a note (every order is a 4-cookie pack), and either enter company (optional) plus street / city / state / ZIP or leave them blank so CloseAndKeep emails the recipient for it.
 4. Pay on Stripe Checkout.
 
 ![New cookie order](images/11-new-order.png)
@@ -142,7 +142,6 @@ Keep reps in your CRM. Do **not** add a CloseAndKeep deal stage — stages are a
 | Cookie city | `cookie_city` | Text | Optional* | City |
 | Cookie state | `cookie_state` | Text | Optional* | 2-letter state (e.g. `IL`) |
 | Cookie postal code | `cookie_postal_code` | Text | Optional* | ZIP / postal code |
-| Cookie pack | `cookie_pack` | Picklist | Optional | `cookies-4` or `cookies-12`. Default **4 cookies**. |
 | CloseAndKeep prospect id | `cak_prospect_id` | Number / text | Store after first API call | Avoid creating duplicate prospects |
 
 \*Street, city, state, and postal code are required **together**. If all four are blank, CloseAndKeep emails the recipient a link to enter shipping. Do not concatenate them into one long-text field.
@@ -191,7 +190,7 @@ You are updating our custom CRM so that when a rep clicks a "Send cookies" butto
 - Do NOT send or store credit card numbers. Payment is Stripe Checkout per order, or monthly billing on the CloseAndKeep Profile (saved card). Never charge a card from the CRM.
 - Do NOT use Salesforce/HubSpot OAuth. Custom CRMs use API keys only.
 - Live docs: https://www.closeandkeep.com/developers
-- Gift ids: cookies-4 (default) or cookies-12. Confirm prices with GET https://api.closeandkeep.com/gifts (public, no auth).
+- Gift id: cookies-4 (the only pack). Confirm prices with GET https://api.closeandkeep.com/gifts (public, no auth).
 
 ## CRM fields to add (if missing)
 
@@ -200,7 +199,6 @@ On Deal/Opportunity:
 - cookie_company (text, optional workplace / building name)
 - cookie_street, cookie_city, cookie_state, cookie_postal_code (text; optional together)
 - cookie_street2 (text, optional apt/suite)
-- cookie_pack (cookies-4 | cookies-12, default cookies-4)
 - cak_prospect_id (store the integer id returned by CloseAndKeep)
 
 ## UI: create a Send cookies button (required)
@@ -212,17 +210,16 @@ On the deal/opportunity detail page, next to Cookie note / address:
 1. Add a primary button labeled **Send cookies**.
 2. Place it on the deal record. Do not hide it behind a stage change or a workflow that fires when stage changes.
 3. Do NOT add a "Demo Completed" (or any CloseAndKeep) deal stage.
-4. Optional: cookie_pack dropdown next to the button (4 cookies / 12 cookies). Default cookies-4.
-5. On click:
+4. On click:
    - If contact name or contact email is missing, show an error and stop.
    - Disable the button and show "Sending…".
    - Call POST /prospects (or reuse cak_prospect_id), then POST /gift-orders.
    - Re-enable the button when the request finishes.
-6. After a successful create:
+5. After a successful create:
    - If checkout_url is a string: show a **Pay for cookies** button/link that opens checkout_url in a new tab.
    - If checkout_url is null: monthly billing is enabled on the CloseAndKeep account. Show a success message: "Cookies queued — billed monthly on CloseAndKeep." Do NOT treat null checkout_url as an error.
-7. If this deal already created a CloseAndKeep order, change the label to **Send cookies again** and confirm before creating another order.
-8. Surface API error bodies (400/401/404/429) next to the button.
+6. If this deal already created a CloseAndKeep order, change the label to **Send cookies again** and confirm before creating another order.
+7. Surface API error bodies (400/401/404/429) next to the button.
 
 Need contact name + contact email on the deal.
 
@@ -251,7 +248,6 @@ If cookie_street, cookie_city, cookie_state, and cookie_postal_code are all fill
 
 {
   "prospect_id": <cak_prospect_id>,
-  "gift_id": "cookies-4",
   "recipient_name": "<contact full name>",
   "shipping_company": "<cookie_company or omit>",
   "shipping_street": "<cookie_street>",
@@ -266,7 +262,6 @@ If those address fields are blank (CloseAndKeep emails the recipient for shippin
 
 {
   "prospect_id": <cak_prospect_id>,
-  "gift_id": "cookies-4",
   "recipient_name": "<contact full name>",
   "note": "<cookie_note or default>",
   "request_recipient_address": true,
@@ -277,7 +272,7 @@ Default note if cookie_note is blank:
 "Thanks for meeting with us — enjoy these cookies!"
 
 note and recipient_name must not be blank/whitespace.
-gift_id must be cookies-4 or cookies-12.
+Every order is the 4-cookie pack; there is no pack field.
 
 ### 3) Show checkout or monthly success
 
@@ -328,7 +323,6 @@ If the CRM call fails, check:
 - The key starts with `cak_` and was not revoked.
 - You are calling `https://api.closeandkeep.com` (not the website origin).
 - `prospect_id` is the integer from `POST /prospects`.
-- `gift_id` is exactly `cookies-4` or `cookies-12`.
 - `note` is not empty.
 
 ---

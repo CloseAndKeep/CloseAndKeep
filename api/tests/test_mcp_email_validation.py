@@ -62,7 +62,6 @@ def _error(result: dict) -> str:
 def _email_draft(prospect_id: int, **overrides) -> dict:
     return {
         "prospect_id": prospect_id,
-        "gift_id": "cookies-4",
         "recipient_name": "Dana Buyer",
         "note": "Thanks for the demo!",
         "request_recipient_address": True,
@@ -73,7 +72,6 @@ def _email_draft(prospect_id: int, **overrides) -> dict:
 def _ship_draft(prospect_id: int, **overrides) -> dict:
     return {
         "prospect_id": prospect_id,
-        "gift_id": "cookies-4",
         "recipient_name": "Dana Buyer",
         "note": "Thanks for the demo!",
         "shipping_street": "123 Main St",
