@@ -184,11 +184,11 @@ def test_retry_error_event_creates_order(auth_client, stripe_stub, monkeypatch):
     me = auth_client.get("/auth/me").json()
     connection_id = _seed_crm(me["user_id"])
     _enable_auto_order(me["user_id"])
-    monkeypatch.setattr("app.integrations.reminders.send_auto_order_checkout", lambda **_k: None)
+    monkeypatch.setattr("app.integrations.reminders.send_auto_order_started", lambda **_k: None)
 
     with patch(
-        "app.integrations.reminders.create_checkout_session_for_orders",
-        side_effect=RuntimeError("stripe down"),
+        "app.integrations.reminders._create_auto_order",
+        return_value={"status": "error", "reason": "simulated"},
     ):
         failed = _post_stage(auth_client, connection_id, "006RETRYERR", **SHIP_TO)
     assert failed.status_code == 200, failed.text
@@ -265,11 +265,11 @@ def test_retry_scoped_to_owner(auth_client, make_client, stripe_stub, monkeypatc
     me = auth_client.get("/auth/me").json()
     connection_id = _seed_crm(me["user_id"])
     _enable_auto_order(me["user_id"])
-    monkeypatch.setattr("app.integrations.reminders.send_auto_order_checkout", lambda **_k: None)
+    monkeypatch.setattr("app.integrations.reminders.send_auto_order_started", lambda **_k: None)
 
     with patch(
-        "app.integrations.reminders.create_checkout_session_for_orders",
-        side_effect=RuntimeError("stripe down"),
+        "app.integrations.reminders._create_auto_order",
+        return_value={"status": "error", "reason": "simulated"},
     ):
         failed = _post_stage(auth_client, connection_id, "006OWNERRETRY", **SHIP_TO)
     event_id = failed.json()["event_id"]

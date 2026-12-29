@@ -93,12 +93,9 @@ from .shipping_address import (
 )
 from .stripe_payments import (
     _gift_label,
-    close_checkout_before_cancel,
-    create_checkout_session_for_orders,
     ensure_stripe_webhook_configured,
-    fulfill_order_from_checkout_session,
     list_gift_prices,
-    sync_order_payment_from_stripe,
+    log_late_checkout_payment,
 )
 from .web_urls import DEFAULT_NEXT_PATH, web_origin
 
@@ -348,24 +345,14 @@ class GiftOrderResponse(BaseModel):
     address_declined_at: datetime | None = None
 
 
-class GiftOrderCreateResponse(GiftOrderResponse):
-    checkout_url: str | None = None
-
-
 class GiftOrderImportRowError(BaseModel):
     row: int
     message: str
 
 
 class GiftOrderImportResponse(BaseModel):
-    created: list[GiftOrderCreateResponse]
-    # Single Checkout URL covering every imported row that already has an address.
-    batch_checkout_url: str | None = None
+    created: list[GiftOrderResponse]
     errors: list[GiftOrderImportRowError] = []
-
-
-class StripeCheckoutResponse(BaseModel):
-    checkout_url: str
 
 
 class BillingPrefsUpdateRequest(BaseModel):
@@ -1690,7 +1677,7 @@ def delete_api_key(
 
 
 @app.post("/billing/webhook")
-async def stripe_webhook(request: Request, db: Session = Depends(get_db)) -> dict[str, bool]:
+async def stripe_webhook(request: Request) -> dict[str, bool]:
     ensure_stripe_webhook_configured()
     payload = await request.body()
     signature = request.headers.get("Stripe-Signature")
@@ -1704,8 +1691,11 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)) -> dic
         # Raised by construct_event when the request body is not valid JSON.
         raise HTTPException(status_code=400, detail="Invalid Stripe webhook payload.")
 
-    if event["type"] == "checkout.session.completed":
-        fulfill_order_from_checkout_session(event["data"]["object"], db)
+    if event["type"] in {
+        "checkout.session.completed",
+        "checkout.session.async_payment_succeeded",
+    }:
+        log_late_checkout_payment(event["data"]["object"])
 
     return {"received": True}
 
@@ -1985,13 +1975,13 @@ def delete_note_template(
     db.commit()
 
 
-@app.post("/gift-orders", response_model=GiftOrderCreateResponse, status_code=201)
+@app.post("/gift-orders", response_model=GiftOrderResponse, status_code=201)
 def create_gift_order(
     payload: GiftOrderCreateRequest,
     request: Request,
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> GiftOrderCreateResponse:
+) -> GiftOrderResponse:
     _enforce_order_create_rate_limit(request, current_user)
 
     prospect = db.get(ProspectModel, payload.prospect_id)
@@ -2024,10 +2014,7 @@ def create_gift_order(
         db.add(order)
         db.commit()
         db.refresh(order)
-        response = _gift_order_response(
-                order, include_analytics=True
-            )
-        return GiftOrderCreateResponse(**response.model_dump())
+        return _gift_order_response(order, include_analytics=True)
 
     address_values = shipping_address_values(
         parts=parts_from_shipping_payload(payload),
@@ -2047,25 +2034,7 @@ def create_gift_order(
     db.commit()
     db.refresh(order)
 
-    try:
-        checkout_url = create_checkout_session_for_orders(
-            [order],
-            current_user,
-            db,
-            origin=request.headers.get("origin"),
-        )
-    except HTTPException:
-        # Checkout could not be created (e.g. Stripe not configured). Don't leave
-        # behind an unpayable pending order.
-        db.delete(order)
-        db.commit()
-        raise
-
-    db.refresh(order)
-    response = _gift_order_response(
-                order, include_analytics=True
-            )
-    return GiftOrderCreateResponse(**response.model_dump(), checkout_url=checkout_url)
+    return _gift_order_response(order, include_analytics=True)
 
 
 @app.get("/gift-orders/import/template")
@@ -2139,100 +2108,55 @@ async def import_gift_orders_csv(
             },
         )
 
-    created: list[GiftOrderCreateResponse] = []
     staged_orders: list[GiftOrderModel] = []
-    batch_checkout_url: str | None = None
-
-    try:
-        for row in parsed_rows:
-            prospect, _ = _find_or_create_prospect(
-                owner=current_user,
-                name=row.recipient_name,
-                email=row.recipient_email
-                or f"import-{token_urlsafe(8).lower()}@{IMPORT_NO_EMAIL_DOMAIN}",
-                db=db,
+    for row in parsed_rows:
+        prospect, _ = _find_or_create_prospect(
+            owner=current_user,
+            name=row.recipient_name,
+            email=row.recipient_email
+            or f"import-{token_urlsafe(8).lower()}@{IMPORT_NO_EMAIL_DOMAIN}",
+            db=db,
+        )
+        if row.request_recipient_address:
+            token, expires_at = _mint_address_request_token()
+            order = GiftOrderModel(
+                owner_user_id=current_user.id,
+                prospect_id=prospect.id,
+                gift_id=row.gift_id,
+                recipient_name=row.recipient_name,
+                **empty_shipping_address_values(),
+                recipient_email=row.recipient_email,
+                note=row.note,
+                status="no_address",
+                payment_status="pending",
+                address_request_token=token,
+                redeem_code=_mint_redeem_code(db),
+                address_request_expires_at=expires_at,
+                address_request_sent_at=None,
+                address_requested=True,
             )
-            if row.request_recipient_address:
-                token, expires_at = _mint_address_request_token()
-                order = GiftOrderModel(
-                    owner_user_id=current_user.id,
-                    prospect_id=prospect.id,
-                    gift_id=row.gift_id,
-                    recipient_name=row.recipient_name,
-                    **empty_shipping_address_values(),
-                    recipient_email=row.recipient_email,
-                    note=row.note,
-                    status="no_address",
-                    payment_status="pending",
-                    address_request_token=token,
-                    redeem_code=_mint_redeem_code(db),
-                    address_request_expires_at=expires_at,
-                    address_request_sent_at=None,
-                    address_requested=True,
-                )
-            else:
-                order = GiftOrderModel(
-                    owner_user_id=current_user.id,
-                    prospect_id=prospect.id,
-                    gift_id=row.gift_id,
-                    recipient_name=row.recipient_name,
-                    **shipping_address_values(
-                        parts=row.address_parts,
-                        blob=row.shipping_address,
-                    ),
-                    recipient_email=row.recipient_email,
-                    note=row.note,
-                    status="pending_payment",
-                    payment_status="pending",
-                )
-            db.add(order)
-            staged_orders.append(order)
-
-        db.commit()
-        for order in staged_orders:
-            db.refresh(order)
-
-        checkout_by_id: dict[int, str] = {}
-
-        known_address = [
-            o
-            for o in staged_orders
-            if o.status == "pending_payment" and o.shipping_address
-        ]
-
-        if known_address:
-            batch_checkout_url = create_checkout_session_for_orders(
-                known_address,
-                current_user,
-                db,
-                origin=request.headers.get("origin"),
+        else:
+            order = GiftOrderModel(
+                owner_user_id=current_user.id,
+                prospect_id=prospect.id,
+                gift_id=row.gift_id,
+                recipient_name=row.recipient_name,
+                **shipping_address_values(
+                    parts=row.address_parts,
+                    blob=row.shipping_address,
+                ),
+                recipient_email=row.recipient_email,
+                note=row.note,
+                status="pending_payment",
+                payment_status="pending",
             )
-            for order in known_address:
-                db.refresh(order)
-                checkout_by_id[order.id] = batch_checkout_url
+        db.add(order)
+        staged_orders.append(order)
+    db.commit()
 
-        for order in staged_orders:
-            db.refresh(order)
-            response = _gift_order_response(
-                order, include_analytics=True
-            )
-            created.append(
-                GiftOrderCreateResponse(
-                    **response.model_dump(),
-                    checkout_url=checkout_by_id.get(order.id),
-                )
-            )
-    except Exception:
-        # Roll back any orders created for this batch so a failed Stripe setup
-        # does not leave unpaid orphans behind.
-        for order in staged_orders:
-            db_order = db.get(GiftOrderModel, order.id) if order.id else None
-            if db_order:
-                db.delete(db_order)
-        db.commit()
-        raise
-
-    return GiftOrderImportResponse(created=created, batch_checkout_url=batch_checkout_url)
+    return GiftOrderImportResponse(
+        created=[_gift_order_response(order, include_analytics=True) for order in staged_orders]
+    )
 
 
 def _submit_shipping_for_order(
@@ -2308,7 +2232,6 @@ def _decline_gift_order(
             note=order.note,
             already_submitted=True,
         )
-    close_checkout_before_cancel(order, db)
     order.payment_status = "canceled"
     order.status = "canceled"
     record_address_outcome(order, "decline", channel, db)
@@ -2447,27 +2370,6 @@ def decline_redeem_request(code: str, db: Session = Depends(get_db)) -> AddressR
     return _decline_gift_order(order, db, channel="redeem")
 
 
-@app.post("/gift-orders/{order_id}/checkout", response_model=StripeCheckoutResponse)
-def checkout_gift_order(
-    order_id: int,
-    request: Request,
-    current_user: UserModel = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> StripeCheckoutResponse:
-    _enforce_order_create_rate_limit(request, current_user)
-    order = db.get(GiftOrderModel, order_id)
-    if not order or order.owner_user_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Gift order not found.")
-
-    checkout_url = create_checkout_session_for_orders(
-        [order],
-        current_user,
-        db,
-        origin=request.headers.get("origin"),
-    )
-    return StripeCheckoutResponse(checkout_url=checkout_url)
-
-
 @app.get("/gift-orders", response_model=list[GiftOrderResponse])
 def list_gift_orders(
     current_user: UserModel = Depends(get_current_user),
@@ -2517,7 +2419,6 @@ def get_gift_order(
     order = db.get(GiftOrderModel, order_id)
     if not order or order.owner_user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Gift order not found.")
-    order = sync_order_payment_from_stripe(order, db)
     return _gift_order_response(order, include_analytics=True)
 
 
@@ -2633,7 +2534,6 @@ def admin_update_gift_order(
                 detail="Paid orders cannot return to a pre-payment status.",
             )
         if payload.status == "canceled":
-            close_checkout_before_cancel(order, db)
             _clear_address_request_token(order)
         order.status = payload.status
     # Use fields_set so blank strings (stripped to None) still clear the column.

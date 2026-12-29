@@ -8,7 +8,6 @@ from datetime import UTC, datetime
 from secrets import token_urlsafe
 from typing import Any
 
-import stripe
 from fastapi import HTTPException
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
@@ -139,8 +138,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     _tool(
         "confirm_gift_order",
         "Place gift order",
-        "Places the gift order for a draft_id from draft_gift_order. Each draft works once. "
-        "Returns checkout_url, the Stripe page where the seller pays.",
+        "Places the gift order for a draft_id from draft_gift_order. Each draft works once.",
         properties={
             "draft_id": {"type": "string", "description": "draft_id from draft_gift_order"},
         },
@@ -152,8 +150,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     _tool(
         "get_gift_order",
         "Get gift order",
-        "Returns one of the seller's gift orders with its current order and payment status. "
-        "Checks Stripe first, so a payment that just went through is included.",
+        "Returns one of the seller's gift orders with its current order and payment status.",
         properties={
             "order_id": {
                 "type": "integer",
@@ -161,9 +158,8 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             },
         },
         required=["order_id"],
-        # Not read-only: finding a new payment saves it and sends the usual emails.
+        read_only=True,
         idempotent=True,
-        open_world=True,
     ),
     _tool(
         "list_gift_orders",
@@ -192,8 +188,8 @@ SERVER_INSTRUCTIONS = (
     "CloseAndKeep sends cookie gifts to a sales rep's prospects. To send one: "
     "1) find the person with list_prospects, or add them with create_prospect; "
     "2) call draft_gift_order; 3) show the seller the draft summary and get their explicit yes; "
-    "4) call confirm_gift_order. The seller pays on the returned checkout_url, so card "
-    "numbers are never needed in chat. Orders can't be changed or canceled with these tools."
+    "4) call confirm_gift_order. Card numbers are never needed in chat. "
+    "Orders can't be changed or canceled with these tools."
 )
 
 
@@ -325,8 +321,6 @@ def _draft_summary(payload: dict[str, Any], prospect: ProspectModel) -> str:
             f"{payload.get('shipping_street')}, {payload.get('shipping_city')}, "
             f"{payload.get('shipping_state')} {payload.get('shipping_postal_code')}."
         )
-    if not payload.get("request_recipient_address"):
-        lines.append("After confirm you will get a Stripe Checkout link to pay.")
     lines.append("Reply yes to confirm, or change the details.")
     return "\n".join(lines)
 
@@ -378,10 +372,7 @@ class _ToolRequest(Request):
 def _placed_message(*, address_requested: bool) -> str:
     if address_requested:
         return "The recipient has not been emailed yet."
-    return (
-        "The gift is not paid for yet. Paying on the Stripe Checkout link charges the card "
-        "right away, and the gift is then queued."
-    )
+    return "The gift is not paid for yet. The seller finishes the order on the CloseAndKeep website."
 
 
 def confirm_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) -> dict[str, Any]:
@@ -420,7 +411,6 @@ def confirm_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) 
     body = result.model_dump()
     return {
         "order": {k: body[k] for k in ("id", "prospect_id", "gift_id", "recipient_name", "status", "payment_status", "note")},
-        "checkout_url": body.get("checkout_url"),
         "message": _placed_message(address_requested=payload.request_recipient_address),
     }
 
@@ -527,13 +517,6 @@ def get_gift_order(auth: McpAuthContext, args: dict[str, Any], db: Session) -> d
     if not order or order.owner_user_id != auth.user.id:
         raise HTTPException(status_code=404, detail="Order not found.")
 
-    from .stripe_payments import sync_order_payment_from_stripe
-
-    try:
-        order = sync_order_payment_from_stripe(order, db)
-    except (HTTPException, stripe.error.StripeError):
-        # Stripe down or not configured: still answer, from the saved status.
-        logger.exception("Stripe payment sync failed for order_id=%s", order.id)
     return _order_dict(order)
 
 

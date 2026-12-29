@@ -1,15 +1,12 @@
-"""Fulfillment handoff after payment succeeds.
+"""Hands a gift to the people (or, later, the service) that send it.
 
-Payment and fulfillment stay decoupled on purpose:
-
-1. Stripe Checkout + webhook mark the order ``paid`` / ``queued``.
-2. This module is the only place that should talk to a gift vendor later
-   (e.g. a bakery API). Today it only notifies ops by email.
+This module is the only place that should talk to a gift vendor later
+(e.g. a bakery API). Today it only notifies ops by email.
 
 When you add a bakery integration, implement a new provider that submits the
 order to the vendor, stores their id (e.g. on ``admin_notes`` or a dedicated
 column), and advances ``status`` toward ``ordered`` / ``shipped``. Keep that
-logic out of checkout creation and out of the public order API.
+logic out of payments and out of the public order API.
 """
 
 from __future__ import annotations

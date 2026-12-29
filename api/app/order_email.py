@@ -647,33 +647,30 @@ def send_orderer_receipt(
     )
 
 
-def send_auto_order_checkout(
+def send_auto_order_started(
     *,
     to_email: str,
     prospect_name: str,
     gift_label: str,
-    checkout_url: str,
     order_url: str,
 ) -> None:
-    """Notify the owner that CRM auto-order created a Checkout-pending order."""
+    """Tell the owner that a CRM stage started a cookie order that needs their review."""
     to = to_email.strip().lower()
     if not to:
         return
-    subject = f"Complete payment — cookies for {prospect_name}"
+    subject = f"Review your order — cookies for {prospect_name}"
     text_body = (
         f"We automatically started a cookie order for {prospect_name} ({gift_label}).\n\n"
-        f"Complete payment: {checkout_url}\n"
-        f"View order: {order_url}\n"
+        f"Review it: {order_url}\n"
     )
     esc = html.escape
     html_body = (
         "<!DOCTYPE html><html><body style='font-family:system-ui,sans-serif;font-size:14px;line-height:1.5'>"
         f"<p>We automatically started a cookie order for <strong>{esc(prospect_name)}</strong> "
         f"({esc(gift_label)}).</p>"
-        f"<p><a href='{esc(checkout_url)}' style='display:inline-block;padding:10px 16px;"
+        f"<p><a href='{esc(order_url)}' style='display:inline-block;padding:10px 16px;"
         "background:#8B5E3C;color:#fff;text-decoration:none;border-radius:8px'>"
-        "Complete payment</a></p>"
-        f"<p><a href='{esc(order_url)}'>View order</a></p>"
+        "Review order</a></p>"
         "</body></html>"
     )
     _send(
@@ -681,7 +678,7 @@ def send_auto_order_checkout(
         subject=subject,
         text_body=text_body,
         html_body=html_body,
-        context="auto-order-checkout",
+        context="auto-order-started",
     )
 
 
