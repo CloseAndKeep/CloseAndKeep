@@ -28,3 +28,35 @@ export function forgetLoginEmail() {
     // Nothing was stored.
   }
 }
+
+/** A login email waiting for its code. `requestId` ties the code to this browser. */
+export type PendingLogin = { requestId: string; email: string; isSignup: boolean };
+
+const PENDING_KEY = "closeandkeep_pending_login";
+const PENDING_MS = 10 * 60 * 1000;
+
+/** Kept for this tab, because phones can reload the page while the person reads their email. */
+export function savePendingLogin(pending: PendingLogin) {
+  try {
+    window.sessionStorage.setItem(PENDING_KEY, JSON.stringify({ ...pending, sentAt: Date.now() }));
+  } catch {
+    // Storage can be blocked. The code still works until the page is reloaded.
+  }
+}
+
+export function loadPendingLogin(): PendingLogin | null {
+  try {
+    const saved = JSON.parse(window.sessionStorage.getItem(PENDING_KEY) ?? "null");
+    return saved && Date.now() - saved.sentAt < PENDING_MS ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearPendingLogin() {
+  try {
+    window.sessionStorage.removeItem(PENDING_KEY);
+  } catch {
+    // Nothing was stored.
+  }
+}
