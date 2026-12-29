@@ -255,7 +255,7 @@ To place orders from chat without pasting an API key:
 1. Sign up.
 2. Open **Use with AI** (`/developers/ai`) and copy the MCP URL (today: `https://closeandkeep-api.onrender.com/mcp`).
 3. In Claude, ChatGPT, or Cursor, add that URL as a connector / MCP server, then **Connect** and **Allow** on CloseAndKeep.
-4. Ask the AI to send cookies. It shows you the gift, the total and the card. Say yes and it places the order with your saved card. If you have no saved card, you get a link to add one and place the order. Either way, you’re charged when we send the gift, not when you order it. Manage or disconnect under **AI connections**.
+4. Ask the AI to send cookies, to one person or several at once. You don’t need their address: we email each recipient for it once the order is placed. If you have it, give it to the AI. It shows you the gifts, the total and the card. Say yes and it places the order with your saved card. If you change something, it replaces the gifts it set up; if you say no, it cancels them. If you have no saved card, you get a link to add one and place the order. Either way, you’re charged when we send the gift, not when you order it. Manage or disconnect under **AI connections**.
 
 ### AI Helper: Order Cookies (no Connect)
 
