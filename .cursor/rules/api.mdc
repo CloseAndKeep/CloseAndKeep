@@ -39,6 +39,7 @@ alwaysApply: false
 
 ### Failures
 - closeandkeep.com and www both serve the app without a redirect and do not share cookies; any OAuth flow that sets a browser cookie must return to the host it started on.
+- Monthly billing shipped gifts before the month-end charge, so a declined card could not be collected; take payment before an order reaches fulfillment.
 - Ops new-order mail must still send when shipping_address is blank (mark “no address yet”); skipping left authorized CSV/address-request orders invisible to fulfillment.
 - Workbook errors that only mention Google Sheets leave Excel users stuck; for .xlsx say Save As → CSV UTF-8, and say renaming the file to .csv does not convert a workbook.
 - CSV import needs only Name and Email; every row is a cookies-4 order. A Cookies column from an older file is ignored like any unknown column.

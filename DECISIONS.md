@@ -2,7 +2,7 @@
 
 # CloseAndKeep - Technical decisions
 
-Last updated: 2026-12-23
+Last updated: 2026-12-24
 
 ## Architecture direction
 
@@ -102,9 +102,9 @@ Locked behaviors after medium-severity review:
 
 - **Custom fields:** Salesforce Opportunity `Cookie_Note__c` / `Cookie_Company__c` / `Cookie_Street__c` / `Cookie_City__c` / `Cookie_State__c` / `Cookie_Postal_Code__c` (optional `Cookie_Street2__c`); HubSpot deal `cookie_note` / `cookie_company` / `cookie_street` / `cookie_city` / `cookie_state` / `cookie_postal_code` (optional `cookie_street2`). Env-overridable. Legacy `Cookie_Address__c` / `cookie_address` is still read if the split fields are blank.
 - **First OAuth connect** enables `auto_order_enabled` with default pack `cookies-4`.
-- **Auto-order:** uses CRM note (or default thank-you note); street+city+state+ZIP present → `pending_payment` (or monthly queue); blank address → existing address-request flow.
+- **Auto-order:** uses CRM note (or default thank-you note); street+city+state+ZIP present → `pending_payment`; blank address → existing address-request flow.
 - Webhook payloads may include optional `cookie_note`, `cookie_company`, and `cookie_street` / `cookie_city` / `cookie_state` / `cookie_postal_code` (or legacy `cookie_address`).
-- Custom CRMs use API keys + `POST /gift-orders` with `note` and structured shipping fields (no OAuth adapter). Creating an API key unlocks **monthly billing** on Profile (same as Salesforce/HubSpot). Auto-order-on-stage remains OAuth-only; custom CRMs use a Send cookies button.
+- Custom CRMs use API keys + `POST /gift-orders` with `note` and structured shipping fields (no OAuth adapter). Auto-order-on-stage remains OAuth-only; custom CRMs use a Send cookies button.
 
 ## Gift note length (2026-11)
 
@@ -114,3 +114,9 @@ Locked behaviors after medium-severity review:
 
 - Everyone needs an account. The login button, `POST /auth/guest`, and all guest checks are gone.
 - Migration `0033_end_guest_sessions` ends open guest sessions, because without the checks they would act as full accounts. Old guest users and their orders stay so the orders can ship.
+
+## Monthly billing removed (2026-12)
+
+- **Removed:** monthly billing (`owed` orders charged to a saved card at month end), the max spending limit, the setup-mode card save on Profile, the `/billing` page, and the month-end Render cron. Nothing reads or writes `users.billing_mode`, `users.max_spending_cents`, `users.spending_limit_notified_at` or `gift_orders.billing_period` any more. The columns are dropped in a separate, later deploy, because migrations run while the old code is still live.
+- **Why:** gifts shipped before the month-end charge, so a failed charge left us unable to collect. The spending limit only capped that monthly balance.
+- **Next:** every order (single order, CSV import, MCP) moves to one saved-card payment path, built in later PRs. `users.stripe_customer_id` and `users.stripe_default_payment_method_id` are kept for it.
