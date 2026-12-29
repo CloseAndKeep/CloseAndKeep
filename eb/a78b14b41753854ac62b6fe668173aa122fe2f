@@ -1,0 +1,357 @@
+.cursor/rules/api-integrations.mdc
+  s_77a2b553336a11::t_d1b3d4b9343b6c 16
+.cursor/rules/api.mdc
+  s_77a2b553336a11::t_c7770561c1435e 15-19,39-41,44-46,48
+.cursor/rules/parked-bakery-fulfill.mdc
+  s_77a2b553336a11::t_a7171151969969 11
+.cursor/rules/user-guide.mdc
+  s_77a2b553336a11::t_07b8043b64541c 13-15,18-19
+.cursor/rules/web.mdc
+  s_77a2b553336a11::t_13b2e82cf900b2 13,16
+.gitignore
+  s_77a2b553336a11::t_428218aa18ae6b 17-19
+AGENTS.md
+  s_77a2b553336a11::t_221d832b87875c 9-10,12,30
+Architecture.MD
+  s_77a2b553336a11::t_c8a0f71ee7b0a0 13-15,17,19,24-28,31,65,128,158,161-163,167,262-264,266,268,277-278,280-281,283,345,355,358,460,498-502,520-525,530-532,545,549,643-644,659
+DECISIONS.md
+  s_77a2b553336a11::t_6a4efeddabbe4d 5,16,18,20-24,28,38-39,41-48,61,73,94,96,101-133
+README.md
+  s_77a2b553336a11::t_904c405e112191 21,65,78,80-83,89,102,107,110,122
+SoftwareRequirements.MD
+  s_77a2b553336a11::t_5cd5f96fe3a3c5 7,19,28,40,88,91,98-100,105,111,122-133,136-140,142-143,147-148,156,159-160,163-164,166,272,281-282,288,293,418,422,466-469,478,502,504,512,557-558,566
+TaskList.MD
+  s_77a2b553336a11::t_ca254c5a7eea9c 23-24,28-29,31,39,126,170,175-179,243,312,314
+Test.MD
+  s_77a2b553336a11::t_9c04be066eee62 31,50,55,72,78,90-91,96,104,106,108-151,177-178,184,186-191,196,198,200-203,289,395,427-428
+USER_GUIDE.md
+  s_77a2b553336a11::t_1dae30a9efc972 5,11-12,14,18,20-22,27-31,33,37-47,49,51,53-62,93,95,100-102,111-116,121,143,155,173-175,229,238,244,247,256,262,270-271,282,284,286,288,299,302
+ai-helper-order-cookies/INSTRUCTIONS.md
+  s_77a2b553336a11::t_e268a972dc7265 21,42,44
+api/.env.example
+  s_77a2b553336a11::t_a7a1e858a98e2f 12-14,25,28-33,39-41,46,60-62,64,70,89-94
+api/README.md
+  s_77a2b553336a11::t_1b9a6090020945 3,37-38,41-43,47-49,56-61,72,77,79,83-92,99,121-122,126,128-130,132-134,140,142
+api/alembic/versions/0031_google_sign_in.py
+  s_77a2b553336a11::t_3f7ea4670c0987 1-37
+api/alembic/versions/0032_magic_links.py
+  s_77a2b553336a11::t_194e4fb071597f 1-38
+api/alembic/versions/0033_end_guest_sessions.py
+  s_77a2b553336a11::t_35f3f90ee261cd 1-31
+api/alembic/versions/0034_login_codes.py
+  s_77a2b553336a11::t_d7a5a137d2aaa1 1-37
+api/alembic/versions/0035_microsoft_sign_in.py
+  s_77a2b553336a11::t_dfd9a2cd6062fc 1-27
+api/alembic/versions/0036_pending_signups.py
+  s_77a2b553336a11::t_c763eacfe40788 1-39
+api/alembic/versions/0037_clear_monthly_cards.py
+  s_77a2b553336a11::t_24ade30674e87d 1-26
+api/alembic/versions/0038_order_placing.py
+  s_77a2b553336a11::t_e267739cefc709 1-51
+api/alembic/versions/0039_promo_codes.py
+  s_77a2b553336a11::t_b20933e61ffebd 1-41
+api/app/accounts.py
+  s_77a2b553336a11::t_9d97cd2c9cfcec 1,10-11,14-15,18-21,24,27-79
+api/app/address_requests.py
+  s_77a2b553336a11::t_ea40c386df284e 1,3-5,10,18,21-22,24,26-62,72-73,94,99-100
+api/app/analytics.py
+  s_77a2b553336a11::t_38d9ab59555835 15,199-203
+api/app/auth_email.py
+  s_77a2b553336a11::t_268309decf3107 13-14,16-22,24,28-32,34-35,39,43-62
+api/app/cards.py
+  s_77a2b553336a11::t_97f90f6a788634 1-198
+api/app/charges.py
+  s_77a2b553336a11::t_fcd8ec89dcd7c5 1-523
+api/app/config.py
+  s_77a2b553336a11::t_4babc3604065a0 29-32,39-40,72-78,83-89,91-92,104,114-119,195,197-198,205-209
+api/app/csv_import.py
+  s_77a2b553336a11::t_63786e22a7ed67 13,18,40,44,49-52,264-265,268,277-278,289,299,301,312,467,474
+api/app/dashboard.py
+  s_77a2b553336a11::t_67ff8f2f34bb51 1,12,18,96,104
+api/app/dev_seed.py
+  s_77a2b553336a11::t_5a8bff5eb80ffa 5-8
+api/app/fulfillment.py
+  s_77a2b553336a11::t_75486322bfda81 1,3-4,9,120-121,146,162
+api/app/google_auth.py
+  s_77a2b553336a11::t_2dcd53c37918f5 1-151
+api/app/integrations/reminders.py
+  s_77a2b553336a11::t_2b1a822f735739 15,25,29,35,67-69,124,150,152-154,178,195,203,215,226,228,230-232,343-352,359,362-363,476
+api/app/jobs/address_request_followups.py
+  s_77a2b553336a11::t_4f37d892d2907e 1,3-4,20,25,105-111,114-115,127,129-130,132-134
+api/app/jobs/notify_dead_letters.py
+  s_77a2b553336a11::t_03f446c909d444 24,87-88
+api/app/magic_link.py
+  s_77a2b553336a11::t_767cc3a79294b7 1-176
+api/app/main.py
+  s_77a2b553336a11::t_fdc6b2f2e42535 3-5,11-21,24,26-27,30-53,65-67,81-90,96,121-130,132,136,138,180,182-183,186-187,191-193,196-198,201-202,205-206,316-317,384-392,401-403,411-464,466-483,605,656-679,831-839,847,867,881,896,927-930,962-966,976-977,1010-1014,1021-1022,1046,1048,1050,1054-1069,1076-1087,1101,1143,1163-1166,1170,1173-1189,1191-1201,1203,1205,1207-1215,1219-1234,1237-1258,1261-1263,1268-1286,1289,1291-1301,1304-1306,1308,1310-1336,1339,1342-1349,1352-1363,1366-1370,1373-1392,1396-1441,1443-1451,1454-1604,1614-1615,1640-1643,1646,1661-1662,1665-1669,1672-1674,1677-1701,1772-1776,2056,2062-2063,2065-2069,2071-2075,2081-2085,2088,2091,2094-2098,2100,2103-2129,2131-2156,2158-2169,2171,2173-2276,2318,2320,2351-2373,2375-2377,2379-2382,2422,2433-2434,2440,2470,2616,2620,2636-2723,2768-2769,2782,2798-2800,2804-2806,2809-2815,2817-2823,2843-2847,2852,2855,2857-2862,2891-2892,2896-2897,2942,3055,3067
+api/app/mcp_oauth.py
+  s_77a2b553336a11::t_9e686f6cc6e4cc 74
+api/app/mcp_tools.py
+  s_77a2b553336a11::t_ca5a17f676a59e 1-6,17,22-24,27-37,124-127,140,152-155,157,162-165,168-175,177-178,185,193,222-229,272,274,347-354,369-373,375-376,378-380,382-383,394-404,409,418-419,463-475,477-478,482-483,488-508,510-515,520-543,709-715
+api/app/microsoft_auth.py
+  s_77a2b553336a11::t_f89a2f3d324e08 1-205
+api/app/models.py
+  s_77a2b553336a11::t_3e17b77e76909c 3,14-21,27,29,36,54-96,208-218,243-246,251,253-260
+api/app/money.py
+  s_77a2b553336a11::t_11de8ab1353cbf 1-7
+api/app/notify_dead_letter.py
+  s_77a2b553336a11::t_3b449e635c7f0a 21-23,65
+api/app/oidc.py
+  s_77a2b553336a11::t_df503dbd2902d1 1-121
+api/app/order_email.py
+  s_77a2b553336a11::t_24fea892af4d87 402,408,474,498-500,650,655,657,661,664,671,673,681,891,899,908
+api/app/orders.py
+  s_77a2b553336a11::t_cdab7bb3b60c84 1-185
+api/app/pending_signup.py
+  s_77a2b553336a11::t_a84c6866b747a5 1-91
+api/app/promo_codes.py
+  s_77a2b553336a11::t_9ec114b12682c9 1-66
+api/app/session_store.py
+  s_77a2b553336a11::t_d00b88f322c108 1,5,9,17-18,22,38-44,46,48,68-70,80,85-98
+api/app/stripe_payments.py
+  s_77a2b553336a11::t_c3a7ffa450bfa4 1,11,14-16,109-121,131-134,138,148,161-162,164,173,179,196-206,212-213,215-216,218,221,223
+api/app/web_urls.py
+  s_77a2b553336a11::t_4affd49afbc6ed 1-41
+api/requirements.txt
+  s_77a2b553336a11::t_3c3454792472e5 13-14
+api/tests/conftest.py
+  s_77a2b553336a11::t_051c3182e8c911 36,39,42,44-47,67-77,115,122-153,155-164,166,169-216,218,220-221,223-245,247-250,252-265,274-275,295-297,302-310,338-340,343,345,347-348,351-352,356-365,381-382,387-453,507-522,527,564,571-580
+api/tests/test_address_analytics.py
+  s_77a2b553336a11::t_c68486ff978e17 7,23,25,31,33,81,83,102,105-107,121,123,128,161,164
+api/tests/test_address_request.py
+  s_77a2b553336a11::t_9e4c6fb40287bf 1,5,20,25,28-30,35,38,42,49,52,66,89,92,105,108-110,127-128,130-131,145,147-148,152,154,162-164,187-189,202,208-209,211-212,219-221,225,227-228,237-239,261,264-265,284,294,325,351-352,354-355,362-367,389,404,410,430,444,467,475-479,482,485-489,492,500,502,504-520,522-524,526-529,531-533,536-539,541-548
+api/tests/test_address_request_resend.py
+  s_77a2b553336a11::t_e43757ade7a5f3 1,7,10,13,23,29,33-35,78-80,89,91-103,106-107,109-115,117-119,122-125
+api/tests/test_admin_fulfillment.py
+  s_77a2b553336a11::t_11f7e502f699e1 5-11,144,255-256,263,268-269,274-275
+api/tests/test_auth.py
+  s_77a2b553336a11::t_2a8566b9d5eb4a 1,3,8,10,13,16-18,20-21,24-25,27-35,38-41,44-48,51-54,119,122-124,127-128,132-134,141-144
+api/tests/test_auto_order_junk.py
+  s_77a2b553336a11::t_3471413178f996 132,199,314,343
+api/tests/test_charges.py
+  s_77a2b553336a11::t_472fa7ed0fa1f9 1-662
+api/tests/test_csv_import.py
+  s_77a2b553336a11::t_9b8e317697017e 27,31,42,53,60-62,67,73,78-79,82-83,86,91-92,155,172,174
+api/tests/test_csv_parse.py
+  s_77a2b553336a11::t_581589c1f91500 17,22,39,41,46,49,52-58,61-62,153-154,157,164,173,181,193,204,208,215,248,278,305-312
+api/tests/test_dashboard_attention.py
+  s_77a2b553336a11::t_298c3d7e5aa5ad 1,75,78-79,88,96,98,132-133,149,176-177,184,186,204-205
+api/tests/test_dashboard_close_rates.py
+  s_77a2b553336a11::t_b5f7ce364851a0 62,64-65
+api/tests/test_dev_login.py
+  s_77a2b553336a11::t_f7669b8a8b3ad9 1-80
+api/tests/test_gift_orders.py
+  s_77a2b553336a11::t_b2887ea5360048 71,81,167-168,210-211
+api/tests/test_google_sign_in.py
+  s_77a2b553336a11::t_f88e302cf981f9 1,3-4,9-55,57,60-61,64-65,68-72,75-76,78-85,87-89,91-103,105-147,150-151,154-162,165-166,169-172,175-177,180,183-193,196-198,201-208,211-213,216-230,232,235-239,242-244,247-250,253-256,259-275,278-284,287-290,292-373,375-474,476-477,479,482-485,488-494,497-500,503-508,511-512,514-517,520-523,526-531,534-541,544-555,558-559,561-590,593-597,600-602
+api/tests/test_health_gifts.py
+  s_77a2b553336a11::t_260753cd0c5531 36,38
+api/tests/test_magic_link.py
+  s_77a2b553336a11::t_e81e014072a35f 1,5-6,8-13,15,17,20-25,28-35,38-39,42-44,47,50-58,61-65,68,71-79,82-86,89-91,93-95,98-103,106-111,114,117-123,125-131,134-139,141-144,147-152,155-160,163-168,170-171,174-182,185,188-192,195-196,199-200,203-209,212-222,225-230,232-352
+api/tests/test_mcp_connect.py
+  s_77a2b553336a11::t_246339b19424b6 204-207,216,226,240,259
+api/tests/test_mcp_email_validation.py
+  s_77a2b553336a11::t_76a868442c44fd 10,182-188,191
+api/tests/test_mcp_order_messages.py
+  s_77a2b553336a11::t_97a8b8b228bba6 1,6-16,20-22,25,37,39,42-43,52-53,56-58,61-63,66-68,71-123,125,128-133,135-218
+api/tests/test_mcp_search.py
+  s_77a2b553336a11::t_aef095a29eaddb 174,176,178
+api/tests/test_mcp_tool_errors.py
+  s_77a2b553336a11::t_d7bbb76ea93b30 92,99-103,116,222,259,261-275
+api/tests/test_mcp_tool_metadata.py
+  s_77a2b553336a11::t_c7ed10eeb3e62a 8-9,18,69-72,76,79-81,91
+api/tests/test_medium_hardening.py
+  s_77a2b553336a11::t_77762ba7ee21ce 1,44
+api/tests/test_microsoft_sign_in.py
+  s_77a2b553336a11::t_04ac64b73df9d7 1-379
+api/tests/test_notify_dead_letter.py
+  s_77a2b553336a11::t_b899c87ec92fb9 7,89,100-122
+api/tests/test_order_form.py
+  s_77a2b553336a11::t_ec30feda8ac3a1 1,5,8-9,11,14-16,18-21,25-26,28-34,37-40,43-53,56-59,62-63,66-71,74-76,78-81,84-89,92-95,97-98,101-109,112-117,120-123,125-133,137,139-142,145-148,150-161,165,167-168,171-172,174-178,180-182,185-192,194-196,198-203,206-207,209-213
+api/tests/test_payment_webhook.py
+  s_77a2b553336a11::t_7263647d46704c 1-80
+api/tests/test_pending_signup.py
+  s_77a2b553336a11::t_2d98997cac1c46 1-134
+api/tests/test_promo_codes.py
+  s_77a2b553336a11::t_bfe4b40f8cfa06 1,5,9-10,12,15-26,28,31-39,41,44,49,52-56,59-60,63-64,66,69-80,83-86,89-90,92-95,97-102,105-121,124-125,127,129-139,142-143,145,147,150-153,155-156,158-159,162-164,167-171,174-209,211-226,229-244
+api/tests/test_regift_policy.py
+  s_77a2b553336a11::t_cf19aac9041283 40,52-67,77,96,157,186-187,190-191,193,267-268,271-272,274
+api/tests/test_review.py
+  s_77a2b553336a11::t_373447ef095391 1,8-17,19-27,31-35,37-39,44-48,51-53,56,59,62-64,66-71,74-78,80-84,87-93,96-99,101-103,106-114,117-119,121-126,129-130,132,134-138,140-146,148-150,153,156-159,162-168,171-172,174-178,180,182-196,199-201,203-209,211-215,217-220,222-225,228-231,234-240,243-244,246-248,250-253,256,259-263,266-279,282-283,285-290,293-299,301-302,305-306,308-311,314,317-318,320-324,326-328,330-337
+api/tests/test_saved_cards.py
+  s_77a2b553336a11::t_3a42bea1225f03 1-147
+api/tests/test_session.py
+  s_77a2b553336a11::t_add19b095a210b 1,26,30-37,40,44-80
+api/tests/test_single_pack.py
+  s_77a2b553336a11::t_86449349550ec6 1-41
+api/tests/test_stage_recipes.py
+  s_77a2b553336a11::t_6178817974f3ed 50,69,71,114,123-125,139,142,156-157,164,170,190,199,228,279,298,366,391,414
+docs/ai-helper-order-cookies.md
+  s_77a2b553336a11::t_c42378d65a1e79 3,26,45,63
+docs/bakery-fulfill-later.md
+  s_77a2b553336a11::t_b97fc824743d9c 21,24,31-32,37-38,50,52,54,80
+docs/google-sign-in.md
+  s_77a2b553336a11::t_f9c2d574c9fcd4 1-88
+docs/mcp-orders.md
+  s_77a2b553336a11::t_51b6033add2a17 15,30-32,34-36,40,42-43,94,106-107,114-115,122,151,167,194,197,247-248,253,275-276
+docs/microsoft-sign-in.md
+  s_77a2b553336a11::t_0d4f3a0bf52176 1-63
+docs/next-feature-brief.md
+  s_77a2b553336a11::t_6bb2198335b1ad 10-11,23,27,35,37,46,70,72
+render.yaml
+  s_77a2b553336a11::t_add38e5daa3f43 38,62-63,68-77,124,127-128,130
+web/README.md
+  s_77a2b553336a11::t_57a85eeb294608 14,19,29
+web/app/(admin)/admin/orders/[id]/page.tsx
+  s_77a2b553336a11::t_bdf19d71d3e1bc 6,18,36-41,58-63,197-198,263-264,300-302,322
+web/app/(admin)/admin/page.tsx
+  s_77a2b553336a11::t_08c731d4302428 5,9,27-36,48,52,54-55,63,84-88,101,112,133,139,146,199,203,205-218
+web/app/(admin)/admin/promo-codes/page.tsx
+  s_77a2b553336a11::t_1c32d74f4dfcdc 1-201
+web/app/(dashboard)/analytics/page.tsx
+  s_77a2b553336a11::t_6b526a03756d5d 5,128,132,237
+web/app/(dashboard)/dashboard/page.tsx
+  s_77a2b553336a11::t_36a2ca682bc182 5,8,69,73,88,97,101,133,162,164
+web/app/(dashboard)/integrations/integrations-client.tsx
+  s_77a2b553336a11::t_a43b060bb63d84 208,233-234
+web/app/(dashboard)/orders/[id]/page.tsx
+  s_77a2b553336a11::t_aef7edcf6b1cc4 5-6,10-11,32-35,104-108,115,118-119,126,128-130,132-134,136-138,140-141,145,151,185-186,192,200-207
+web/app/(dashboard)/orders/import/page.tsx
+  s_77a2b553336a11::t_122b9fd50f63cc 4,105,111-112,138,153-154,161-162,165-167,213
+web/app/(dashboard)/orders/new/page.tsx
+  s_77a2b553336a11::t_176a37a911c916 6-8,14
+web/app/(dashboard)/orders/page.tsx
+  s_77a2b553336a11::t_734cbb59aabed6 4-7,11-12,22,24,39-47,101,105,110-114,122,144,150,164,183,185,189,218,220-221,223-230
+web/app/(dashboard)/profile/card/page.tsx
+  s_77a2b553336a11::t_1cddc914d942d9 1-8
+web/app/(dashboard)/profile/card/profile-card-form.tsx
+  s_77a2b553336a11::t_610d149781471a 1-84
+web/app/(dashboard)/profile/page.tsx
+  s_77a2b553336a11::t_e294020a4da722 3,5-6,9,18-19,269-285,291-293,295,297,309,319
+web/app/(dashboard)/prospects/[id]/page.tsx
+  s_77a2b553336a11::t_f8ccfc5e7616aa 6,93-94,98
+web/app/(dashboard)/prospects/page.tsx
+  s_77a2b553336a11::t_0ec37c6c96d591 5,122,126,238,242
+web/app/(dashboard)/review/[orders]/approve-charge.tsx
+  s_77a2b553336a11::t_b8d3beb51fa85f 1-73
+web/app/(dashboard)/review/[orders]/page.tsx
+  s_77a2b553336a11::t_9c9dfeb3d028a7 1-11
+web/app/(dashboard)/review/[orders]/review-order.tsx
+  s_77a2b553336a11::t_380eb4e78087eb 1-248
+web/app/(marketing)/developers/ai/page.tsx
+  s_77a2b553336a11::t_02b1d09e4b66ad 26,59,69-70,92-95,98,121,170-172,180,258-259
+web/app/(marketing)/page.tsx
+  s_77a2b553336a11::t_dd99443bee0bb3 76,135-136
+web/app/(marketing)/pricing/layout.tsx
+  s_77a2b553336a11::t_786d091e652cb3 6,14
+web/app/(marketing)/pricing/page.tsx
+  s_77a2b553336a11::t_cad604df7f56a7 24-25,31,41,50,60
+web/app/(marketing)/privacy/page.tsx
+  s_77a2b553336a11::t_8886532f121bfa 25,50-63,72-75,123-124,126-127,232-233,264,308-311,325
+web/app/(marketing)/roi/page.tsx
+  s_77a2b553336a11::t_499830eb1fbd1a 80
+web/app/(marketing)/support/page.tsx
+  s_77a2b553336a11::t_7f5396732a3c3b 44,54-56
+web/app/(marketing)/terms/page.tsx
+  s_77a2b553336a11::t_4a5b83dcc38d13 25,88,91-107,113,118,123-127,137-138
+web/app/llms.txt/route.ts
+  s_77a2b553336a11::t_1e85146b572aad 12,19
+web/app/login/layout.tsx
+  s_77a2b553336a11::t_8d916758479b0d 5
+web/app/login/link/page.tsx
+  s_77a2b553336a11::t_b6d1a7eb4b29bb 3,5,8-9,11-21,24-36,41,44-45,47-58,69-71,73-79,82-87,89-116
+web/app/login/page.tsx
+  s_77a2b553336a11::t_f3ca2b9af68877 3,5-6,9-10,13-15,28-30,34,36,38,40,43-44,46,56,58,60,62,66-68,70,72
+web/app/oauth/mcp/authorize/page.tsx
+  s_77a2b553336a11::t_bb715e04a7d188 79,174-175
+web/app/signup/layout.tsx
+  s_77a2b553336a11::t_93ba4f254abf6b 5-8
+web/app/signup/page.tsx
+  s_77a2b553336a11::t_9af074313c6bbe 1,4,13
+web/components/admin/charge-card.tsx
+  s_77a2b553336a11::t_8c434edb0950c2 1-130
+web/components/auth/account-details-fields.tsx
+  s_77a2b553336a11::t_14edc85217ac3d 1-48
+web/components/auth/auth-guard.tsx
+  s_77a2b553336a11::t_f20c5e3117ae3a 5,21
+web/components/auth/login-code-form.tsx
+  s_77a2b553336a11::t_14b0760cdc4b07 1-87
+web/components/auth/magic-link-form.tsx
+  s_77a2b553336a11::t_5b37bef524f4e9 1-104
+web/components/auth/provider-account-row.tsx
+  s_77a2b553336a11::t_4f70c091f95782 1-103
+web/components/auth/provider-sign-in-buttons.tsx
+  s_77a2b553336a11::t_b574173041cc71 1-99
+web/components/auth/signup-details-form.tsx
+  s_77a2b553336a11::t_1ac57e3f424740 3,5-9,11-15,17-20,22-23,27-30,32-35,37-43,47,49-66,68-75,77-83,85-94,96-114
+web/components/dashboard/expired-address-requests.tsx
+  s_77a2b553336a11::t_9cd012d7fd56c8 8,18-19,23,27-31,36,44-45,47,50,56,58-59,67,69,71-72,76,79,82-84
+web/components/dashboard/needs-you-today.tsx
+  s_77a2b553336a11::t_c09c27ce435614 29-30,114
+web/components/integrations/stage-recipes.tsx
+  s_77a2b553336a11::t_f44098c39e0adb 50-51,59,80
+web/components/layout/admin-shell.tsx
+  s_77a2b553336a11::t_23179bb18a65c2 5,12,39-42,62
+web/components/layout/app-shell.tsx
+  s_77a2b553336a11::t_c9eaeb9b6e4013 101,152-153
+web/components/layout/marketing-shell.tsx
+  s_77a2b553336a11::t_831d6873d0550b 35
+web/components/orders/gift-order-form.tsx
+  s_77a2b553336a11::t_28c03c4d1afadb 3-15,17,33-35,50-64,69-73,75,87-115,117-123,126-128,130-132,134-146,149-163,165-169,173-174,176-181,184,197-211,213-226,228-231,234-244,265,267-287
+web/components/orders/new-order-link.tsx
+  s_77a2b553336a11::t_cb14980e6b616a 1-19
+web/components/orders/order-placed.tsx
+  s_77a2b553336a11::t_e8f37e21369c6f 1-22
+web/components/orders/order-summary.tsx
+  s_77a2b553336a11::t_7d1d7451e420a0 1-45
+web/components/orders/placing-note.tsx
+  s_77a2b553336a11::t_9fac8fe3bd8c52 1-2,4-9
+web/components/orders/promo-code.tsx
+  s_77a2b553336a11::t_2f3fd9f0ffbae2 1-81
+web/components/payment/card-form.tsx
+  s_77a2b553336a11::t_eb81bed7db8d68 1-170
+web/components/payment/payment.tsx
+  s_77a2b553336a11::t_36e7e02dec9d17 1-127
+web/components/payment/saved-card.tsx
+  s_77a2b553336a11::t_2905ade539c4c3 4,7,9-16,20-22,25-41,44-48,50,54-90
+web/lib/card-pages.ts
+  s_77a2b553336a11::t_0f3f9639714ddd 1-42
+web/lib/gift-catalog.ts
+  s_77a2b553336a11::t_b146c5ab8a2bd7 8-11
+web/lib/gifts.ts
+  s_77a2b553336a11::t_fa0a866130ad73 19-26,32
+web/lib/magic-link.ts
+  s_77a2b553336a11::t_f0fba531d1ada6 1-62
+web/lib/order-status.ts
+  s_77a2b553336a11::t_3969ac7971f289 1-27
+web/lib/provider-sign-in.ts
+  s_77a2b553336a11::t_31a19b4c058095 1-50
+web/lib/utils.ts
+  s_77a2b553336a11::t_4de77bab2bb6af 24-27
+web/middleware.ts
+  s_77a2b553336a11::t_b0ccc1d5f719f4 3,14,18-19,22-25,27-44,64
+web/next.config.mjs
+  s_77a2b553336a11::t_dfea1d8ae4dcca 74-78
+web/package-lock.json
+  s_77a2b553336a11::t_51db2bcdcb93c4 12-13,522-544
+web/package.json
+  s_77a2b553336a11::t_3a258a86e84e77 13-14
+web/public/ai-helper-order-cookies/INSTRUCTIONS.txt
+  s_77a2b553336a11::t_93e22f1d27f8dd 22,43,45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "eba78b14b41753854ac62b6fe668173aa122fe2f",
+  "prompts": {},
+  "sessions": {
+    "s_77a2b553336a11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "84bcc3fc-0559-4661-b059-0b5d5a48e7f2",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
