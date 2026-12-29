@@ -46,6 +46,7 @@ See `.env.example` for the full list. Important knobs:
 | `CSV_IMPORT_MAX_BYTES` / `CSV_IMPORT_MAX_ROWS` | Upload caps (defaults 256 KiB / 100 rows) |
 | `ADDRESS_REQUEST_TTL_DAYS` | Public address-link lifetime (default 7) |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Sign in with Google; setup in `docs/google-sign-in.md` |
+| `MICROSOFT_CLIENT_ID` / `MICROSOFT_CLIENT_SECRET` | Sign in with Microsoft; setup in `docs/microsoft-sign-in.md`. The secret expires |
 | `STRIPE_*` | Secret key, webhook secret, default / per-pack price IDs |
 | `RESEND_*` / `ORDER_NOTIFICATION_TO` | Internal new-order email |
 
@@ -55,8 +56,9 @@ See `.env.example` for the full list. Important knobs:
 
 - `POST /auth/verify-email`, `POST /auth/resend-verification`, `POST /auth/logout`, `GET /auth/me`
 - `POST /auth/magic-link` — emails a one-time login link and 6-digit code; `POST /auth/magic-link/confirm` uses the link and `POST /auth/magic-link/code` uses the code (both create the account if needed)
-- `GET /auth/google/start` — redirects to Google; `GET /auth/google/callback` — signs in and redirects to web
-- `POST /auth/google/link` — signed-in user connects Google (returns the Google URL); `POST /auth/google/disconnect` removes it. Both need a login in the last 5 minutes
+- `{provider}` is `google` or `microsoft`
+- `GET /auth/{provider}/start` — redirects to the provider; `GET /auth/{provider}/callback` — signs in and redirects to web
+- `POST /auth/{provider}/link` — signed-in user connects the provider (returns its URL); `POST /auth/{provider}/disconnect` removes it. Both need a login in the last 5 minutes
 
 **Catalog / health**
 
