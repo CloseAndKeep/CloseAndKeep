@@ -8,7 +8,6 @@ from conftest import make_order_payload
 def _request_payload(prospect_id: int, **overrides) -> dict:
     payload = {
         "prospect_id": prospect_id,
-        "gift_id": "cookies-4",
         "recipient_name": "Dana Buyer",
         "note": "Thanks for the great meeting!",
         "request_recipient_address": True,

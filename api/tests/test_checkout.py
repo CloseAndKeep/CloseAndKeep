@@ -12,8 +12,8 @@ import stripe
 from conftest import make_order_payload
 
 
-def _create_order(auth_client, prospect_id, gift_id="cookies-4"):
-    resp = auth_client.post("/gift-orders", json=make_order_payload(prospect_id, gift_id))
+def _create_order(auth_client, prospect_id):
+    resp = auth_client.post("/gift-orders", json=make_order_payload(prospect_id))
     assert resp.status_code == 201, resp.text
     return resp.json()
 
@@ -26,7 +26,7 @@ def test_order_create_starts_checkout_with_correct_price(
 ):
     monkeypatch.setenv("STRIPE_PRICE_COOKIES_4", "price_cookies_4")
 
-    body = _create_order(auth_client, prospect_id, gift_id="cookies-4")
+    body = _create_order(auth_client, prospect_id)
 
     # The order is created but not yet paid or queued.
     assert body["payment_status"] == "pending"
@@ -174,12 +174,6 @@ def test_order_create_rolls_back_when_stripe_not_configured(
     listing = auth_client.get("/gift-orders")
     assert listing.status_code == 200
     assert listing.json() == []
-
-
-def test_checkout_rejects_unknown_gift(auth_client, prospect_id, stripe_stub):
-    resp = auth_client.post("/gift-orders", json=make_order_payload(prospect_id, "cookies-999"))
-    assert resp.status_code == 400
-    assert stripe_stub.session_create_calls == []
 
 
 def test_checkout_rejects_already_paid_order(auth_client, prospect_id, stripe_stub):

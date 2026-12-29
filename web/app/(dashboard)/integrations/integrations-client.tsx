@@ -205,7 +205,7 @@ export function IntegrationsClient() {
     <>
       <PageHeader
         title="Integrations"
-        description="Connect Salesforce or HubSpot so matching deal stages create cookie orders from your CRM Cookie Note and street / city / state / ZIP fields (or send a reminder if auto-order is off). Use stage recipes to send a 4-pack after a demo and a 12-pack on Closed Won."
+        description="Connect Salesforce or HubSpot so matching deal stages create cookie orders from your CRM Cookie Note and street / city / state / ZIP fields (or send a reminder if auto-order is off). Use stage recipes to choose which stages send cookies."
       />
 
       {error ? (
@@ -230,8 +230,8 @@ export function IntegrationsClient() {
               <h2 className="text-lg font-semibold text-espresso">{provider.label}</h2>
               <p className="mt-1 text-sm text-stone-600">
                 When a {provider.objectLabel} moves to a stage in your recipes (defaults:{" "}
-                <strong>Demo Completed</strong> → 4 cookies, <strong>Closed Won</strong> → 12
-                cookies, <strong>Renewal</strong> → 4 cookies), Close&nbsp;&amp;&nbsp;Keep reads
+                <strong>Demo Completed</strong>, <strong>Closed Won</strong>, and{" "}
+                <strong>Renewal</strong>; each sends 4 cookies), Close&nbsp;&amp;&nbsp;Keep reads
                 your CRM <strong>Cookie Note</strong> and street / city / state / ZIP fields and
                 auto-creates an order (enabled when you first connect). If auto-order is off, you
                 get a reminder email instead.
