@@ -28,8 +28,7 @@ export default function PricingPage() {
       <div className="mt-12 rounded-3xl border border-stone-200/90 bg-white/90 p-8 shadow-sm">
         <h2 className="font-display text-2xl text-espresso">Per order</h2>
         <p className="mt-2 text-sm text-stone-500">
-          Choose how many cookies to send; you pay that amount once via Stripe when you
-          submit the order.
+          You pay once via Stripe when you submit the order.
         </p>
         <ul className="mt-8 space-y-3">
           {packs.map((pack) => (

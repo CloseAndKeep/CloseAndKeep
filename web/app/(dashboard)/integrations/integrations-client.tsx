@@ -205,7 +205,7 @@ export function IntegrationsClient() {
     <>
       <PageHeader
         title="Integrations"
-        description="Connect Salesforce or HubSpot so matching deal stages create cookie orders from your CRM Cookie Note and street / city / state / ZIP fields (or send a reminder if auto-order is off). Use stage recipes to send a 4-pack after a demo and a 12-pack on Closed Won."
+        description="Connect Salesforce or HubSpot so matching deal stages create cookie orders from your CRM Cookie Note and street / city / state / ZIP fields (or send a reminder if auto-order is off). Use stage recipes to choose which stages send cookies."
       />
 
       {error ? (

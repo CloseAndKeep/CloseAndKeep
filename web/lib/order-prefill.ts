@@ -19,19 +19,11 @@ function firstParam(params: URLSearchParams, key: string): string {
 }
 
 function resolveGiftId(params: URLSearchParams): string {
-  const giftId = firstParam(params, "gift_id");
-  if (giftId && cookiePacks.some((p) => p.id === giftId)) {
-    return giftId;
-  }
-  const pack = firstParam(params, "pack");
-  if (pack === "12" || pack === "cookies-12") {
-    return "cookies-12";
-  }
-  if (pack === "4" || pack === "cookies-4" || !pack) {
-    return cookiePacks[0]?.id ?? "cookies-4";
-  }
-  // Unknown pack → default 4-pack
-  return cookiePacks[0]?.id ?? "cookies-4";
+  // `pack` is a cookie count or gift id; an unknown value (such as an old pack=12 link)
+  // uses the first pack.
+  const wanted = firstParam(params, "gift_id") || firstParam(params, "pack");
+  const pack = cookiePacks.find((p) => p.id === wanted || String(p.cookieCount) === wanted);
+  return (pack ?? cookiePacks[0]).id;
 }
 
 function truthy(value: string): boolean {
