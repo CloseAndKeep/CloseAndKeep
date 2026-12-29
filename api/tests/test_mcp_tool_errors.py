@@ -61,7 +61,6 @@ def error(mcp):
 def _draft(prospect_id, **overrides):
     return {
         "prospect_id": prospect_id,
-        "gift_id": "cookies-4",
         "recipient_name": "Dana Buyer",
         "note": "Thanks for the demo!",
         "shipping_street": "123 Main St",
@@ -93,7 +92,7 @@ def _count(model_name):
         ("get_gift_order", {"order_id": None}, "Missing required field: order_id."),
         (
             "draft_gift_order",
-            {"gift_id": "cookies-4", "recipient_name": "Dana", "note": "Hi"},
+            {"recipient_name": "Dana", "note": "Hi"},
             "Missing required field: prospect_id.",
         ),
         ("create_prospect", {}, "Missing required fields: name, email."),
@@ -113,7 +112,7 @@ def _count(model_name):
         ),
         (
             "draft_gift_order",
-            {"prospect_id": "abc", "gift_id": "cookies-4", "note": 5, "zip": "62704"},
+            {"prospect_id": "abc", "note": 5, "zip": "62704"},
             "Missing required field: recipient_name. Unknown field: zip. "
             "prospect_id must be a whole number. note must be a string.",
         ),
@@ -147,10 +146,6 @@ def test_unknown_tool_message_is_unchanged(error):
 def test_handler_http_errors_are_unchanged(error, prospect_id):
     assert error("get_gift_order", {"order_id": 999999}) == "Order not found."
     assert error("draft_gift_order", _draft(999999)) == "Prospect not found."
-    assert (
-        error("draft_gift_order", _draft(prospect_id, gift_id="cake"))
-        == "Unknown gift_id. Use cookies-4 or cookies-12."
-    )
 
 
 # --- Unexpected failures -----------------------------------------------------
@@ -263,3 +258,17 @@ def test_out_of_range_limit_is_still_clamped(ok, prospect_id, limit, expected):
         draft = ok("draft_gift_order", _draft(prospect_id))
         ok("confirm_gift_order", {"draft_id": draft["draft_id"]})
     assert len(ok("list_gift_orders", {"limit": limit})["orders"]) == expected
+
+
+def test_draft_ignores_a_gift_id(mcp, ok):
+    from app.mcp_tools import TOOL_DEFINITIONS
+
+    prospect = ok("create_prospect", {"name": "Pat Buyer", "email": "pat@example.com"})
+    draft_tool = next(tool for tool in TOOL_DEFINITIONS if tool["name"] == "draft_gift_order")
+    assert "gift_id" not in draft_tool["inputSchema"]["properties"]
+
+    draft = ok("draft_gift_order", _draft(prospect["id"]) | {"gift_id": "cookies-12"})
+    assert "4-pack" in draft["summary"]
+
+    confirmed = ok("confirm_gift_order", {"draft_id": draft["draft_id"]})
+    assert confirmed["order"]["gift_id"] == "cookies-4"

@@ -18,7 +18,6 @@ type MeResponse = {
   google_connected: boolean;
   billing_mode?: "per_order" | "monthly";
   auto_order_enabled?: boolean;
-  auto_order_gift_id?: string | null;
   has_payment_method?: boolean;
   crm_connected?: boolean;
   has_api_key?: boolean;
@@ -559,18 +558,7 @@ export default function ProfilePage() {
                   checked={Boolean(me.auto_order_enabled)}
                   disabled={billingLoading}
                   onChange={(event) => {
-                    if (event.target.checked) {
-                      const giftId =
-                        me.auto_order_gift_id === "cookies-12"
-                          ? "cookies-12"
-                          : "cookies-4";
-                      void patchBilling({
-                        auto_order_gift_id: giftId,
-                        auto_order_enabled: true,
-                      });
-                    } else {
-                      void patchBilling({ auto_order_enabled: false });
-                    }
+                    void patchBilling({ auto_order_enabled: event.target.checked });
                   }}
                 />
                 <span>
@@ -586,32 +574,6 @@ export default function ProfilePage() {
                 </span>
               </label>
 
-              <fieldset className="mt-3 ml-7 space-y-2" disabled={billingLoading}>
-                <legend className="sr-only">Auto-order pack size</legend>
-                {(
-                  [
-                    ["cookies-4", "4 cookies"],
-                    ["cookies-12", "12 cookies"],
-                  ] as const
-                ).map(([id, label]) => (
-                  <label key={id} className="flex items-center gap-2 text-sm text-stone-700">
-                    <input
-                      type="radio"
-                      name="auto_order_gift_id"
-                      checked={(me.auto_order_gift_id || "cookies-4") === id}
-                      onChange={() => {
-                        void patchBilling({
-                          auto_order_gift_id: id,
-                          ...(me.auto_order_enabled
-                            ? {}
-                            : { auto_order_enabled: false }),
-                        });
-                      }}
-                    />
-                    {label}
-                  </label>
-                ))}
-              </fieldset>
             </div>
             ) : null}
 

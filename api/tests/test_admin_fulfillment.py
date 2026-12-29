@@ -44,7 +44,6 @@ def test_admin_queue_includes_recipient_shipping_company(admin_client, make_clie
         "/gift-orders",
         json={
             "prospect_id": prospect["id"],
-            "gift_id": "cookies-4",
             "recipient_name": "Dana Buyer",
             "shipping_company": "Northwind Labs",
             "shipping_street": "123 Main St",
@@ -267,7 +266,6 @@ def test_admin_adding_address_to_authorized_order_captures(
         "/gift-orders",
         json={
             "prospect_id": prospect["id"],
-            "gift_id": "cookies-4",
             "recipient_name": "Wait For Address",
             "note": "Thanks!",
             "request_recipient_address": True,
