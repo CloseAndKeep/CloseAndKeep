@@ -142,6 +142,8 @@ export function GiftOrderForm() {
           </p>
         ) : null}
 
+        {/* With a single pack there is nothing to choose; the summary shows it. */}
+        {cookiePacks.length > 1 ? (
         <div>
           <span className="block text-sm font-medium text-espresso" id="cookie-amount-label">
             Number of cookies
@@ -176,6 +178,7 @@ export function GiftOrderForm() {
             })}
           </div>
         </div>
+        ) : null}
 
         <RecipientSearch
           idPrefix="order-recipient"

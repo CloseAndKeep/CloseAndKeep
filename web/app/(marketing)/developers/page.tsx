@@ -79,8 +79,8 @@ export default function DevelopersDocsPage() {
           <code className="rounded bg-stone-100 px-1.5 py-0.5 text-xs">{apiBase}</code>
         </p>
         <p className="text-stone-500">
-          Public site: {siteUrl}. Gift ids:{" "}
-          <code className="text-xs">cookies-4</code>, <code className="text-xs">cookies-12</code>{" "}
+          Public site: {siteUrl}. Gift id:{" "}
+          <code className="text-xs">cookies-4</code>{" "}
           (confirm live prices with <code className="text-xs">GET /gifts</code>).
         </p>
       </section>

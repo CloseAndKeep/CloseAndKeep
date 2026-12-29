@@ -60,7 +60,9 @@ export function StageRecipes({ recipes, saving, onSave }: StageRecipesProps) {
         {drafts.map((row, index) => (
           <div
             key={index}
-            className="grid gap-2 rounded-xl border border-stone-200 bg-stone-50/60 p-3 sm:grid-cols-[1fr_auto_auto]"
+            className={`grid gap-2 rounded-xl border border-stone-200 bg-stone-50/60 p-3 ${
+              cookiePacks.length > 1 ? "sm:grid-cols-[1fr_auto_auto]" : "sm:grid-cols-[1fr_auto]"
+            }`}
           >
             <label className="block text-sm">
               <span className="text-stone-500">Stage name</span>
@@ -71,6 +73,8 @@ export function StageRecipes({ recipes, saving, onSave }: StageRecipesProps) {
                 placeholder="Demo Completed"
               />
             </label>
+            {/* With a single pack there is nothing to choose; every stage sends it. */}
+            {cookiePacks.length > 1 ? (
             <label className="block text-sm">
               <span className="text-stone-500">Pack</span>
               <select
@@ -85,6 +89,7 @@ export function StageRecipes({ recipes, saving, onSave }: StageRecipesProps) {
                 ))}
               </select>
             </label>
+            ) : null}
             <div className="flex items-end">
               <button
                 type="button"

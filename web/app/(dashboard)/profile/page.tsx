@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { Camera, UserRound } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { apiFetch, fetchErrorMessage } from "@/lib/api";
+import { cookiePacks, labelForGiftId } from "@/lib/gift-catalog";
 
 type MeResponse = {
   user_id: number;
@@ -558,9 +559,8 @@ export default function ProfilePage() {
                   onChange={(event) => {
                     if (event.target.checked) {
                       const giftId =
-                        me.auto_order_gift_id === "cookies-12"
-                          ? "cookies-12"
-                          : "cookies-4";
+                        cookiePacks.find((pack) => pack.id === me.auto_order_gift_id)?.id ??
+                        cookiePacks[0].id;
                       void patchBilling({
                         auto_order_gift_id: giftId,
                         auto_order_enabled: true,
@@ -583,19 +583,15 @@ export default function ProfilePage() {
                 </span>
               </label>
 
+              {cookiePacks.length > 1 ? (
               <fieldset className="mt-3 ml-7 space-y-2" disabled={billingLoading}>
                 <legend className="sr-only">Auto-order pack size</legend>
-                {(
-                  [
-                    ["cookies-4", "4 cookies"],
-                    ["cookies-12", "12 cookies"],
-                  ] as const
-                ).map(([id, label]) => (
+                {cookiePacks.map(({ id }) => ({ id, label: labelForGiftId(id) })).map(({ id, label }) => (
                   <label key={id} className="flex items-center gap-2 text-sm text-stone-700">
                     <input
                       type="radio"
                       name="auto_order_gift_id"
-                      checked={(me.auto_order_gift_id || "cookies-4") === id}
+                      checked={(me.auto_order_gift_id || cookiePacks[0].id) === id}
                       onChange={() => {
                         void patchBilling({
                           auto_order_gift_id: id,
@@ -609,6 +605,7 @@ export default function ProfilePage() {
                   </label>
                 ))}
               </fieldset>
+              ) : null}
             </div>
             ) : null}
 

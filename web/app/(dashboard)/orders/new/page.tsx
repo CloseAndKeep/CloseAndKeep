@@ -8,7 +8,7 @@ export default function NewOrderPage() {
     <>
       <PageHeader
         title="New cookie order"
-        description="Who it's for, how many cookies, and where they go. Prefer a spreadsheet? Import a CSV instead."
+        description="Who it's for, where it goes, and the note. Prefer a spreadsheet? Import a CSV instead."
         action={
           <Link
             href="/orders/import"
