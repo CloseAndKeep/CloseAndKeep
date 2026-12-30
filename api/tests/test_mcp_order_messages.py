@@ -165,6 +165,16 @@ def test_several_gifts_are_one_summary_and_one_total(auth_client, claude, stripe
     assert "Total: $128.00 ($64.00 each)." in lines
 
 
+def test_the_summary_shows_the_whole_address(claude):
+    created = create(
+        claude, gift(**SHIP, shipping_company="Acme Corp", shipping_street2="Suite 300")
+    )
+
+    assert (
+        "Ship to Acme Corp, 123 Main St, Suite 300, Austin, TX 78701." in created["summary"]
+    )
+
+
 def test_new_people_become_prospects_and_known_ones_are_reused(auth_client, claude, prospect_id):
     assert _prospects() == 1
     created = create(

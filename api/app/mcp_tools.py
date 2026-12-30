@@ -196,6 +196,8 @@ SERVER_INSTRUCTIONS = (
     "1) call create_gift_orders once with every gift the seller asked for; it places nothing and "
     "emails no one. If the seller doesn't give someone's email, ask for it. Don't ask for a "
     "shipping address: without one, we email the recipient for it once the order is placed. "
+    "Use an address only as the seller or their records give it. If part of it is missing, "
+    "leave the whole address out rather than filling in the gap. "
     "2) Show the seller the whole summary, including the total and the card. "
     "3) If card is set, get the seller's explicit yes to that summary, then call "
     "place_gift_orders with the order_ids, the total_cents and the same promo_code. A yes given "
@@ -343,10 +345,14 @@ def _gift_line(values: dict[str, Any]) -> str:
     if values["request_recipient_address"]:
         where = f"Ask {values['recipient_email']} for the shipping address by email."
     else:
-        where = (
-            f"Ship to {values['shipping_street']}, {values['shipping_city']}, "
-            f"{values['shipping_state']} {values['shipping_postal_code']}."
-        )
+        parts = [
+            values.get("shipping_company"),
+            values["shipping_street"],
+            values.get("shipping_street2"),
+            values["shipping_city"],
+            f"{values['shipping_state']} {values['shipping_postal_code']}",
+        ]
+        where = f"Ship to {', '.join(part for part in parts if part)}."
     return f"{who}. {where} Note: {values['note']}"
 
 
