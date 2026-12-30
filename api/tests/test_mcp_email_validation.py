@@ -39,16 +39,6 @@ def _count(model_name: str) -> int:
         return db.scalar(select(func.count()).select_from(getattr(models, model_name)))
 
 
-def _set_saved_email(prospect_id: int, email: str) -> None:
-    """Simulate older bad data that predates validation."""
-    from app.db import SessionLocal
-    from app.models import ProspectModel
-
-    with SessionLocal() as db:
-        db.get(ProspectModel, prospect_id).email = email
-        db.commit()
-
-
 def _error(result: dict) -> str:
     assert result["isError"] is True, result
     text = result["content"][0]["text"]
@@ -59,20 +49,10 @@ def _error(result: dict) -> str:
     return text
 
 
-def _email_draft(prospect_id: int, **overrides) -> dict:
+def _gift(**overrides) -> dict:
     return {
-        "prospect_id": prospect_id,
         "recipient_name": "Dana Buyer",
-        "note": "Thanks for the demo!",
-        "request_recipient_address": True,
-        **overrides,
-    }
-
-
-def _ship_draft(prospect_id: int, **overrides) -> dict:
-    return {
-        "prospect_id": prospect_id,
-        "recipient_name": "Dana Buyer",
+        "recipient_email": "dana@acme.com",
         "note": "Thanks for the demo!",
         "shipping_street": "123 Main St",
         "shipping_city": "Springfield",
@@ -82,46 +62,25 @@ def _ship_draft(prospect_id: int, **overrides) -> dict:
     }
 
 
+NO_ADDRESS = {
+    "shipping_street": None,
+    "shipping_city": None,
+    "shipping_state": None,
+    "shipping_postal_code": None,
+}
+
+
+def _create(call, **overrides) -> dict:
+    return call("create_gift_orders", {"gifts": [_gift(**overrides)]})
+
+
 @pytest.mark.parametrize("email", ["not-an-email", "dana@acme", "dana@", "a b@acme.com"])
-def test_create_prospect_rejects_invalid_email(call, email):
-    text = _error(call("create_prospect", {"name": "Dana", "email": email}))
-    assert text == f'email: "{email}" is not a valid email address.'
+@pytest.mark.parametrize("address", [{}, NO_ADDRESS], ids=["address", "no-address"])
+def test_rejects_invalid_recipient_email(call, email, address):
+    text = _error(_create(call, recipient_email=email, **address))
+    assert text == f'gifts[0].recipient_email: "{email}" is not a valid email address.'
     assert _count("ProspectModel") == 0
-
-
-def test_create_prospect_rejects_over_long_name(call):
-    text = _error(call("create_prospect", {"name": "x" * 256, "email": "dana@acme.com"}))
-    assert text == "name: must be at most 255 characters."
-    assert _count("ProspectModel") == 0
-
-
-def test_create_prospect_valid_email_is_normalized_and_reused(call):
-    first = call("create_prospect", {"name": " Dana ", "email": " Dana@ACME.com "})
-    assert first["isError"] is False, first
-    body = first["structuredContent"]
-    assert body == {
-        "id": body["id"],
-        "name": "Dana",
-        "email": "dana@acme.com",
-        "deal_status": "open",
-        "reused": False,
-    }
-    again = call("create_prospect", {"name": "Dana", "email": "dana@acme.com"})
-    assert again["structuredContent"] == {**body, "reused": True}
-    assert _count("ProspectModel") == 1
-
-
-def test_create_prospect_saves_only_the_address_from_a_display_name_email(call):
-    # The website's email type accepts "Name <address>" and keeps the address.
-    result = call("create_prospect", {"name": "Dana", "email": "Dana B <Dana@acme.com>"})
-    assert result["structuredContent"]["email"] == "dana@acme.com"
-
-
-@pytest.mark.parametrize("build", [_email_draft, _ship_draft])
-def test_draft_rejects_invalid_recipient_email(call, prospect_id, build):
-    text = _error(call("draft_gift_order", build(prospect_id, recipient_email="nope")))
-    assert text == 'recipient_email: "nope" is not a valid email address.'
-    assert _count("McpOrderDraftModel") == 0
+    assert _count("GiftOrderModel") == 0
 
 
 @pytest.mark.parametrize(
@@ -136,68 +95,36 @@ def test_draft_rejects_invalid_recipient_email(call, prospect_id, build):
         ("shipping_postal_code", 20),
     ],
 )
-def test_draft_rejects_over_long_field(call, prospect_id, field, limit):
-    text = _error(call("draft_gift_order", _ship_draft(prospect_id, **{field: "x" * (limit + 1)})))
-    assert text == f"{field}: must be at most {limit} characters."
-    assert _count("McpOrderDraftModel") == 0
+def test_rejects_over_long_field(call, field, limit):
+    text = _error(_create(call, **{field: "x" * (limit + 1)}))
+    assert text == f"gifts[0].{field}: must be at most {limit} characters."
+    assert _count("GiftOrderModel") == 0
 
-    at_limit = call("draft_gift_order", _ship_draft(prospect_id, **{field: "x" * limit}))
+    at_limit = _create(call, **{field: "x" * limit})
     assert at_limit["isError"] is False, at_limit
 
 
-def test_draft_names_every_bad_field(call, prospect_id):
-    args = _ship_draft(prospect_id, recipient_email="nope", shipping_postal_code="9" * 21)
-    text = _error(call("draft_gift_order", args))
-    assert "shipping_postal_code: must be at most 20 characters." in text
-    assert 'recipient_email: "nope" is not a valid email address.' in text
+def test_names_every_bad_field(call):
+    text = _error(_create(call, recipient_email="nope", shipping_postal_code="9" * 21))
+    assert "gifts[0].shipping_postal_code: must be at most 20 characters." in text
+    assert 'gifts[0].recipient_email: "nope" is not a valid email address.' in text
 
 
-def test_draft_rejects_invalid_saved_prospect_email(call, prospect_id):
-    _set_saved_email(prospect_id, "not-an-email")
-    text = _error(call("draft_gift_order", _email_draft(prospect_id)))
-    assert text == (
-        'recipient_email (the prospect\'s saved email): "not-an-email" '
-        "is not a valid email address."
-    )
-    assert _count("McpOrderDraftModel") == 0
+def test_email_is_normalized_for_the_prospect_and_the_address_request(call):
+    created = _create(call, recipient_email=" Dana B <Dana@ACME.com> ", **NO_ADDRESS)
+    assert created["isError"] is False, created
+    summary = created["structuredContent"]["summary"]
+    assert "Ask dana@acme.com for the shipping address by email." in summary
 
-    # A valid recipient_email is a way past the bad saved one.
-    ok = call("draft_gift_order", _email_draft(prospect_id, recipient_email="dana@acme.com"))
-    assert ok["isError"] is False, ok
+    from app.db import SessionLocal
+    from app.models import GiftOrderModel, ProspectModel
 
-
-@pytest.mark.parametrize(
-    ("build", "overrides", "summary_line"),
-    [
-        (_email_draft, {}, "Ask dana@example.com for the shipping address by email."),
-        (
-            _email_draft,
-            {"recipient_email": " Dana@ACME.com "},
-            "Ask dana@acme.com for the shipping address by email.",
-        ),
-        (_ship_draft, {}, "Ship to 123 Main St, Springfield, IL 62704."),
-    ],
-)
-def test_valid_draft_then_confirm(call, prospect_id, stripe_stub, build, overrides, summary_line):
-    draft = call("draft_gift_order", build(prospect_id, **overrides))
-    assert draft["isError"] is False, draft
-    body = draft["structuredContent"]
-    assert set(body) == {
-        "draft_id",
-        "summary",
-        "total_cents",
-        "card_last4",
-        "expires_in_seconds",
-    }
-    assert summary_line in body["summary"].splitlines()
-
-    confirm = call("confirm_gift_order", {"draft_id": body["draft_id"], "total_cents": body["total_cents"]})
-    assert confirm["isError"] is False, confirm
-    assert confirm["structuredContent"]["order"]["prospect_id"] == prospect_id
-    assert _count("GiftOrderModel") == 1
+    with SessionLocal() as db:
+        assert db.scalar(select(ProspectModel.email)) == "dana@acme.com"
+        assert db.scalar(select(GiftOrderModel.recipient_email)) == "dana@acme.com"
 
 
-def test_website_and_mcp_agree_on_invalid_prospect_email(auth_client, call):
+def test_website_and_mcp_agree_on_invalid_email(auth_client, call):
     payload = {"name": "Dana", "email": "not-an-email", "deal_status": "open"}
     assert auth_client.post("/prospects", json=payload).status_code == 422
-    _error(call("create_prospect", payload))
+    _error(_create(call, recipient_email="not-an-email"))
