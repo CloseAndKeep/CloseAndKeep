@@ -48,7 +48,7 @@ router = APIRouter(tags=["mcp"])
 MCP_PROTOCOL_VERSION = "2025-03-26"
 TOOL_FAILURE_MESSAGE = (
     "Something went wrong on the CloseAndKeep server and this tool may not have finished. "
-    "Before retrying, use list_prospects or list_gift_orders to check whether the change "
+    "Before retrying, use list_gift_orders to check whether the change "
     "was saved. If it keeps failing, contact CloseAndKeep support."
 )
 
