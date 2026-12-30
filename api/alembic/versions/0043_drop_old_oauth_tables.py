@@ -1,7 +1,7 @@
 """drop the old OAuth tables and api_keys
 
 The app uses oauth_clients, oauth_authorization_codes and oauth_tokens instead, and API
-keys are gone. mcp_order_drafts stays: it is still in use.
+keys are gone. mcp_order_drafts is not touched here; it gets its own PR (#100).
 
 Revision ID: 0043_drop_old_oauth_tables
 Revises: 0042_copy_oauth_data
