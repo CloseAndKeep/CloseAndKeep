@@ -28,7 +28,7 @@ Deeper context: `README.md`, `Architecture.MD`, `SoftwareRequirements.MD`, `Test
 - Gift orders: create / list / get + review page + **one charge per gift, when we send it** + webhooks.
 - Deferred recipient address (public token) with token TTL.
 - CSV gift-order import (template/example + size/row caps).
-- **Admin fulfillment:** `/admin` order queue + order detail; **Charge card** button; a gift can't be canceled while its charge is in progress.
+- **Admin fulfillment:** `/admin` orders (tabs with counts, search) + order detail; **Charge card** button; setting a status only changes the label, while charging, canceling and emailing the seller are separate buttons; a gift can't be canceled while its charge is in progress.
 - Frontend (Next.js) wired via `apiFetch`; gift labels in `gift-catalog.ts`; `/ship/[token]` address form.
 - Rate limits: in-process + optional Redis (`REDIS_URL`); `SESSION_COOKIE_SECURE` defaults true in production.
 - Automated API pytest suite (`api/tests/`, including medium-hardening coverage).
