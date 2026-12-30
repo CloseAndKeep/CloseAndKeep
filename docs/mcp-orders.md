@@ -177,7 +177,7 @@ Tables:
 - `oauth_clients` — apps that can connect: client_id, hashed secret if any, and `client_metadata` (client_name, redirect_uris, token_endpoint_auth_method).
 - `oauth_authorization_codes` — code hash, user_id, client_id, `grant_id`, redirect_uri, scope, `resource`, code_challenge, issued_at, used_at. A code works once, for 10 minutes.
 - `oauth_tokens` — access and refresh token hashes, user_id, client_id, `grant_id`, scope, `resource`, issued_at, when each token expires and was revoked, last_used_at. A refresh revokes the old row and adds a new one.
-- `grant_id` ties together everything from one Connect. It is the id on the AI connections page. Disconnect revokes all of it, and so does a used code or refresh token coming back a second time.
+- `grant_id` ties together everything from one Connect. It is the id on the AI connections page. Disconnect revokes all of it. A used code or refresh token that comes back is refused, but the connection keeps working. Each refused one is logged with the reason (`OAuth … refused: …`).
 - `mcp_order_drafts` — draft id, user_id, payload JSON, expires_at, consumed_at (for two-step confirm).
 
 No PAN. Do not store raw tokens — hash at rest.

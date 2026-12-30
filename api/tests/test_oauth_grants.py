@@ -1,9 +1,10 @@
-"""One Connect is one grant: reuse and Disconnect end all of it, and nothing else."""
+"""One Connect is one grant: Disconnect ends all of it, and reuse is refused and logged."""
 
 from __future__ import annotations
 
 import base64
 import hashlib
+import re
 from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlparse
 
@@ -84,86 +85,154 @@ def _token_rows() -> list:
 # --- A code or refresh token that comes back ---------------------------------
 
 
-def test_reused_code_ends_the_connection(auth_client):
+def _refused(caplog) -> list[str]:
+    """The refusals logged since the last call, with changing numbers replaced by N."""
+    lines = [r.getMessage() for r in caplog.records if r.name == "app.mcp_oauth"]
+    caplog.clear()
+    return [re.sub(r"used \d+ seconds", "used N seconds", line) for line in lines]
+
+
+def _line(what: str, reason: str, client_id: str, grant_id: str | None) -> str:
+    return f"OAuth {what} refused: {reason} (client_id={client_id!r}, grant_id={grant_id})"
+
+
+USED = "already used N seconds ago, connection still active"
+ENDED = "connection already ended"
+
+
+def test_reused_code_is_refused_but_the_connection_keeps_working(auth_client, caplog):
     params = _code_params(auth_client)
-    first = _exchange(auth_client, params)
-    second = _refresh(auth_client, first)
-    other = mcp_connect(auth_client)
+    tokens = _refresh(auth_client, _exchange(auth_client, params))
 
     _assert_invalid_grant(auth_client.post("/oauth/token", data=params))
-    assert _ping(auth_client, second) == 401
-    _assert_invalid_grant(_refresh_response(auth_client, second))
-    assert _ping(auth_client, other) == 200
+    grant_id = _token_rows()[0].grant_id
+    assert _refused(caplog) == [_line("code", USED, params["client_id"], grant_id)]
+    assert _ping(auth_client, tokens) == 200
+    _refresh(auth_client, tokens)
 
 
-def test_reused_code_that_does_not_match_changes_nothing(auth_client):
-    params = _code_params(auth_client)
-    tokens = _exchange(auth_client, params)
-    other_client = _code_params(auth_client)["client_id"]
+def test_reused_refresh_token_is_refused_but_the_connection_keeps_working(auth_client, caplog):
+    first = mcp_connect(auth_client)
+    second = _refresh(auth_client, first)
 
-    for change in (
-        {"client_id": other_client},
-        {"redirect_uri": "http://localhost:8787/other"},
-        {"code_verifier": "b" * 64},
-    ):
-        _assert_invalid_grant(auth_client.post("/oauth/token", data={**params, **change}))
-        assert _ping(auth_client, tokens) == 200
+    _assert_invalid_grant(_refresh_response(auth_client, first))
+    grant_id = _token_rows()[0].grant_id
+    assert _refused(caplog) == [_line("refresh token", USED, first["client_id"], grant_id)]
+    assert _ping(auth_client, second) == 200
+    _refresh(auth_client, second)
 
 
-def test_reused_code_after_it_expired_changes_nothing(auth_client):
+def test_the_log_says_how_long_ago_a_token_was_used(auth_client, caplog):
+    from app.db import SessionLocal
+    from app.models import OAuthTokenModel
+
+    first = mcp_connect(auth_client)
+    _refresh(auth_client, first)
+    with SessionLocal() as db:
+        db.execute(
+            update(OAuthTokenModel)
+            .where(OAuthTokenModel.refresh_token_revoked_at.is_not(None))
+            .values(refresh_token_revoked_at=datetime.now(UTC) - timedelta(seconds=90))
+        )
+        db.commit()
+    _refresh_response(auth_client, first)
+    assert re.search(r"already used 9\d seconds ago", caplog.text)
+
+
+def test_each_refused_refresh_token_is_logged_with_the_reason(auth_client, caplog):
+    from app.db import SessionLocal
+    from app.models import OAuthTokenModel
+
+    tokens = mcp_connect(auth_client)
+    other = _code_params(auth_client)["client_id"]
+    client_id, grant_id = tokens["client_id"], _token_rows()[0].grant_id
+
+    _assert_invalid_grant(_refresh_response(auth_client, tokens, refresh_token="mcr_nope"))
+    assert _refused(caplog) == [_line("refresh token", "unknown", client_id, None)]
+
+    _assert_invalid_grant(_refresh_response(auth_client, tokens, client_id=other))
+    reason = "belongs to another client"
+    assert _refused(caplog) == [_line("refresh token", reason, other, grant_id)]
+
+    with SessionLocal() as db:
+        db.execute(update(OAuthTokenModel).values(refresh_token_expires_at=datetime.now(UTC)))
+        db.commit()
+    _assert_invalid_grant(_refresh_response(auth_client, tokens))
+    assert _refused(caplog) == [_line("refresh token", "expired", client_id, grant_id)]
+
+    auth_client.post("/oauth/revoke", data={"token": tokens["refresh_token"]})
+    _assert_invalid_grant(_refresh_response(auth_client, tokens))
+    assert _refused(caplog) == [_line("refresh token", ENDED, client_id, grant_id)]
+
+
+def test_each_refused_code_is_logged_with_the_reason(auth_client, caplog):
     from app.db import SessionLocal
     from app.models import OAuthAuthorizationCodeModel
 
     params = _code_params(auth_client)
+    other = _code_params(auth_client)["client_id"]
+    client_id = params["client_id"]
+    with SessionLocal() as db:
+        grant_id = db.scalar(
+            select(OAuthAuthorizationCodeModel.grant_id).where(
+                OAuthAuthorizationCodeModel.client_id == client_id
+            )
+        )
+
+    def refused(**change) -> list[str]:
+        _assert_invalid_grant(auth_client.post("/oauth/token", data={**params, **change}))
+        return _refused(caplog)
+
+    def line(reason: str) -> str:
+        return _line("code", reason, client_id, grant_id)
+
+    assert refused(code="nope") == [_line("code", "unknown", client_id, None)]
+    assert refused(client_id=other) == [_line("code", "belongs to another client", other, grant_id)]
+    assert refused(redirect_uri=REDIRECT + "/x") == [line("redirect_uri does not match")]
+    assert refused(code_verifier="b" * 64) == [line("code_verifier does not match")]
+
     tokens = _exchange(auth_client, params)
+    auth_client.post("/oauth/revoke", data={"token": tokens["refresh_token"]})
+    assert refused() == [line(ENDED)]
+
     with SessionLocal() as db:
         issued_at = datetime.now(UTC) - timedelta(minutes=10)
-        db.execute(update(OAuthAuthorizationCodeModel).values(issued_at=issued_at))
+        db.execute(update(OAuthAuthorizationCodeModel).values(issued_at=issued_at, used_at=None))
         db.commit()
-    _assert_invalid_grant(auth_client.post("/oauth/token", data=params))
-    assert _ping(auth_client, tokens) == 200
+    assert refused() == [line("expired")]
 
 
-def test_reused_refresh_token_ends_the_connection(auth_client):
-    first = mcp_connect(auth_client)
-    third = _refresh(auth_client, _refresh(auth_client, first))
-    other = mcp_connect(auth_client)
-
-    _assert_invalid_grant(_refresh_response(auth_client, first))
-    assert _ping(auth_client, third) == 401
-    _assert_invalid_grant(_refresh_response(auth_client, third))
-    assert _ping(auth_client, other) == 200
-
-
-def test_reused_refresh_token_from_another_client_changes_nothing(auth_client):
-    first = mcp_connect(auth_client)
-    second = _refresh(auth_client, first)
-    other = mcp_connect(auth_client)
-
-    _assert_invalid_grant(_refresh_response(auth_client, first, client_id=other["client_id"]))
-    assert _ping(auth_client, second) == 200
-
-
-def test_reused_refresh_token_without_the_client_secret_changes_nothing(auth_client):
+def test_the_log_has_no_secrets_and_stays_on_one_line(auth_client, caplog):
     from app.db import SessionLocal
     from app.mcp_oauth import hash_secret
     from app.models import OAuthClientModel
 
-    first = mcp_connect(auth_client)
+    params = _code_params(auth_client)
+    first = _exchange(auth_client, params)
     second = _refresh(auth_client, first)
+    evil = "https://app.example/x\nWARNING:\r\u2028fake line"
     with SessionLocal() as db:
-        app = db.scalar(select(OAuthClientModel))
-        app.client_secret_hash = hash_secret("secret")
-        app.client_metadata = {
-            **app.client_metadata,
-            "token_endpoint_auth_method": "client_secret_post",
-        }
+        db.add(
+            OAuthClientModel(
+                client_id=evil,
+                client_id_issued_at=datetime.now(UTC),
+                client_metadata={"redirect_uris": [], "token_endpoint_auth_method": "none"},
+            )
+        )
         db.commit()
 
-    assert _refresh_response(auth_client, first).status_code == 401
-    assert _ping(auth_client, second) == 200
-    _assert_invalid_grant(_refresh_response(auth_client, first, client_secret="secret"))
-    assert _ping(auth_client, second) == 401
+    for client_id in (first["client_id"], evil):
+        auth_client.post("/oauth/token", data={**params, "client_id": client_id})
+        _refresh_response(auth_client, first, client_id=client_id)
+    lines = _refused(caplog)
+    assert len(lines) == 4
+    assert all(len(line.splitlines()) == 1 for line in lines)
+
+    secrets = [params["code"], VERIFIER]
+    secrets += [t[key] for t in (first, second) for key in ("access_token", "refresh_token")]
+    secrets += [hash_secret(secret) for secret in secrets]
+    for secret in (*secrets, "seller@example.com", "Test Seller"):
+        assert secret not in "".join(lines)
 
 
 # --- Two requests at the same moment -----------------------------------------
@@ -192,7 +261,7 @@ def _race(monkeypatch, hook: str, request) -> tuple[dict, HTTPException]:
     return winner[0], loser.value
 
 
-def test_a_code_used_twice_at_once_works_once(auth_client, monkeypatch):
+def test_a_code_used_twice_at_once_works_once(auth_client, monkeypatch, caplog):
     from app.mcp_oauth import exchange_authorization_code
 
     params = _code_params(auth_client)
@@ -204,10 +273,12 @@ def test_a_code_used_twice_at_once_works_once(auth_client, monkeypatch):
     )
     assert error.detail == "invalid_grant"
     assert len(_token_rows()) == 1
-    assert _ping(auth_client, tokens) == 401
+    assert _ping(auth_client, tokens) == 200
+    grant_id = _token_rows()[0].grant_id
+    assert _refused(caplog) == [_line("code", USED, params["client_id"], grant_id)]
 
 
-def test_a_refresh_token_used_twice_at_once_works_once(auth_client, monkeypatch):
+def test_a_refresh_token_used_twice_at_once_works_once(auth_client, monkeypatch, caplog):
     from app.mcp_oauth import refresh_access_token
 
     first = mcp_connect(auth_client)
@@ -220,7 +291,9 @@ def test_a_refresh_token_used_twice_at_once_works_once(auth_client, monkeypatch)
     )
     assert error.detail == "invalid_grant"
     assert len(_token_rows()) == 2
-    assert _ping(auth_client, tokens) == 401
+    assert _ping(auth_client, tokens) == 200
+    grant_id = _token_rows()[0].grant_id
+    assert _refused(caplog) == [_line("refresh token", USED, first["client_id"], grant_id)]
 
 
 # --- Revoking ----------------------------------------------------------------
