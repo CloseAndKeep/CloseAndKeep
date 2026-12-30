@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from conftest import create_order, place_order, review_path, save_card
-from test_mcp_order_messages import SHIP, claude  # noqa: F401
+from test_mcp_order_messages import SHIP, claude, gift  # noqa: F401
 
 INVALID = "That promo code isn't valid."
 
@@ -206,39 +206,29 @@ def test_only_admins_manage_codes(auth_client, promo):
 
 
 def test_claude_places_an_order_with_a_code(
-    claude, auth_client, prospect_id, stripe_stub, promo  # noqa: F811
+    claude, auth_client, stripe_stub, promo  # noqa: F811
 ):
     promo()
     save_card(auth_client, stripe_stub)
-    details = {
-        "prospect_id": prospect_id,
-        "recipient_name": "Dana Buyer",
-        "note": "Thanks!",
-        "promo_code": "save20",
-        **SHIP,
-    }
-    draft = claude("draft_gift_order", details)["structuredContent"]
-    assert draft["total_cents"] == 5120
-    assert "Promo code: SAVE20 (20% off).\nTotal: $51.20." in draft["summary"]
-    agreed = {key: draft[key] for key in ("draft_id", "total_cents", "card_last4")}
-    placed = claude("confirm_gift_order", agreed)["structuredContent"]
-    assert placed["placed"] is True
-    assert _saved_price(placed["order"]["id"]) == 5120
+    created = claude(
+        "create_gift_orders", {"gifts": [gift(**SHIP)], "promo_code": "save20"}
+    )["structuredContent"]
+    assert created["total_cents"] == 5120
+    assert "Promo code: SAVE20 (20% off).\nTotal: $51.20." in created["summary"]
+
+    agreed = {"order_ids": created["order_ids"], "total_cents": 5120}
+    forgot = claude("place_gift_orders", agreed)
+    assert "The total is now $64.00" in forgot["content"][0]["text"]
+
+    placed = claude("place_gift_orders", {**agreed, "promo_code": "SAVE20"})["structuredContent"]
+    assert placed["orders"][0]["status"] == "ready"
+    assert _saved_price(created["order_ids"][0]) == 5120
 
 
-def test_claude_without_a_saved_card_says_where_the_code_goes(
-    claude, prospect_id, promo  # noqa: F811
-):
+def test_claude_without_a_saved_card_says_where_the_code_goes(claude, promo):  # noqa: F811
     promo()
-    details = {
-        "prospect_id": prospect_id,
-        "recipient_name": "Dana Buyer",
-        "note": "Thanks!",
-        "promo_code": "SAVE20",
-        **SHIP,
-    }
-    draft = claude("draft_gift_order", details)["structuredContent"]
-    agreed = {key: draft[key] for key in ("draft_id", "total_cents")}
-    answer = claude("confirm_gift_order", agreed)["structuredContent"]
-    assert answer["placed"] is False
-    assert "enters promo code SAVE20 on that page" in answer["message"]
+    created = claude(
+        "create_gift_orders", {"gifts": [gift(**SHIP)], "promo_code": "SAVE20"}
+    )["structuredContent"]
+    assert created["card"] is None
+    assert "Enter promo code SAVE20 on that page." in created["summary"]
