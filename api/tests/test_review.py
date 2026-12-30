@@ -236,7 +236,7 @@ def test_a_canceled_draft_cannot_be_placed(
 ):
     order = create_order(auth_client, prospect_id)
     save_card(auth_client, stripe_stub)
-    admin_client.patch(f"/admin/gift-orders/{order['id']}", json={"status": "canceled"})
+    admin_client.post(f"/admin/gift-orders/{order['id']}/cancel")
     place_order(auth_client, stripe_stub, order["review_url"], expect=409)
 
 
@@ -298,7 +298,7 @@ def test_an_order_card_is_kept_until_its_gifts_are_finished(
     place_order(auth_client, stripe_stub, order["review_url"], setup_intent_id=setup_intent_id)
     assert list(stripe_stub.payment_methods) == ["pm_1"]
 
-    admin_client.patch(f"/admin/gift-orders/{order['id']}", json={"status": "canceled"})
+    admin_client.post(f"/admin/gift-orders/{order['id']}/cancel")
     assert stripe_stub.payment_methods == {}
 
 

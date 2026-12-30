@@ -28,7 +28,7 @@ flowchart TD
   levainPay --> patch
 ```
 
-> Built since: a card is charged when an admin presses **Charge card**, right before the bakery order. This flow starts after that, once the gift is `queued` ("Paid, OK to order").
+> Built since: a card is charged when an admin presses **Charge card**, right before the bakery order. This flow starts after that, once the gift is `queued` (charged, to order).
 
 ## Address gate (required)
 
