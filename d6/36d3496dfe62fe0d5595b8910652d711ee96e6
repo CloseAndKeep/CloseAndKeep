@@ -1,0 +1,69 @@
+.cursor/rules/api.mdc
+  s_77a2b553336a11::t_3d619827c95352 18
+Architecture.MD
+  s_77a2b553336a11::t_6b25207b3c3971 530,532-533
+DECISIONS.md
+  s_77a2b553336a11::t_68fe101264d172 24,128-129
+TaskList.MD
+  s_77a2b553336a11::t_e9288cf7784050 31
+Test.MD
+  s_77a2b553336a11::t_01a152b4fc4a47 312-314,318
+api/README.md
+  s_77a2b553336a11::t_8ce25e1cb97468 120-123
+api/app/admin_orders.py
+  s_77a2b553336a11::t_b7c41c2637f4d6 1-172
+api/app/charges.py
+  s_77a2b553336a11::t_eb91a85c7b587b 112-115,267,299,458-463,515
+api/app/main.py
+  s_77a2b553336a11::t_9bbfe51855e957 53-61,606-607,610,612-614,642-649,675-684,1049-1052,2759,2763-2766,2768-2769,2772-2773,2776-2781,2785-2790,2793-2795,2801-2809,2850,2852-2877,2887-2888,2894,2896,2898-2900,2903
+api/app/order_email.py
+  s_77a2b553336a11::t_fe7bd20a947dd2 793-794,798,825,842-843,847,874
+api/tests/test_address_request.py
+  s_77a2b553336a11::t_0a3796f1dbe525 214
+api/tests/test_admin_fulfillment.py
+  s_77a2b553336a11::t_3628e6cf7d11b1 5-6,12-13,116-131,134,136-138,140-194,196-200,203-209,212-218,220-222,225,228-246,248-274,395,398-400,403-404,406-411,414-415,418-421,424,426-431,433-438
+api/tests/test_charges.py
+  s_77a2b553336a11::t_dd0ef2c2282ee7 63-66,181-182,185-196,242-243,285-286,564,569-593
+api/tests/test_order_form.py
+  s_77a2b553336a11::t_89b93a1cd75305 159
+api/tests/test_review.py
+  s_77a2b553336a11::t_23856f09c00cc9 239,301
+docs/bakery-fulfill-later.md
+  s_77a2b553336a11::t_ef1f9c5dc83320 31
+web/app/(admin)/admin/orders/[id]/page.tsx
+  s_77a2b553336a11::t_3f43992457464b 4,6-9,11,14,16-17,19-20,23-25,29-32,34,37,41,45-49,52-60,63,66-71,73-79,81,83-87,89-119,121-126,128-163
+web/app/(admin)/admin/page.tsx
+  s_77a2b553336a11::t_83dada28e06887 5-7,9,12,14-16,19-23,25,27-31,34-67,72-83,87,89,91-96,98,103-104,115,119-124,128-132,134-135,138,145-210
+web/components/admin/badge.tsx
+  s_77a2b553336a11::t_a2358320419c19 1-19
+web/components/admin/edit-order-form.tsx
+  s_77a2b553336a11::t_77b02c94fafa31 1-133
+web/components/admin/next-step.tsx
+  s_77a2b553336a11::t_3fb4b607998d9e 4,6,9,15-18,20-21,23-26,30-77,82-91,93-100,102-105,107-130,132-144,146-152
+web/components/admin/order-status-form.tsx
+  s_77a2b553336a11::t_764b436228e48d 1-94
+web/components/admin/use-order-actions.ts
+  s_77a2b553336a11::t_ed9d30fda2c328 1-52
+web/components/layout/admin-shell.tsx
+  s_77a2b553336a11::t_d3270f4c803529 11
+web/lib/admin-orders.ts
+  s_77a2b553336a11::t_3762f32d48c58d 1-86
+web/lib/order-status.ts
+  s_77a2b553336a11::t_59459f3f4abc3c 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d636d3496dfe62fe0d5595b8910652d711ee96e6",
+  "prompts": {},
+  "sessions": {
+    "s_77a2b553336a11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "84bcc3fc-0559-4661-b059-0b5d5a48e7f2",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
