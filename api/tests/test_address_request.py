@@ -211,10 +211,7 @@ def test_admin_cancel_clears_address_links(
     order = order_with_unknown_address(auth_client, stripe_stub, prospect_id)
     code = order["redeem_code"]
 
-    resp = admin_client.patch(
-        f"/admin/gift-orders/{order['id']}",
-        json={"status": "canceled"},
-    )
+    resp = admin_client.post(f"/admin/gift-orders/{order['id']}/cancel")
     assert resp.status_code == 200, resp.text
     assert resp.json()["status"] == "canceled"
     assert _token_for(order["id"]) is None

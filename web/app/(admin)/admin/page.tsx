@@ -2,114 +2,106 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { canCharge, ChargeButton } from "@/components/admin/charge-card";
+import { Badge } from "@/components/admin/badge";
+import { useOrderActions } from "@/components/admin/use-order-actions";
+import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
+import { deliveryBadge, ORDER_TABS, paymentBadge, type AdminOrder } from "@/lib/admin-orders";
 import { apiFetch } from "@/lib/api";
-import { labelForGiftId } from "@/lib/gift-catalog";
-import { teamStatusLabel } from "@/lib/order-status";
 
-type AdminGiftOrder = {
-  id: number;
-  gift_id: string;
-  recipient_name: string;
-  shipping_company: string | null;
-  status: string;
-  payment_status: string;
-  tracking_number: string | null;
-  requested_at: string;
-  owner_email: string;
-  owner_name?: string | null;
-  owner_company?: string | null;
-  prospect_name: string;
-};
+type Counts = Record<string, number>;
 
-const FILTERS = [
-  "ready",
-  "needs_card",
-  "queued",
-  "ordered",
-  "shipped",
-  "delivered",
-  "no_address",
-  "draft",
-  "canceled",
-  "all",
-];
-
-function statusClasses(status: string): string {
-  switch (status) {
-    case "delivered":
-      return "bg-emerald-100 text-emerald-800";
-    case "shipped":
-      return "bg-sky-100 text-sky-800";
-    case "ordered":
-      return "bg-indigo-100 text-indigo-800";
-    case "canceled":
-    case "needs_card":
-      return "bg-rose-100 text-rose-800";
-    case "no_address":
-      return "bg-orange-100 text-orange-900";
-    case "draft":
-      return "bg-stone-100 text-stone-700";
-    case "queued":
-      return "bg-emerald-100 text-emerald-800";
-    default:
-      return "bg-amber-100 text-amber-900";
-  }
+function countFor(statuses: string[], counts: Counts): number {
+  const wanted = statuses.length ? statuses : Object.keys(counts);
+  return wanted.reduce((total, status) => total + (counts[status] ?? 0), 0);
 }
 
-export default function AdminQueuePage() {
-  const [orders, setOrders] = useState<AdminGiftOrder[]>([]);
-  const [filter, setFilter] = useState<string>("ready");
-  const [loading, setLoading] = useState(true);
+export default function AdminOrdersPage() {
+  const [tab, setTab] = useState(ORDER_TABS[0]);
+  const [search, setSearch] = useState("");
+  const [orders, setOrders] = useState<AdminOrder[] | null>(null);
+  const [counts, setCounts] = useState<Counts | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const searched = search.trim();
 
-  const loadOrders = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await apiFetch<AdminGiftOrder[]>(`/admin/gift-orders?status=${filter}`, {
-        errorMessage: "Unable to load orders.",
-      });
-      setOrders(data);
-    } catch (loadError) {
-      const message =
-        loadError instanceof Error ? loadError.message : "Unable to load orders.";
-      setError(message);
-    } finally {
-      setLoading(false);
-    }
-  }, [filter]);
-
-  /** Keep the charged gift in the list, so the team sees whether it's OK to order. */
-  function showCharged(charged: AdminGiftOrder) {
-    setOrders((current) => current.map((order) => (order.id === charged.id ? charged : order)));
-  }
+  const loadCounts = useCallback(() => {
+    // The page still works without the numbers.
+    apiFetch<Counts>("/admin/gift-orders/counts").then(setCounts, () => {});
+  }, []);
+  useEffect(loadCounts, [loadCounts]);
 
   useEffect(() => {
-    void loadOrders();
-  }, [loadOrders]);
+    let isCurrent = true;
+    const query = new URLSearchParams(
+      // A search looks at every order, whichever tab is open.
+      searched ? { search: searched } : { status: tab.statuses.join(",") || "all" },
+    );
+    const timer = setTimeout(
+      () => {
+        apiFetch<AdminOrder[]>(`/admin/gift-orders?${query}`, {
+          errorMessage: "Unable to load orders.",
+        })
+          .then((found) => {
+            if (!isCurrent) return;
+            setOrders(found);
+            setError(null);
+          })
+          .catch((loadError: Error) => {
+            if (isCurrent) setError(loadError.message);
+          });
+      },
+      searched ? 250 : 0,
+    );
+    return () => {
+      isCurrent = false;
+      clearTimeout(timer);
+    };
+  }, [tab, searched]);
+
+  /** Keep a changed order in the list, so the team sees what happened to it. */
+  function showChanged(changed: AdminOrder) {
+    setOrders(
+      (current) => current?.map((order) => (order.id === changed.id ? changed : order)) ?? null,
+    );
+    loadCounts();
+  }
 
   return (
     <>
       <PageHeader
-        title="Order queue"
-        description="Gift orders awaiting fulfillment. Filter by status including orders still waiting on a shipping address."
+        title="Orders"
+        description="Charge the card, place the bakery order, then mark it ordered."
+        action={
+          <input
+            type="search"
+            aria-label="Search orders"
+            placeholder="Search name, email, order #"
+            className="field-input sm:w-72"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        }
       />
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        {FILTERS.map((value) => (
+        {ORDER_TABS.map((option) => (
           <button
-            key={value}
+            key={option.label}
             type="button"
-            onClick={() => setFilter(value)}
+            aria-pressed={!searched && option === tab}
+            onClick={() => {
+              setSearch("");
+              if (option !== tab) setOrders(null);
+              setTab(option);
+            }}
             className={`rounded-full px-3 py-1 text-xs font-medium ${
-              filter === value
+              !searched && option === tab
                 ? "bg-wood/20 text-wood-dark"
                 : "bg-stone-100 text-stone-700 hover:bg-stone-200"
             }`}
           >
-            {value === "all" ? "All" : teamStatusLabel(value)}
+            {option.label}
+            {counts ? ` (${countFor(option.statuses, counts)})` : ""}
           </button>
         ))}
       </div>
@@ -120,108 +112,99 @@ export default function AdminQueuePage() {
         </div>
       ) : null}
 
-      <div className="overflow-hidden rounded-2xl border border-stone-200/90 bg-white/90 shadow-sm">
+      <div className="overflow-x-auto rounded-2xl border border-stone-200/90 bg-white/90 shadow-sm">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-stone-200 bg-stone-50/80 text-xs font-semibold uppercase tracking-wide text-stone-500">
             <tr>
-              <th className="px-4 py-3">Order</th>
-              <th className="px-4 py-3 hidden sm:table-cell">Recipient</th>
-              <th className="px-4 py-3 hidden md:table-cell">Company</th>
-              <th className="px-4 py-3 hidden md:table-cell">Cookies</th>
-              <th className="px-4 py-3 hidden md:table-cell">Ordered by</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3">Charge</th>
+              <th className="px-2 py-3 sm:px-4">Order</th>
+              <th className="px-2 py-3 sm:px-4">Recipient</th>
+              <th className="hidden px-4 py-3 md:table-cell">Ordered by</th>
+              <th className="hidden px-4 py-3 sm:table-cell">Payment</th>
+              <th className="hidden px-4 py-3 sm:table-cell">Delivery</th>
+              <th className="px-2 py-3 sm:px-4">Next step</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-stone-100">
-            {loading ? (
+            {orders?.length ? (
+              orders.map((order) => (
+                <OrderRow key={order.id} order={order} onChange={showChanged} />
+              ))
+            ) : (
               <tr>
-                <td colSpan={7} className="px-4 py-3 text-stone-500">
-                  Loading orders...
+                <td colSpan={6} className="px-2 py-3 text-stone-500 sm:px-4">
+                  {orders ? "No orders here." : error ? "—" : "Loading orders..."}
                 </td>
               </tr>
-            ) : null}
-            {!loading && orders.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="px-4 py-3 text-stone-500">
-                  No orders in this view.
-                </td>
-              </tr>
-            ) : null}
-            {orders.map((order) => (
-              <tr key={order.id} className="hover:bg-cream/40">
-                <td className="px-4 py-3">
-                  <Link
-                    href={`/admin/orders/${order.id}`}
-                    className="font-medium text-wood-dark hover:underline"
-                  >
-                    #{order.id}
-                  </Link>
-                  <div className="text-xs text-stone-500">
-                    {new Date(order.requested_at).toLocaleDateString()}
-                  </div>
-                  <div className="text-xs text-stone-500 sm:hidden">
-                    {order.recipient_name}
-                  </div>
-                  {order.shipping_company?.trim() ? (
-                    <div className="text-xs text-stone-500 sm:hidden">
-                      {order.shipping_company}
-                    </div>
-                  ) : null}
-                </td>
-                <td className="px-4 py-3 text-stone-700 hidden sm:table-cell">
-                  <div>{order.recipient_name}</div>
-                  {order.shipping_company?.trim() ? (
-                    <div className="text-xs text-stone-500 md:hidden">
-                      {order.shipping_company}
-                    </div>
-                  ) : null}
-                </td>
-                <td className="px-4 py-3 text-stone-600 hidden md:table-cell">
-                  {order.shipping_company?.trim() || "—"}
-                </td>
-                <td className="px-4 py-3 text-stone-600 hidden md:table-cell">
-                  {labelForGiftId(order.gift_id)}
-                </td>
-                <td className="px-4 py-3 text-stone-600 hidden md:table-cell">
-                  <div className="font-medium text-espresso">
-                    {order.owner_name?.trim() || order.owner_email}
-                  </div>
-                  {order.owner_name?.trim() ? (
-                    <div className="text-xs text-stone-500">{order.owner_email}</div>
-                  ) : null}
-                  {order.owner_company?.trim() ? (
-                    <div className="text-xs text-stone-500">{order.owner_company}</div>
-                  ) : null}
-                </td>
-                <td className="px-4 py-3">
-                  <span
-                    className={`rounded-full sm:whitespace-nowrap px-2.5 py-0.5 text-xs font-medium ${statusClasses(
-                      order.status,
-                    )}`}
-                  >
-                    {teamStatusLabel(order.status)}
-                  </span>
-                </td>
-                <td className="px-4 py-3 text-stone-600">
-                  {canCharge(order) ? (
-                    <ChargeButton
-                      gift={order}
-                      label="Charge"
-                      onCharged={showCharged}
-                      className="whitespace-nowrap px-4 py-1"
-                    />
-                  ) : order.payment_status === "paid" ? (
-                    "Charged"
-                  ) : (
-                    "—"
-                  )}
-                </td>
-              </tr>
-            ))}
+            )}
           </tbody>
         </table>
       </div>
     </>
+  );
+}
+
+function OrderRow({
+  order,
+  onChange,
+}: {
+  order: AdminOrder;
+  onChange: (order: AdminOrder) => void;
+}) {
+  const actions = useOrderActions(order.id, onChange);
+  return (
+    <tr className="hover:bg-cream/40">
+      <td className="px-2 py-3 sm:px-4">
+        <Link
+          href={`/admin/orders/${order.id}`}
+          className="font-medium text-wood-dark hover:underline"
+        >
+          #{order.id}
+        </Link>
+        <div className="text-xs text-stone-500">
+          {new Date(order.placed_at ?? order.requested_at).toLocaleDateString()}
+        </div>
+      </td>
+      <td className="px-2 py-3 sm:px-4">
+        <div className="text-espresso">{order.recipient_name}</div>
+        <div className="text-xs text-stone-500">{order.shipping_company}</div>
+        <div className="mt-1 flex flex-wrap gap-1 sm:hidden">
+          <Badge {...paymentBadge(order)} />
+          <Badge {...deliveryBadge(order.status)} />
+        </div>
+      </td>
+      <td className="hidden px-4 py-3 md:table-cell">
+        <div className="text-espresso">{order.owner_name?.trim() || order.owner_email}</div>
+        <div className="text-xs text-stone-500">{order.owner_company}</div>
+      </td>
+      <td className="hidden px-4 py-3 sm:table-cell">
+        <Badge {...paymentBadge(order)} />
+      </td>
+      <td className="hidden px-4 py-3 sm:table-cell">
+        <Badge {...deliveryBadge(order.status)} />
+      </td>
+      <td className="px-2 py-3 text-stone-500 sm:px-4">
+        {order.status === "ready" ? (
+          <Button
+            className="whitespace-nowrap px-3 py-1 sm:px-4"
+            disabled={actions.working}
+            onClick={actions.charge}
+          >
+            {order.payment_status === "charging" ? "Check again" : "Charge card"}
+          </Button>
+        ) : order.status === "queued" ? (
+          <Button
+            variant="secondary"
+            className="whitespace-nowrap px-3 py-1 sm:px-4"
+            disabled={actions.working}
+            onClick={() => actions.setStatus("ordered")}
+          >
+            Mark ordered
+          </Button>
+        ) : (
+          "—"
+        )}
+        {actions.error ? <p className="mt-1 text-xs text-rose-700">{actions.error}</p> : null}
+      </td>
+    </tr>
   );
 }
