@@ -3370,10 +3370,10 @@ def list_mcp_connections(
     return connections_list(current_user, db)
 
 
-@app.delete("/mcp/connections/{token_id}", status_code=204)
+@app.delete("/mcp/connections/{grant_id}", status_code=204)
 def disconnect_mcp_connection(
-    token_id: int,
+    grant_id: str,
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> None:
-    mcp_revoke_grant(db=db, user=current_user, token_id=token_id)
+    mcp_revoke_grant(db=db, user=current_user, grant_id=grant_id)

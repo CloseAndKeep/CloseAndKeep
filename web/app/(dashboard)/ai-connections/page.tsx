@@ -6,7 +6,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { apiFetch } from "@/lib/api";
 
 type ConnectionRow = {
-  id: number;
+  id: string;
   client_id: string;
   client_label: string;
   scopes: string;
@@ -49,7 +49,7 @@ export default function AiConnectionsPage() {
     void load();
   }, []);
 
-  async function disconnect(id: number) {
+  async function disconnect(id: string) {
     if (!window.confirm("Disconnect this AI provider? It will need to Connect again to place orders.")) {
       return;
     }

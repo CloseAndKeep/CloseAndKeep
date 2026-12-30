@@ -76,13 +76,13 @@ def refresh_params(auth_client, code_params) -> dict:
     }
 
 
-def _expire(model_name: str, column: str) -> None:
+def _make_old(model_name: str, column: str, age: timedelta) -> None:
     from app import models
     from app.db import SessionLocal
 
     with SessionLocal() as db:
         db.query(getattr(models, model_name)).update(
-            {column: datetime.now(UTC) - timedelta(seconds=1)}
+            {column: datetime.now(UTC) - age}
         )
         db.commit()
 
@@ -118,7 +118,7 @@ def test_reused_code(client, code_params):
 
 
 def test_expired_code(client, code_params):
-    _expire("McpOAuthAuthCodeModel", "expires_at")
+    _make_old("OAuthAuthorizationCodeModel", "issued_at", timedelta(minutes=10))
     _assert_error(_token(client, code_params), 400, "invalid_grant")
 
 
@@ -160,7 +160,7 @@ def test_reused_refresh_token(client, refresh_params):
 
 
 def test_expired_refresh_token(client, refresh_params):
-    _expire("McpOAuthTokenModel", "refresh_expires_at")
+    _make_old("OAuthTokenModel", "refresh_token_expires_at", timedelta(0))
     _assert_error(_token(client, refresh_params), 400, "invalid_grant")
 
 

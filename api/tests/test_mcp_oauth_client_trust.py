@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import socket
+from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -96,12 +97,18 @@ def _assert_refused(http, client_id, redirect_uri):
 
 def _store_client(client_id, redirect_uris):
     from app.db import SessionLocal
-    from app.models import McpOAuthClientModel
+    from app.models import OAuthClientModel
 
     with SessionLocal() as db:
         db.add(
-            McpOAuthClientModel(
-                client_id=client_id, client_name=client_id, redirect_uris=redirect_uris
+            OAuthClientModel(
+                client_id=client_id,
+                client_id_issued_at=datetime.now(UTC),
+                client_metadata={
+                    "client_name": client_id,
+                    "redirect_uris": redirect_uris,
+                    "token_endpoint_auth_method": "none",
+                },
             )
         )
         db.commit()
