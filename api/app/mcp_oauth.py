@@ -552,48 +552,31 @@ def revoke_token(*, db: Session, token: str, client_id: str | None = None) -> No
 class McpAuthContext:
     user: UserModel
     scopes: set[str]
-    client_id: str | None
-    via: str  # oauth | api_key
+    client_id: str
 
 
 def authenticate_mcp_bearer(raw_token: str, db: Session) -> McpAuthContext | None:
-    raw_token = raw_token.strip()
-    if raw_token.startswith(ACCESS_TOKEN_PREFIX):
-        record = db.scalar(
-            select(McpOAuthTokenModel).where(
-                McpOAuthTokenModel.access_token_hash == hash_secret(raw_token)
-            )
+    record = db.scalar(
+        select(McpOAuthTokenModel).where(
+            McpOAuthTokenModel.access_token_hash == hash_secret(raw_token.strip())
         )
-        if record is None or record.revoked_at is not None:
-            return None
-        if _as_utc(record.access_expires_at) <= datetime.now(UTC):
-            return None
-        if record.resource.rstrip("/") != mcp_resource_url().rstrip("/"):
-            return None
-        user = db.get(UserModel, record.user_id)
-        if user is None or not user_eligible_for_mcp(user):
-            return None
-        record.last_used_at = datetime.now(UTC)
-        db.add(record)
-        db.commit()
-        return McpAuthContext(
-            user=user,
-            scopes=set(record.scopes.split()),
-            client_id=record.client_id,
-            via="oauth",
-        )
-
-    # API key fallback (cak_…)
-    from .api_keys import authenticate_api_key
-
-    user = authenticate_api_key(raw_token, db)
+    )
+    if record is None or record.revoked_at is not None:
+        return None
+    if _as_utc(record.access_expires_at) <= datetime.now(UTC):
+        return None
+    if record.resource.rstrip("/") != mcp_resource_url().rstrip("/"):
+        return None
+    user = db.get(UserModel, record.user_id)
     if user is None or not user_eligible_for_mcp(user):
         return None
+    record.last_used_at = datetime.now(UTC)
+    db.add(record)
+    db.commit()
     return McpAuthContext(
         user=user,
-        scopes=set(SCOPES_SUPPORTED),
-        client_id=None,
-        via="api_key",
+        scopes=set(record.scopes.split()),
+        client_id=record.client_id,
     )
 
 

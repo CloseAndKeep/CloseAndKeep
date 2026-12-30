@@ -6,7 +6,7 @@
 
 Fulfillment bakery autofill remains parked: [`bakery-fulfill-later.md`](bakery-fulfill-later.md). Do not start a bakery vendor API.
 
-Related: seller zero-setup path stays **AI Helper** ([`ai-helper-order-cookies.md`](ai-helper-order-cookies.md)). HTTP skill stays Advanced ([`headless-ai-orders.md`](headless-ai-orders.md)). This plan is the **Connect** path that can become a main website story.
+Related: seller zero-setup path stays **AI Helper** ([`ai-helper-order-cookies.md`](ai-helper-order-cookies.md)). This plan is the **Connect** path that can become a main website story.
 
 ## Product positioning
 
@@ -14,9 +14,8 @@ Related: seller zero-setup path stays **AI Helper** ([`ai-helper-order-cookies.m
 |------|-----|-------|------------------|
 | **MCP Connect** (this plan) | Sellers who want orders from chat | Connect → CloseAndKeep login | Tools save the gifts as draft orders, then place them with the saved card or return a review link |
 | **AI Helper** | Teams that will not connect anything | Paste instructions once | Returns prefill `/send?…` link only |
-| **API skill / `cak_` key** | Power users / CRM | Create key + host secret | Same HTTP API as today |
 
-Lead marketing with **Connect** once OAuth works on Claude + ChatGPT + Cursor. Keep AI Helper as the no-install fallback on the same hub page. Demote API keys further (Advanced / developers only).
+Lead marketing with **Connect** once OAuth works on Claude + ChatGPT + Cursor. Keep AI Helper as the no-install fallback on the same hub page. There are no API keys: OAuth is the only way an outside app connects.
 
 ## Seller flow (target)
 
@@ -94,9 +93,7 @@ CloseAndKeep implements a small **authorization server** for MCP clients (not Sa
 
 Consent screen lists these in plain language (“Place cookie gift orders”, “See your gift orders and their status”). Do not grant admin.
 
-**Account eligibility (locked):** Consent and token minting require the same bar as API keys / Advanced skill: **verified email**. Anyone else is asked to log in again, which confirms the email, before Allow succeeds. Mirror those checks again when serving MCP tools (defense in depth).
-
-**Bearer `cak_` fallback:** MCP also accepts `Authorization: Bearer cak_…` for power users and any host that cannot finish OAuth. Not the seller CTA. Same eligibility as today’s key auth.
+**Account eligibility (locked):** Consent and token minting require a **verified email**. Anyone else is asked to log in again, which confirms the email, before Allow succeeds. Mirror those checks again when serving MCP tools (defense in depth).
 
 ### Tools (skill-equivalent surface)
 
@@ -111,8 +108,6 @@ Reuse existing HTTP handlers; do not invent a second order model.
 **The yes (server-side, not prompt-only):**
 
 Nothing goes out until orders are placed, and placing needs the order ids from `create_gift_orders` plus the exact total from its summary. `place_gift_orders` refuses if the total changed since (a new price or a forgotten promo code), and places a draft only once, even when two calls arrive together. With no saved card it places nothing and answers with the review link, where the seller places the orders themselves.
-
-A connection made with an API key (`cak_`) works the same way.
 
 With a saved card, the server instructions (`SERVER_INSTRUCTIONS`) ask for an explicit yes before placing. Without one, the seller's yes is pressing Place order on the review page, so nothing is asked in chat. `place_gift_orders` is marked destructive so the AI app can ask for approval. Drafts the seller never placed stay on the dashboard as not placed and are never sent.
 
@@ -151,7 +146,6 @@ Show a short “What you’ll be able to say” example and a privacy line (reci
 - **`/oauth/mcp/authorize`** (web): OAuth `authorization_endpoint`. Reads the www session cookie; if missing → `/login?next=` back here. Then eligibility check (verified email) → consent.
 - **`/oauth/mcp/consent`** (web): show client name (Claude / ChatGPT / Cursor / unknown), scopes in plain language, Allow / Deny. Deny returns OAuth error; Allow mints auth code via API and redirects to the client. Ineligible accounts never reach Allow.
 - **Dashboard → AI connections** (new page or Integrations sibling): list active MCP OAuth grants (client label, created, last used), **Disconnect** (revoke refresh + access). Link from hub and Profile.
-- **API keys page:** keep Advanced; point primary CTA at Connect / Use with AI.
 
 ### Marketing (phase after Connect is reliable)
 
@@ -179,7 +173,7 @@ New tables (names indicative):
 - `mcp_oauth_auth_codes` — code hash, client_id, user_id, scopes, redirect_uri, code_challenge, `resource`, expires_at, used_at.
 - `mcp_oauth_tokens` — access token hash, refresh token hash, client_id, user_id, scopes, `resource`/audience, expires_at, revoked_at, last_used_at.
 
-No PAN. Do not store raw tokens — hash at rest like `cak_` keys.
+No PAN. Do not store raw tokens — hash at rest.
 
 ## Implementation phases
 
@@ -201,7 +195,7 @@ No PAN. Do not store raw tokens — hash at rest like `cak_` keys.
 - [x] Streamable HTTP MCP at `/mcp`
 - [x] Tools: **`create_gift_orders` / `place_gift_orders`**, `list_gift_orders`
 - [x] 401 + PRM for unauthenticated clients; reject tokens whose audience ≠ MCP URL
-- [x] Accept OAuth bearer **and** `cak_` bearer (both eligibility-checked)
+- [x] Accept only OAuth bearer tokens (eligibility-checked)
 - [x] Pytest: tool authz, placing once, a changed total is refused
 
 ### Phase 3 — Hub UI for Claude / ChatGPT / Cursor
@@ -218,7 +212,7 @@ No PAN. Do not store raw tokens — hash at rest like `cak_` keys.
 - Claude connector directory: see [Claude directory listing](#claude-directory-listing)
 - Optional: Cursor Marketplace listing
 - Optional: `api.closeandkeep.com` / `mcp.closeandkeep.com` brand DNS
-- Optional: `Idempotency-Key`; scoped `cak_` keys alignment
+- Optional: `Idempotency-Key`
 
 ## Claude directory listing
 
@@ -252,7 +246,7 @@ Text for the listing form:
 
 - AI entering or seeing card numbers
 - Bakery vendor API / parked Crumbl autofill ([`bakery-fulfill-later.md`](bakery-fulfill-later.md))
-- Removing AI Helper or the API skill (reorder CTAs only)
+- Removing AI Helper
 - Team/pod shared MCP credentials (each seller connects their own account)
 - Admin tools over MCP
 - Building ChatGPT Actions / Custom GPT OpenAPI as the long-term path (Actions are legacy; MCP is the bet)
@@ -271,7 +265,7 @@ Text for the listing form:
 
 ## Success criteria
 
-- Non-technical seller can connect **without** creating an API key on Claude, ChatGPT, and Cursor.
+- Non-technical seller can connect on Claude, ChatGPT, and Cursor.
 - After connect, a natural-language request places orders only through `place_gift_orders`, with the order ids and total from `create_gift_orders`.
 - Unverified accounts cannot complete Connect or mint MCP tokens.
 - Disconnect revokes access immediately.

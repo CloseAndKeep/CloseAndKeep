@@ -31,12 +31,6 @@ from .address_requests import (
     expire_address_request,
     list_expired_address_requests,
 )
-from .api_keys import (
-    authenticate_api_key,
-    create_api_key,
-    list_api_keys,
-    revoke_api_key,
-)
 from .accounts import AccountExistsError, link_identity, verified_account
 from .auth_email import (
     send_magic_link,
@@ -103,7 +97,6 @@ from .cards import (
     start_card_setup,
 )
 from .models import (
-    ApiKeyModel,
     CrmReminderEventModel,
     GiftOrderModel,
     IntegrationConnectionModel,
@@ -712,32 +705,6 @@ class PromoCodeResponse(BaseModel):
     order_count: int
 
 
-class ApiKeyCreateRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=120)
-
-    @field_validator("name")
-    @classmethod
-    def _reject_blank_name(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("must not be blank")
-        return value.strip()
-
-
-class ApiKeyResponse(BaseModel):
-    id: int
-    name: str
-    key_prefix: str
-    created_at: datetime
-    last_used_at: datetime | None = None
-    revoked_at: datetime | None = None
-
-
-class ApiKeyCreateResponse(ApiKeyResponse):
-    """Includes the raw secret once — it cannot be retrieved again."""
-
-    api_key: str
-
-
 class StageRecipeItem(BaseModel):
     stage_name: str = Field(min_length=1, max_length=255)
     note: str | None = Field(default=None, max_length=GIFT_NOTE_MAX_LENGTH)
@@ -1090,36 +1057,8 @@ def _order_detail_url(order_id: int) -> str:
     return f"{settings.web_base_url.rstrip('/')}/orders/{order_id}"
 
 
-def _bearer_token(request: Request) -> str | None:
-    header = request.headers.get("Authorization")
-    if not header:
-        return None
-    scheme, _, value = header.partition(" ")
-    if scheme.lower() != "bearer" or not value.strip():
-        return None
-    return value.strip()
-
-
 def get_current_user(request: Request, response: Response, db: Session = Depends(get_db)) -> UserModel:
-    """Authenticate via ``Authorization: Bearer cak_…`` or the session cookie.
-
-    API keys are for server-to-server clients (agents, scripts). The Next.js
-    dashboard keeps using HttpOnly cookies. Both resolve to the same user and
-    tenancy rules. Admin routes reject API-key auth (see ``get_current_admin``).
-    """
-    token = _bearer_token(request)
-    if token:
-        user = authenticate_api_key(token, db)
-        if not user:
-            raise HTTPException(status_code=401, detail="Invalid or revoked API key.")
-        if not _user_email_verified(user):
-            raise HTTPException(
-                status_code=403,
-                detail="Log in on the website to confirm your email, then use this key again.",
-            )
-        request.state.auth_method = "api_key"
-        return _sync_admin_role(user, db)
-
+    """Authenticate the website by its session cookie. Outside apps use OAuth on /mcp."""
     session_id = request.cookies.get(settings.session_cookie_name)
     session = refresh_session_if_needed(session_id)
     if not session:
@@ -1136,7 +1075,6 @@ def get_current_user(request: Request, response: Response, db: Session = Depends
         _clear_session_cookie(response)
         raise HTTPException(status_code=401, detail="Not authenticated.")
 
-    request.state.auth_method = "session"
     request.state.authenticated_at = session.authenticated_at
     user = _sync_admin_role(user, db)
     _set_session_cookie(response, session.session_id)
@@ -1159,30 +1097,9 @@ def _require_recent_login(request: Request) -> None:
         )
 
 
-def get_current_admin(
-    request: Request,
-    current_user: UserModel = Depends(get_current_user),
-) -> UserModel:
-    if getattr(request.state, "auth_method", None) == "api_key":
-        raise HTTPException(
-            status_code=403,
-            detail="Admin endpoints require a browser session, not an API key.",
-        )
+def get_current_admin(current_user: UserModel = Depends(get_current_user)) -> UserModel:
     if current_user.role != "admin":
         raise HTTPException(status_code=403, detail="Admin access required.")
-    return current_user
-
-
-def get_browser_user(
-    request: Request,
-    current_user: UserModel = Depends(get_current_user),
-) -> UserModel:
-    """Cards and placing an order need the person themselves, not an API key."""
-    if getattr(request.state, "auth_method", None) == "api_key":
-        raise HTTPException(
-            status_code=403,
-            detail="This needs a signed-in browser session, not an API key.",
-        )
     return current_user
 
 
@@ -1195,19 +1112,6 @@ def _enforce_card_setup_rate_limit(request: Request, user: UserModel) -> None:
         f"card-setup:ip:{client_ip(request)}",
         limit=settings.rate_limit_card_setup_ip,
         window_seconds=window,
-    )
-
-
-def _enforce_api_key_create_rate_limit(request: Request, user: UserModel) -> None:
-    limiter.check(
-        f"api-key-create:user:{user.id}",
-        limit=settings.rate_limit_api_key_create,
-        window_seconds=settings.rate_limit_api_key_create_window_seconds,
-    )
-    limiter.check(
-        f"api-key-create:ip:{client_ip(request)}",
-        limit=settings.rate_limit_api_key_create,
-        window_seconds=settings.rate_limit_api_key_create_window_seconds,
     )
 
 
@@ -1229,17 +1133,6 @@ def _enforce_auth_rate_limit(request: Request) -> None:
         f"auth:ip:{client_ip(request)}",
         limit=settings.rate_limit_auth_ip,
         window_seconds=settings.rate_limit_auth_ip_window_seconds,
-    )
-
-
-def _api_key_response(record: ApiKeyModel) -> ApiKeyResponse:
-    return ApiKeyResponse(
-        id=record.id,
-        name=record.name,
-        key_prefix=record.key_prefix,
-        created_at=record.created_at,
-        last_used_at=record.last_used_at,
-        revoked_at=record.revoked_at,
     )
 
 
@@ -1567,8 +1460,6 @@ def provider_link_start(
 ) -> dict[str, str]:
     """Start connecting a provider to the signed-in account. Returns the provider's URL."""
     label = provider.title()
-    if request.state.auth_method != "session":
-        raise HTTPException(status_code=403, detail=f"Log in to connect {label}.")
     if getattr(current_user, f"{provider}_sub") is not None:
         raise HTTPException(status_code=409, detail=f"{label} is already connected.")
     _require_recent_login(request)
@@ -1599,8 +1490,6 @@ def provider_disconnect(
 ) -> dict[str, str]:
     """Remove a provider from the signed-in account. Email login always still works."""
     label = provider.title()
-    if request.state.auth_method != "session":
-        raise HTTPException(status_code=403, detail=f"Log in to disconnect {label}.")
     if getattr(current_user, f"{provider}_sub") is None:
         raise HTTPException(status_code=409, detail=f"{label} is not connected.")
     _require_recent_login(request)
@@ -1801,7 +1690,7 @@ def update_billing_prefs(
 
 @app.get("/auth/me/card", response_model=SavedCardResponse)
 def get_my_card(
-    current_user: UserModel = Depends(get_browser_user),
+    current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> SavedCardResponse:
     card = saved_card(current_user)
@@ -1813,7 +1702,7 @@ def get_my_card(
 @app.post("/auth/me/card/setup", response_model=CardSetupResponse)
 def set_up_my_card(
     request: Request,
-    current_user: UserModel = Depends(get_browser_user),
+    current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> CardSetupResponse:
     """Open the card form. Makes no charge."""
@@ -1824,7 +1713,7 @@ def set_up_my_card(
 @app.put("/auth/me/card", response_model=SavedCardResponse)
 def save_my_card(
     payload: SaveCardRequest,
-    current_user: UserModel = Depends(get_browser_user),
+    current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> SavedCardResponse:
     """Save the card from a finished form, replacing any saved one. Makes no charge."""
@@ -1835,7 +1724,7 @@ def save_my_card(
 
 @app.delete("/auth/me/card", response_model=SavedCardResponse)
 def delete_my_card(
-    current_user: UserModel = Depends(get_browser_user),
+    current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> SavedCardResponse:
     remove_saved_card(current_user, db)
@@ -1893,37 +1782,6 @@ def delete_my_avatar(
     db.commit()
     db.refresh(current_user)
     return _me_response(current_user, db)
-
-
-@app.get("/api-keys", response_model=list[ApiKeyResponse])
-def get_api_keys(
-    current_user: UserModel = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> list[ApiKeyResponse]:
-    return [_api_key_response(record) for record in list_api_keys(current_user, db)]
-
-
-@app.post("/api-keys", response_model=ApiKeyCreateResponse, status_code=201)
-def post_api_key(
-    payload: ApiKeyCreateRequest,
-    request: Request,
-    current_user: UserModel = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> ApiKeyCreateResponse:
-    _enforce_api_key_create_rate_limit(request, current_user)
-    record, raw_key = create_api_key(owner=current_user, name=payload.name, db=db)
-    base = _api_key_response(record)
-    return ApiKeyCreateResponse(**base.model_dump(), api_key=raw_key)
-
-
-@app.delete("/api-keys/{key_id}", response_model=ApiKeyResponse)
-def delete_api_key(
-    key_id: int,
-    current_user: UserModel = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> ApiKeyResponse:
-    record = revoke_api_key(owner=current_user, key_id=key_id, db=db)
-    return _api_key_response(record)
 
 
 @app.post("/billing/webhook")
@@ -2353,7 +2211,7 @@ def _save_chosen_card(
 @app.get("/order-quote", response_model=OrderQuoteResponse)
 def quote_order_form(
     promo_code: str | None = Query(default=None, max_length=100),
-    current_user: UserModel = Depends(get_browser_user),
+    current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> OrderQuoteResponse:
     """The price and saved card for a gift the seller is still filling in. Saves nothing."""
@@ -2374,7 +2232,7 @@ def place_gift(
     payload: PlaceGiftRequest,
     request: Request,
     background: BackgroundTasks,
-    current_user: UserModel = Depends(get_browser_user),
+    current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> PlaceGiftResponse:
     """Create and place a gift from the order form, or do neither. Makes no charge."""
@@ -2401,7 +2259,7 @@ def place_gift(
 def get_review(
     numbers: str,
     promo_code: str | None = Query(default=None, max_length=100),
-    current_user: UserModel = Depends(get_browser_user),
+    current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ReviewResponse:
     """The orders in a review link: one number, or several separated by commas."""
@@ -2415,7 +2273,7 @@ def place_reviewed_orders(
     numbers: str,
     payload: PlaceOrderRequest,
     background: BackgroundTasks,
-    current_user: UserModel = Depends(get_browser_user),
+    current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ReviewResponse:
     """Place the orders. Makes no charge: each gift is charged when we send it."""
@@ -2436,7 +2294,7 @@ def place_reviewed_orders(
 def change_order_card(
     numbers: str,
     payload: PlaceOrderRequest,
-    current_user: UserModel = Depends(get_browser_user),
+    current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ReviewResponse:
     """Use another card for orders whose card didn't work. Makes no charge."""
@@ -2817,7 +2675,7 @@ def _get_own_order(order_id: int, user: UserModel, db: Session) -> GiftOrderMode
 @app.post("/gift-orders/{order_id}/approval", response_model=ApprovalResponse)
 def start_approval(
     order_id: int,
-    current_user: UserModel = Depends(get_browser_user),
+    current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ApprovalResponse:
     """Let the seller approve, with their bank, the charge our team already started."""
@@ -2827,7 +2685,7 @@ def start_approval(
 @app.post("/gift-orders/{order_id}/approval/check", status_code=204)
 def finish_approval(
     order_id: int,
-    current_user: UserModel = Depends(get_browser_user),
+    current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> None:
     check_approval(_get_own_order(order_id, current_user, db), db)

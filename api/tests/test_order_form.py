@@ -203,10 +203,11 @@ def test_another_seller_cannot_use_the_prospect(
     assert len(_orders(auth_client)) == len(_orders(other)) == 1
 
 
-def test_an_api_key_cannot_use_the_order_form(auth_client, make_client, prospect_id, stripe_stub):
+def test_an_ai_app_cannot_use_the_order_form(
+    auth_client, mcp_headers, make_client, prospect_id, stripe_stub
+):
     save_card(auth_client, stripe_stub)
     form = _form(auth_client, prospect_id)
-    key = auth_client.post("/api-keys", json={"name": "Agent"}).json()["api_key"]
-    api, headers = make_client(), {"Authorization": f"Bearer {key}"}
-    assert api.post("/gift-orders/place", json=form, headers=headers).status_code == 403
-    assert api.get("/order-quote", headers=headers).status_code == 403
+    api = make_client()
+    assert api.post("/gift-orders/place", json=form, headers=mcp_headers).status_code == 401
+    assert api.get("/order-quote", headers=mcp_headers).status_code == 401

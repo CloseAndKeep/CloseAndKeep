@@ -28,7 +28,6 @@ Deeper context: `README.md`, `Architecture.MD`, `SoftwareRequirements.MD`, `Test
 - Gift orders: create / list / get + review page + **one charge per gift, when we send it** + webhooks.
 - Deferred recipient address (public token) with token TTL.
 - CSV gift-order import (template/example + size/row caps).
-- API keys (create / list / revoke) with rate limits.
 - **Admin fulfillment:** `/admin` orders (tabs with counts, search) + order detail; **Charge card** button; setting a status only changes the label, while charging, canceling and emailing the seller are separate buttons; a gift can't be canceled while its charge is in progress.
 - Frontend (Next.js) wired via `apiFetch`; gift labels in `gift-catalog.ts`; `/ship/[token]` address form.
 - Rate limits: in-process + optional Redis (`REDIS_URL`); `SESSION_COOKIE_SECURE` defaults true in production.
@@ -193,9 +192,8 @@ Billing is **one charge per gift, when we send it**. No subscription, no plan ti
 - [x] `/gifts` (redirects to `/orders/new`)
 - [x] `/orders`, `/orders/new`, `/orders/[id]` (wired to API)
 - [x] `/follow-ups` — placeholder “coming soon” (**deferred** backend; no mock data)
-- [x] `/api-keys` (create / list / revoke)
 - [x] `/ship/[token]` (public recipient address form)
-- [x] `/support` and `/developers` (marketing)
+- [x] `/support` and `/developers/ai` (marketing)
 - [x] `/admin` and `/admin/orders/[id]` (admin-only)
 
 ---
@@ -310,7 +308,7 @@ Billing is **one charge per gift, when we send it**. No subscription, no plan ti
 
 - [x] Confirm TLS terminated in production (Vercel + Render) — verify headers / HSTS as needed
 - [x] Secrets only in env / secret manager
-- [x] Rate limit auth, order create, API-key create (optional Redis)
+- [x] Rate limit auth, order create (optional Redis)
 - [x] Validate and sanitize all API inputs
 - [x] Authorization checks on every id-scoped resource
 - [x] Stripe webhook signature verification
@@ -365,7 +363,6 @@ Billing is **one charge per gift, when we send it**. No subscription, no plan ti
 - [x] Demo Completed → immediate cookie reminder email + prospect upsert (deduped)
 - [ ] Import contacts / deals from CRM (beyond reminder upsert)
 - [ ] Push gift activity to CRM
-- [x] API keys (user-scoped create/list/revoke) — expand with public developer docs later
 - [ ] Public API design docs / versioning
 - [ ] Webhooks outbound to customer systems
 - [ ] Automated vendor API for gifts

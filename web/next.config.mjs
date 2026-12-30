@@ -48,39 +48,33 @@ const nextConfig = {
     ];
   },
   async redirects() {
-    // Short AI Helper links: /send?... → same prefill as /orders/new?...
     return [
+      // Short AI Helper links: /send?... → same prefill as /orders/new?...
       {
         source: "/send",
         destination: "/orders/new",
         permanent: false,
       },
+      // Old pages for API keys, which no longer exist.
+      {
+        source: "/developers",
+        destination: "/developers/ai",
+        permanent: false,
+      },
+      {
+        source: "/api-keys",
+        destination: "/ai-connections",
+        permanent: false,
+      },
     ];
   },
   async headers() {
-    // Force download (not inline preview) — mobile browsers otherwise show zip bytes / raw text.
+    // Force download (not inline preview) — mobile browsers otherwise show raw text.
     return [
       // The page opened from the emailed link must not pass its address to other sites.
       {
         source: "/login/link",
         headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
-      },
-      {
-        source: "/skills/:path*.zip",
-        headers: [
-          {
-            key: "Content-Disposition",
-            value: 'attachment; filename="closeandkeep-orders.zip"',
-          },
-          {
-            key: "Content-Type",
-            value: "application/zip",
-          },
-          {
-            key: "X-Content-Type-Options",
-            value: "nosniff",
-          },
-        ],
       },
       {
         source: "/ai-helper-order-cookies/INSTRUCTIONS.txt",

@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from conftest import create_order, place_order, review_path, save_card
-from test_mcp_order_messages import SHIP, claude, gift, tool  # noqa: F401
+from test_mcp_order_messages import SHIP, claude, gift  # noqa: F401
 
 INVALID = "That promo code isn't valid."
 

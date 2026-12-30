@@ -75,9 +75,9 @@ export default function PrivacyPage() {
               Stripe.
             </li>
             <li>
-              <span className="font-medium text-espresso">Connected services:</span> if you create
-              an API key or connect another service, such as a CRM, we store the connection details
-              and the information that service sends us so it can work with your account.
+              <span className="font-medium text-espresso">Connected services:</span> if you connect
+              another service, such as a CRM, we store the connection details and the information
+              that service sends us so it can work with your account.
             </li>
             <li>
               <span className="font-medium text-espresso">Messages to us:</span> when you email us,
@@ -183,8 +183,8 @@ export default function PrivacyPage() {
             </li>
             <li>
               <span className="font-medium text-espresso">Services you connect:</span> if you
-              connect another service or an AI assistant to your account, or use an API key, we
-              disclose your information to it at your direction. That service&rsquo;s own privacy
+              connect another service or an AI assistant to your account, we disclose your
+              information to it at your direction. That service&rsquo;s own privacy
               policy applies to what it receives.
             </li>
             <li>

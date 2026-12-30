@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
-from secrets import token_urlsafe
-
 import pytest
 from sqlalchemy import func, select
 
@@ -27,40 +24,16 @@ def gift(**details) -> dict:
     }
 
 
-def _connect(email: str) -> str:
-    """Sign Claude in for this seller, as finishing Connect does."""
-    from app.db import SessionLocal
-    from app.mcp_oauth import ACCESS_TOKEN_PREFIX, hash_secret, mcp_resource_url
-    from app.models import McpOAuthTokenModel, UserModel
-
-    token = ACCESS_TOKEN_PREFIX + token_urlsafe(24)
-    later = datetime.now(UTC) + timedelta(hours=1)
-    with SessionLocal() as db:
-        user = db.scalar(select(UserModel).where(UserModel.email == email))
-        db.add(
-            McpOAuthTokenModel(
-                access_token_hash=hash_secret(token),
-                refresh_token_hash=hash_secret(token + "r"),
-                client_id="claude",
-                user_id=user.id,
-                scopes="orders:read orders:write",
-                resource=mcp_resource_url(),
-                access_expires_at=later,
-                refresh_expires_at=later,
-            )
-        )
-        db.commit()
-    return token
-
-
 @pytest.fixture
-def tool(make_client):
+def claude(mcp_headers, make_client, stripe_stub):
+    """Calls a tool as Claude, connected to the seller's account."""
+    stripe_stub.retrieved_price["unit_amount"] = 6400
     mcp_client = make_client()
 
-    def _tool(token: str, name: str, arguments: dict) -> dict:
+    def _claude(name: str, arguments: dict) -> dict:
         res = mcp_client.post(
             "/mcp",
-            headers={"Authorization": f"Bearer {token}"},
+            headers=mcp_headers,
             json={
                 "jsonrpc": "2.0",
                 "id": 1,
@@ -71,15 +44,7 @@ def tool(make_client):
         assert res.status_code == 200, res.text
         return res.json()["result"]
 
-    return _tool
-
-
-@pytest.fixture
-def claude(auth_client, tool, stripe_stub):
-    """Calls a tool as Claude, connected to the seller's account."""
-    stripe_stub.retrieved_price["unit_amount"] = 6400
-    token = _connect("seller@example.com")
-    return lambda name, arguments: tool(token, name, arguments)
+    return _claude
 
 
 def ok(result: dict) -> dict:
@@ -309,18 +274,6 @@ def test_link_stands_in_for_missing_digits(auth_client, claude, stripe_stub):
     created = create(claude, gift(**SHIP))
     assert created["card"] == "Link"
     assert ok(place(claude, created))["orders"][0]["status"] == "ready"
-
-
-def test_an_api_key_connection_places_orders_too(auth_client, tool, stripe_stub):
-    save_card(auth_client, stripe_stub)
-    key = auth_client.post("/api-keys", json={"name": "script"}).json()["api_key"]
-
-    def call(name: str, arguments: dict) -> dict:
-        return tool(key, name, arguments)
-
-    placed = ok(place(call, create(call, gift(**SHIP))))
-    assert placed["orders"][0]["status"] == "ready"
-    assert stripe_stub.charged == []
 
 
 # --- Without a saved card ----------------------------------------------------

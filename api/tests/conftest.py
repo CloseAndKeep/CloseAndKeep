@@ -10,10 +10,13 @@ imported so tests never touch the real dev database or reach out to Stripe/Resen
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import os
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
@@ -448,6 +451,46 @@ def send_stripe_event(
     assert resp.status_code == expect, resp.text
 
 
+def mcp_auth_headers(client) -> dict[str, str]:
+    """Connect an app as the logged-in user of ``client``; return its /mcp headers.
+
+    Goes through the real OAuth endpoints: register, consent, token.
+    """
+    redirect_uri = "http://localhost:8787/callback"
+    verifier = "a" * 64
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
+
+    registered = client.post("/oauth/register", json={"redirect_uris": [redirect_uri]})
+    assert registered.status_code == 200, registered.text
+    client_id = registered.json()["client_id"]
+
+    consent = client.post(
+        "/oauth/mcp/consent",
+        json={
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "scope": "orders:read orders:write",
+            "code_challenge": challenge.rstrip(b"=").decode(),
+            "code_challenge_method": "S256",
+        },
+    )
+    assert consent.status_code == 200, consent.text
+    query = parse_qs(urlparse(consent.json()["redirect_url"]).query)
+
+    token = client.post(
+        "/oauth/token",
+        data={
+            "grant_type": "authorization_code",
+            "code": query["code"][0],
+            "redirect_uri": redirect_uri,
+            "client_id": client_id,
+            "code_verifier": verifier,
+        },
+    )
+    assert token.status_code == 200, token.text
+    return {"Authorization": f"Bearer {token.json()['access_token']}"}
+
+
 def mark_order_paid_db(order_id: int) -> None:
     """Flip an order to paid/queued directly in the DB (fulfillment setup)."""
     from app.db import SessionLocal
@@ -495,6 +538,12 @@ def auth_client(client):
         company="CloseAndKeep Test",
     )
     return client
+
+
+@pytest.fixture
+def mcp_headers(auth_client) -> dict[str, str]:
+    """/mcp headers for an app connected by the auth_client user."""
+    return mcp_auth_headers(auth_client)
 
 
 @pytest.fixture

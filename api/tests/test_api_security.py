@@ -1,23 +1,22 @@
-"""Security hardening: API keys cannot hit admin; create paths are rate-limited."""
+"""Security hardening: only the session cookie authenticates; order create is rate-limited."""
 
 from __future__ import annotations
 
-from conftest import create_prospect, make_order_payload, signup
+import pytest
+from conftest import make_order_payload, mcp_auth_headers
 
 
-def test_admin_api_key_cannot_list_admin_orders(make_client, stripe_stub):
-    admin = make_client()
-    signup(admin, "admin@example.com")
-    created = admin.post("/api-keys", json={"name": "Ops agent"}).json()
-    raw_key = created["api_key"]
-
-    api = make_client()
-    resp = api.get(
-        "/admin/gift-orders",
-        headers={"Authorization": f"Bearer {raw_key}"},
+@pytest.mark.parametrize("path", ["/auth/me", "/prospects", "/gift-orders", "/admin/gift-orders"])
+@pytest.mark.parametrize("token", ["old_api_key", "mcp_token"])
+def test_bearer_header_alone_does_not_authenticate(admin_client, make_client, path, token):
+    headers = (
+        mcp_auth_headers(admin_client)
+        if token == "mcp_token"
+        else {"Authorization": f"Bearer cak_{'x' * 40}"}
     )
-    assert resp.status_code == 403
-    assert "API key" in resp.json()["detail"]
+    # The admin's own cookie works, so only the missing cookie explains the 401.
+    assert admin_client.get(path).status_code == 200
+    assert make_client().get(path, headers=headers).status_code == 401
 
 
 def test_admin_session_still_can_list_admin_orders(admin_client):
@@ -37,17 +36,6 @@ def test_order_create_rate_limit(auth_client, prospect_id, stripe_stub, monkeypa
     limited = auth_client.post("/gift-orders", json=payload)
     assert limited.status_code == 429
     assert limited.headers.get("Retry-After")
-
-
-def test_api_key_create_rate_limit(auth_client, monkeypatch):
-    from app.config import settings
-
-    monkeypatch.setattr(settings, "rate_limit_api_key_create", 2)
-
-    assert auth_client.post("/api-keys", json={"name": "one"}).status_code == 201
-    assert auth_client.post("/api-keys", json={"name": "two"}).status_code == 201
-    limited = auth_client.post("/api-keys", json={"name": "three"})
-    assert limited.status_code == 429
 
 
 def test_xss_payload_stored_and_returned_escaped_as_data(

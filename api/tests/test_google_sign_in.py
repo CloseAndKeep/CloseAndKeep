@@ -16,7 +16,13 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
-from conftest import SIGNUP_PAGE, create_unverified_user, finish_signup, signup
+from conftest import (
+    SIGNUP_PAGE,
+    create_unverified_user,
+    finish_signup,
+    mcp_auth_headers,
+    signup,
+)
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
@@ -506,12 +512,9 @@ def test_connect_requires_a_full_session(client, google, make_client):
     assert client.post("/auth/google/link", json={}).status_code == 401
 
     owner = make_client()
-    signup(owner, "keys@example.com")
-    key = owner.post("/api-keys", json={"name": "Agent"}).json()["api_key"]
-    resp = make_client().post(
-        "/auth/google/link", json={}, headers={"Authorization": f"Bearer {key}"}
-    )
-    assert resp.status_code == 403
+    signup(owner, "connected@example.com")
+    resp = make_client().post("/auth/google/link", json={}, headers=mcp_auth_headers(owner))
+    assert resp.status_code == 401
 
 
 def _age_login(**delta) -> None:

@@ -10,15 +10,12 @@ SECRET = "secret-do-not-leak SELECT * FROM users"
 
 
 @pytest.fixture
-def mcp(auth_client, make_client, stripe_stub):
-    """Post JSON-RPC to /mcp as the signed-up seller, using an API key."""
-    created = auth_client.post("/api-keys", json={"name": "MCP key"})
-    assert created.status_code == 201, created.text
+def mcp(mcp_headers, make_client, stripe_stub):
+    """Post JSON-RPC to /mcp as the signed-up seller."""
     mcp_client = make_client()
-    headers = {"Authorization": f"Bearer {created.json()['api_key']}"}
 
     def _post(body):
-        res = mcp_client.post("/mcp", headers=headers, json=body)
+        res = mcp_client.post("/mcp", headers=mcp_headers, json=body)
         assert res.status_code == 200, res.text
         return res.json()
 

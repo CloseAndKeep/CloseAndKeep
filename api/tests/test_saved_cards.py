@@ -103,12 +103,11 @@ def test_nobody_can_use_or_see_another_sellers_card(auth_client, make_client, st
     assert _label(auth_client) == "Visa ending in 4242"
 
 
-def test_card_needs_the_person_not_an_api_key(auth_client, make_client, stripe_stub):
-    key = auth_client.post("/api-keys", json={"name": "Agent"}).json()["api_key"]
-    api, headers = make_client(), {"Authorization": f"Bearer {key}"}
-    assert api.get("/auth/me/card", headers=headers).status_code == 403
-    assert api.post("/auth/me/card/setup", headers=headers).status_code == 403
-    assert api.delete("/auth/me/card", headers=headers).status_code == 403
+def test_card_needs_the_person_not_an_ai_app(mcp_headers, make_client, stripe_stub):
+    api = make_client()
+    assert api.get("/auth/me/card", headers=mcp_headers).status_code == 401
+    assert api.post("/auth/me/card/setup", headers=mcp_headers).status_code == 401
+    assert api.delete("/auth/me/card", headers=mcp_headers).status_code == 401
 
 
 def test_card_forms_are_limited(auth_client, stripe_stub, monkeypatch):

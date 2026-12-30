@@ -1,6 +1,6 @@
 # API (FastAPI)
 
-CloseAndKeep backend: auth, prospects, gift orders, cards and charges, CSV import, public address-request links, admin fulfillment, and API keys.
+CloseAndKeep backend: auth, prospects, gift orders, cards and charges, CSV import, public address-request links, and admin fulfillment.
 
 ## Local development
 
@@ -42,7 +42,6 @@ See `.env.example` for the full list. Important knobs:
 | `RATE_LIMIT_MAGIC_LINK_EMAIL*` | Login-link emails to one address per 15 minutes (default 5 from one IP, 20 in total) |
 | `RATE_LIMIT_LOGIN_CODE_EMAIL` | Login codes tried for one address per day (default 20) |
 | `RATE_LIMIT_ORDER_CREATE*` / `RATE_LIMIT_ORDER_CREATE_IP*` | Gift-order create limits |
-| `RATE_LIMIT_API_KEY_CREATE*` | API-key create limits |
 | `CSV_IMPORT_MAX_BYTES` / `CSV_IMPORT_MAX_ROWS` | Upload caps (defaults 256 KiB / 100 rows) |
 | `ADDRESS_REQUEST_TTL_DAYS` | Public address-link lifetime (default 7) |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Sign in with Google; setup in `docs/google-sign-in.md` |
@@ -81,7 +80,7 @@ See `.env.example` for the full list. Important knobs:
 - `GET /gift-orders/import/template`, `GET /gift-orders/import/example`
 - `POST /gift-orders/import` — CSV batch (size/row capped)
 
-**Placing an order** (browser session of the seller who made it; API keys are refused)
+**Placing an order** (browser session of the seller who made it)
 
 - `GET /order-quote` — price and saved card for the order form, with an optional `promo_code`; saves nothing
 - `POST /gift-orders/place` — create and place a gift from the order form; charges nothing
@@ -98,10 +97,6 @@ See `.env.example` for the full list. Important knobs:
 **Billing**
 
 - `POST /billing/webhook` — Stripe events: `payment_intent.succeeded`, and `checkout.session.completed` for checkouts opened before saved cards
-
-**API keys**
-
-- `GET|POST /api-keys`, `DELETE /api-keys/{id}`
 
 **Integrations (Salesforce + HubSpot)**
 
