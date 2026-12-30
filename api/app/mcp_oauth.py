@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from secrets import token_urlsafe
@@ -31,6 +32,8 @@ from .models import (
     OAuthTokenModel,
     UserModel,
 )
+
+logger = logging.getLogger(__name__)
 
 ACCESS_TOKEN_PREFIX = "mct_"
 REFRESH_TOKEN_PREFIX = "mcr_"
@@ -458,13 +461,34 @@ def _end_grant(db: Session, grant_id: str) -> None:
     db.commit()
 
 
-def _refuse_reuse(db: Session, grant_id: str) -> NoReturn:
-    """A code or refresh token came back after it was used, so it may be stolen.
-
-    We can't tell who has the real one, so the whole connection ends (RFC 9700 4.14.2).
-    """
-    _end_grant(db, grant_id)
+def _refuse(what: str, reason: str, client_id: str, grant_id: str | None = None) -> NoReturn:
+    """Log the reason. The app is only told invalid_grant."""
+    # %r keeps a client_id with line breaks on one line.
+    logger.warning(
+        "OAuth %s refused: %s (client_id=%r, grant_id=%s)", what, reason, client_id, grant_id
+    )
     raise HTTPException(status_code=400, detail="invalid_grant")
+
+
+def _refuse_used(
+    db: Session, what: str, client_id: str, grant_id: str, used_at: datetime
+) -> NoReturn:
+    """The connection keeps working: a working app may just have sent the same request twice."""
+    now = datetime.now(UTC)
+    active = db.scalar(
+        select(OAuthTokenModel.id)
+        .where(
+            OAuthTokenModel.grant_id == grant_id,
+            OAuthTokenModel.refresh_token_revoked_at.is_(None),
+            OAuthTokenModel.refresh_token_expires_at > now,
+        )
+        .limit(1)
+    )
+    reason = "connection already ended"
+    if active is not None:
+        seconds = int((now - _as_utc(used_at)).total_seconds())
+        reason = f"already used {seconds} seconds ago, connection still active"
+    _refuse(what, reason, client_id, grant_id)
 
 
 def exchange_authorization_code(
@@ -492,18 +516,17 @@ def exchange_authorization_code(
         )
     )
     if record is None:
-        raise HTTPException(status_code=400, detail="invalid_grant")
-    if _as_utc(record.issued_at) + AUTH_CODE_TTL <= datetime.now(UTC):
-        raise HTTPException(status_code=400, detail="invalid_grant")
+        _refuse("code", "unknown", client_id)
     if record.client_id != client.client_id:
-        raise HTTPException(status_code=400, detail="invalid_grant")
-    if record.redirect_uri != redirect_uri:
-        raise HTTPException(status_code=400, detail="invalid_grant")
-    if not _verify_pkce(code_verifier, record.code_challenge):
-        raise HTTPException(status_code=400, detail="invalid_grant")
-    # Only after the checks above, so nobody else can end the connection with an old code.
+        _refuse("code", "belongs to another client", client_id, record.grant_id)
     if record.used_at is not None:
-        _refuse_reuse(db, record.grant_id)
+        _refuse_used(db, "code", client_id, record.grant_id, record.used_at)
+    if _as_utc(record.issued_at) + AUTH_CODE_TTL <= datetime.now(UTC):
+        _refuse("code", "expired", client_id, record.grant_id)
+    if record.redirect_uri != redirect_uri:
+        _refuse("code", "redirect_uri does not match", client_id, record.grant_id)
+    if not _verify_pkce(code_verifier, record.code_challenge):
+        _refuse("code", "code_verifier does not match", client_id, record.grant_id)
 
     expected_resource = mcp_resource_url()
     if resource and resource.rstrip("/") != expected_resource.rstrip("/"):
@@ -513,7 +536,7 @@ def exchange_authorization_code(
 
     user = db.get(UserModel, record.user_id)
     if user is None or not user_eligible_for_mcp(user):
-        raise HTTPException(status_code=400, detail="invalid_grant")
+        _refuse("code", "user can't connect apps", client_id, record.grant_id)
 
     # Of two requests at the same moment, only one finds the code unused.
     claimed = db.execute(
@@ -525,7 +548,8 @@ def exchange_authorization_code(
         .values(used_at=datetime.now(UTC))
     )
     if not claimed.rowcount:
-        _refuse_reuse(db, record.grant_id)
+        db.rollback()  # Read the row again: the other request just changed it.
+        _refuse_used(db, "code", client_id, record.grant_id, record.used_at)
 
     return _issue_token_pair(
         db=db,
@@ -557,12 +581,15 @@ def refresh_access_token(
             OAuthTokenModel.refresh_token_hash == hash_secret(refresh_token)
         )
     )
-    if record is None or record.client_id != client.client_id:
-        raise HTTPException(status_code=400, detail="invalid_grant")
+    what = "refresh token"
+    if record is None:
+        _refuse(what, "unknown", client_id)
+    if record.client_id != client.client_id:
+        _refuse(what, "belongs to another client", client_id, record.grant_id)
     if record.refresh_token_revoked_at is not None:
-        _refuse_reuse(db, record.grant_id)
+        _refuse_used(db, what, client_id, record.grant_id, record.refresh_token_revoked_at)
     if _as_utc(record.refresh_token_expires_at) <= datetime.now(UTC):
-        raise HTTPException(status_code=400, detail="invalid_grant")
+        _refuse(what, "expired", client_id, record.grant_id)
 
     expected = mcp_resource_url()
     if resource and resource.rstrip("/") != expected.rstrip("/"):
@@ -572,7 +599,8 @@ def refresh_access_token(
     # finds the old pair still working.
     _lock_grant(db, record.grant_id)
     if not _revoke_tokens(db, OAuthTokenModel.id == record.id):
-        _refuse_reuse(db, record.grant_id)
+        db.rollback()  # Read the row again: the other request just changed it.
+        _refuse_used(db, what, client_id, record.grant_id, record.refresh_token_revoked_at)
 
     return _issue_token_pair(
         db=db,
