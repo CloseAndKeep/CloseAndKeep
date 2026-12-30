@@ -1,4 +1,4 @@
-"""MCP Connect: OAuth PKCE, audience binding, draft→confirm tools."""
+"""MCP Connect: OAuth PKCE, audience binding, and creating then placing gift orders."""
 
 from __future__ import annotations
 
@@ -8,6 +8,8 @@ import re
 from urllib.parse import parse_qs, urlparse
 
 import pytest
+
+from conftest import save_card
 
 
 def _pkce_pair() -> tuple[str, str]:
@@ -165,102 +167,51 @@ def test_pkce_consent_token_and_tools(auth_client, client, stripe_stub):
         json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
     )
     names = {t["name"] for t in tools.json()["result"]["tools"]}
-    assert "draft_gift_order" in names
-    assert "confirm_gift_order" in names
+    assert {"create_gift_orders", "place_gift_orders"} <= names
 
-    # Create prospect + draft + confirm via tools
-    created = client.post(
-        "/mcp",
-        headers=headers,
-        json={
-            "jsonrpc": "2.0",
-            "id": 3,
-            "method": "tools/call",
-            "params": {
-                "name": "create_prospect",
-                "arguments": {
-                    "name": "Dana Buyer",
-                    "email": "dana@acme.example",
-                },
+    def call(req_id: int, name: str, arguments: dict) -> dict:
+        res = client.post(
+            "/mcp",
+            headers=headers,
+            json={
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "method": "tools/call",
+                "params": {"name": name, "arguments": arguments},
             },
-        },
-    )
-    assert created.status_code == 200
-    prospect_id = created.json()["result"]["structuredContent"]["id"]
+        )
+        assert res.status_code == 200, res.text
+        return res.json()["result"]
 
-    draft = client.post(
-        "/mcp",
-        headers=headers,
-        json={
-            "jsonrpc": "2.0",
-            "id": 4,
-            "method": "tools/call",
-            "params": {
-                "name": "draft_gift_order",
-                "arguments": {
-                    "prospect_id": prospect_id,
+    save_card(auth_client, stripe_stub)
+    created = call(
+        3,
+        "create_gift_orders",
+        {
+            "gifts": [
+                {
                     "recipient_name": "Dana Buyer",
+                    "recipient_email": "dana@acme.example",
                     "note": "Thanks for the demo!",
                     "shipping_street": "123 Main St",
                     "shipping_city": "Springfield",
                     "shipping_state": "IL",
                     "shipping_postal_code": "62704",
-                },
-            },
+                }
+            ]
         },
     )
-    assert draft.status_code == 200, draft.text
-    draft_body = draft.json()["result"]
-    assert draft_body["isError"] is False
-    draft_id = draft_body["structuredContent"]["draft_id"]
-    total_cents = draft_body["structuredContent"]["total_cents"]
+    assert created["isError"] is False, created
+    agreed = {
+        "order_ids": created["structuredContent"]["order_ids"],
+        "total_cents": created["structuredContent"]["total_cents"],
+    }
 
-    # Confirm without draft should fail
-    bad_confirm = client.post(
-        "/mcp",
-        headers=headers,
-        json={
-            "jsonrpc": "2.0",
-            "id": 5,
-            "method": "tools/call",
-            "params": {"name": "confirm_gift_order", "arguments": {"draft_id": "drf_nope", "total_cents": 1}},
-        },
-    )
-    assert bad_confirm.json()["result"]["isError"] is True
+    assert call(4, "place_gift_orders", {"order_ids": [999999], "total_cents": 1})["isError"] is True
 
-    confirm = client.post(
-        "/mcp",
-        headers=headers,
-        json={
-            "jsonrpc": "2.0",
-            "id": 6,
-            "method": "tools/call",
-            "params": {
-                "name": "confirm_gift_order",
-                "arguments": {"draft_id": draft_id, "total_cents": total_cents},
-            },
-        },
-    )
-    assert confirm.status_code == 200, confirm.text
-    conf = confirm.json()["result"]
-    assert conf["isError"] is False, conf
-    assert conf["structuredContent"]["order"]["id"]
-
-    # Reuse draft fails
-    reuse = client.post(
-        "/mcp",
-        headers=headers,
-        json={
-            "jsonrpc": "2.0",
-            "id": 7,
-            "method": "tools/call",
-            "params": {
-                "name": "confirm_gift_order",
-                "arguments": {"draft_id": draft_id, "total_cents": total_cents},
-            },
-        },
-    )
-    assert reuse.json()["result"]["isError"] is True
+    placed = call(5, "place_gift_orders", agreed)
+    assert placed["isError"] is False, placed
+    assert placed["structuredContent"]["orders"][0]["status"] == "ready"
 
     # Connections list + disconnect
     conns = auth_client.get("/mcp/connections")
