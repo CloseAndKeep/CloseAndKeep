@@ -790,12 +790,12 @@ def send_seller_order_shipped(
     gift_label: str,
     tracking_number: str | None,
     order_url: str,
-) -> None:
-    """Notify the AE that admin marked the gift shipped."""
+) -> bool:
+    """Tell the seller their gift shipped. True if the email went out."""
     to = seller_email.strip().lower()
     if not to:
         logger.warning("Seller email empty; skipping shipped notice.")
-        return
+        return False
 
     tracking = (tracking_number or "").strip()
     subject = f"Cookies shipped — order #{order_id}"
@@ -822,7 +822,7 @@ def send_seller_order_shipped(
         f"{_seller_view_order_html(order_url)}"
         "</body></html>"
     )
-    _send(
+    return _send(
         to=to,
         subject=subject,
         text_body=text_body,
@@ -839,12 +839,12 @@ def send_seller_order_delivered(
     gift_label: str,
     tracking_number: str | None,
     order_url: str,
-) -> None:
-    """Notify the AE that admin marked the gift delivered."""
+) -> bool:
+    """Tell the seller their gift was delivered. True if the email went out."""
     to = seller_email.strip().lower()
     if not to:
         logger.warning("Seller email empty; skipping delivered notice.")
-        return
+        return False
 
     tracking = (tracking_number or "").strip()
     subject = f"Cookies delivered — order #{order_id}"
@@ -871,7 +871,7 @@ def send_seller_order_delivered(
         f"{_seller_view_order_html(order_url)}"
         "</body></html>"
     )
-    _send(
+    return _send(
         to=to,
         subject=subject,
         text_body=text_body,
