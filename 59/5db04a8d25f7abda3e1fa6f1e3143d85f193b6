@@ -1,0 +1,21 @@
+api/app/mcp_tools.py
+  s_122df0b569971e::t_88447c9506519d 199-200,348-355
+api/tests/test_mcp_order_messages.py
+  s_122df0b569971e::t_ea816e34142e9b 168-177
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "595db04a8d25f7abda3e1fa6f1e3143d85f193b6",
+  "prompts": {},
+  "sessions": {
+    "s_122df0b569971e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c3b2fcfc-ff13-415e-b3e8-e2a10a4e32b9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
