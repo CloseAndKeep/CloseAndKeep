@@ -129,7 +129,7 @@ def test_creating_saves_drafts_and_emails_no_one(auth_client, claude, stripe_stu
     created = create(claude, gift(**SHIP))
 
     assert (created["total_cents"], created["card"]) == (6400, "Visa ending in 4242")
-    assert created["review_url"] == f"http://localhost:3000/review/{created['order_ids'][0]}"
+    assert created["review_url"] is None
     for part in (
         (
             "Send a 4-pack of cookies to Dana Buyer (dana@example.com). Ship to 123 Main St, "
@@ -247,6 +247,7 @@ def test_a_yes_places_the_orders_and_charges_nothing(auth_client, claude, stripe
 
     placed = ok(place(claude, created))
 
+    assert placed["placed"] is True
     assert [order["status"] for order in placed["orders"]] == ["ready", "no_address"]
     assert placed["message"] == (
         "Placed. Nothing has been charged yet. Visa ending in 4242 is charged $64.00 for each "
@@ -325,7 +326,10 @@ def test_without_a_card_the_seller_places_it_on_the_review_page(
     assert created["review_url"] == f"http://localhost:3000/review/{ids[0]},{ids[1]}"
     assert "Card: none saved." in created["summary"]
     assert f"open {created['review_url']}, add a card and press Place order" in created["summary"]
-    assert "No card is saved" in refused(place(claude, created))
+    answer = ok(place(claude, created))
+    assert (answer["placed"], answer["review_url"]) == (False, created["review_url"])
+    assert answer["message"].startswith("Not placed: no card is saved.")
+    assert [order["status"] for order in answer["orders"]] == ["draft", "draft"]
     assert outbox == []
 
     place_order(auth_client, stripe_stub, created["review_url"])
@@ -377,7 +381,7 @@ def test_a_draft_placed_meanwhile_is_not_replaced(auth_client, claude, stripe_st
 
     def placed_on_the_website_meanwhile(*args):
         drafts = checked(*args)
-        place_order(auth_client, stripe_stub, first["review_url"])
+        place_order(auth_client, stripe_stub, f"http://localhost:3000/review/{first['order_ids'][0]}")
         return drafts
 
     monkeypatch.setattr(mcp_tools, "_drafts_to_replace", placed_on_the_website_meanwhile)
@@ -402,3 +406,10 @@ def test_the_order_list_shows_what_was_charged(auth_client, claude, admin_client
 
     [seen] = ok(claude("list_gift_orders", {"q": str(created["order_ids"][0])}))["orders"]
     assert (seen["payment_status"], seen["price_cents"]) == ("paid", stripe_stub.charged[0])
+
+
+def test_the_order_list_shows_the_email_of_a_gift_with_an_address(claude):
+    create(claude, gift(**SHIP))
+
+    [seen] = ok(claude("list_gift_orders", {"q": "dana@example"}))["orders"]
+    assert seen["recipient_email"] == "dana@example.com"

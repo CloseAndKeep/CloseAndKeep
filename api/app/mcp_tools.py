@@ -22,7 +22,7 @@ from .charges import tell_team_orders_placed
 from .config import GIFT_ID, gift_cookie_count, settings
 from .gift_notes import GIFT_NOTE_MAX_LENGTH
 from .mcp_oauth import McpAuthContext
-from .models import GiftOrderModel, PromoCodeModel, UserModel
+from .models import GiftOrderModel, PromoCodeModel, ProspectModel, UserModel
 from .money import format_money
 from .orders import next_step_url, place_orders, review_url, send_address_requests
 from .promo_codes import discounted, find_promo_code
@@ -117,8 +117,9 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "Sets up cookie gifts for the seller to review, one 4-pack per person. Saves them as "
         "orders that aren't placed yet: nothing is charged and nobody is emailed. Once an order "
         "is placed, each recipient without a shipping address is emailed for one. Returns the "
-        "order_ids, a summary to show the seller with the total and the saved card, and "
-        "review_url, where the seller can place the order on the website. replaces cancels "
+        "order_ids and a summary to show the seller with the total and the saved card. When the "
+        "seller has no saved card, review_url is where they add one and place the order on the "
+        "website. replaces cancels "
         "orders from an earlier call that the seller changed or dropped.",
         properties={
             "gifts": {
@@ -195,11 +196,12 @@ SERVER_INSTRUCTIONS = (
     "1) call create_gift_orders once with every gift the seller asked for; it places nothing and "
     "emails no one. If the seller doesn't give someone's email, ask for it. Don't ask for a "
     "shipping address: without one, we email the recipient for it once the order is placed. "
-    "2) Show the seller the whole summary, including the total and the card, and get their "
-    "explicit yes. "
-    "3) If card is set, call place_gift_orders with the order_ids, the total_cents and the same "
-    "promo_code. If card is null, give the seller review_url; they add a card and place the "
-    "order there. "
+    "2) Show the seller the whole summary, including the total and the card. "
+    "3) If card is set, get the seller's explicit yes to that summary, then call "
+    "place_gift_orders with the order_ids, the total_cents and the same promo_code. A yes given "
+    "before the seller saw the total doesn't count. If card is null, give the seller "
+    "review_url instead: they add a card and place the order on that page, so there's no yes to "
+    "ask for in chat. "
     "If the seller changes anything before placing, call create_gift_orders again with replaces "
     "set to the old order_ids. If they decide not to send, call it with only replaces. "
     "Cards are charged when a gift is sent, not when it's ordered. Card numbers are never needed "
@@ -236,19 +238,32 @@ def _website_problems(model: type[BaseModel], values: dict[str, Any], *, prefix:
     return []
 
 
-def _order_dict(order: GiftOrderModel) -> dict[str, Any]:
-    return {
-        "id": order.id,
-        "prospect_id": order.prospect_id,
-        "gift_id": order.gift_id,
-        "recipient_name": order.recipient_name,
-        "note": order.note,
-        "status": order.status,
-        "payment_status": order.payment_status,
-        "price_cents": order.price_cents,
-        "recipient_email": order.recipient_email,
-        "review_url": next_step_url(order),
-    }
+def _order_dicts(orders: list[GiftOrderModel], db: Session) -> list[dict[str, Any]]:
+    """Each order as the tools show it. The email is the prospect's when the order has none."""
+    prospect_emails = dict(
+        db.execute(
+            select(ProspectModel.id, ProspectModel.email).where(
+                ProspectModel.id.in_({order.prospect_id for order in orders})
+            )
+        )
+        .tuples()
+        .all()
+    )
+    return [
+        {
+            "id": order.id,
+            "prospect_id": order.prospect_id,
+            "gift_id": order.gift_id,
+            "recipient_name": order.recipient_name,
+            "recipient_email": order.recipient_email or prospect_emails.get(order.prospect_id),
+            "note": order.note,
+            "status": order.status,
+            "payment_status": order.payment_status,
+            "price_cents": order.price_cents,
+            "review_url": next_step_url(order),
+        }
+        for order in orders
+    ]
 
 
 # --- create_gift_orders ------------------------------------------------------
@@ -341,7 +356,7 @@ def _summary(
     total_cents: int,
     card: Card | None,
     promo: PromoCodeModel | None,
-    link: str,
+    link: str | None,
 ) -> str:
     pack = f"a {gift_cookie_count(GIFT_ID)}-pack of cookies"
     if len(gifts) == 1:
@@ -455,7 +470,7 @@ def create_gift_orders(auth: McpAuthContext, args: dict[str, Any], db: Session) 
             "review_url": None,
         }
     card = saved_card(auth.user)
-    link = review_url(orders)
+    link = None if card else review_url(orders)
     total_cents = each_cents * len(orders)
     return {
         "order_ids": [order.id for order in orders],
@@ -491,10 +506,14 @@ def place_gift_orders(auth: McpAuthContext, args: dict[str, Any], db: Session) -
     orders = _owned_orders([int(i) for i in args["order_ids"]], auth.user, db)
     card = saved_card(auth.user)
     if card is None:
-        raise HTTPException(
-            status_code=400,
-            detail=f"No card is saved. The seller places these orders at {review_url(orders)}",
-        )
+        link = review_url(orders)
+        return {
+            "placed": False,
+            "orders": _order_dicts(orders, db),
+            "review_url": link,
+            "message": f"Not placed: no card is saved. The seller opens {link}, adds a card and "
+            "presses Place order.",
+        }
     promo = find_promo_code(args.get("promo_code"), auth.user, db)
     placed = place_orders(
         orders, card=card, expected_total_cents=int(args["total_cents"]), db=db, promo=promo
@@ -512,7 +531,12 @@ def place_gift_orders(auth: McpAuthContext, args: dict[str, Any], db: Session) -
             f"Placed. Nothing has been charged yet. {card.label} is charged {each} for each gift "
             "when we send it."
         )
-    return {"orders": [_order_dict(order) for order in orders], "message": message}
+    return {
+        "placed": True,
+        "orders": _order_dicts(orders, db),
+        "review_url": None,
+        "message": message,
+    }
 
 
 # --- Reading -----------------------------------------------------------------
@@ -528,6 +552,7 @@ def list_gift_orders(auth: McpAuthContext, args: dict[str, Any], db: Session) ->
         matches = [
             GiftOrderModel.recipient_name.icontains(q, autoescape=True),
             GiftOrderModel.recipient_email.icontains(q, autoescape=True),
+            ProspectModel.email.icontains(q, autoescape=True),
         ]
         number = q.removeprefix("#")
         if number.isdecimal() and len(number) < 10:
@@ -535,11 +560,12 @@ def list_gift_orders(auth: McpAuthContext, args: dict[str, Any], db: Session) ->
         filters.append(or_(*matches))
     rows = db.scalars(
         select(GiftOrderModel)
+        .join(ProspectModel, ProspectModel.id == GiftOrderModel.prospect_id)
         .where(*filters)
         .order_by(GiftOrderModel.id.desc())
         .limit(limit)
     ).all()
-    return {"orders": [_order_dict(row) for row in rows]}
+    return {"orders": _order_dicts(list(rows), db)}
 
 
 TOOL_HANDLERS = {

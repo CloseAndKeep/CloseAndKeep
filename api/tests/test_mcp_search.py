@@ -163,11 +163,11 @@ def test_orders_with_null_recipient_email(call_tool):
             "prospect_id": found[0]["prospect_id"],
             "gift_id": "cookies-4",
             "recipient_name": "Nora Null",
+            "recipient_email": "holder@example.com",
             "note": "Thanks!",
             "status": "draft",
             "payment_status": "pending",
             "price_cents": None,
-            "recipient_email": None,
             "review_url": f"http://localhost:3000/review/{ids[0]}",
         }
     ]
