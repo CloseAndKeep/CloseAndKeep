@@ -30,6 +30,14 @@ from .models import (
     McpOAuthTokenModel,
     UserModel,
 )
+from .oauth_double_write import (
+    copy_client,
+    copy_code,
+    copy_token,
+    mark_code_used,
+    mark_token_revoked,
+    mark_token_used,
+)
 
 ACCESS_TOKEN_PREFIX = "mct_"
 REFRESH_TOKEN_PREFIX = "mcr_"
@@ -223,6 +231,7 @@ def register_client(
         token_endpoint_auth_method=method,
     )
     db.add(record)
+    copy_client(db, client_id)
     db.commit()
     db.refresh(record)
 
@@ -349,6 +358,8 @@ def create_auth_code(
 
     client = verify_client(db, client_id=client_id, redirect_uri=redirect_uri)
     db.add(client)
+    # Save the client before the code: the backfill locks the tables in this order.
+    db.flush()
 
     raw_code = token_urlsafe(32)
     record = McpOAuthAuthCodeModel(
@@ -363,6 +374,7 @@ def create_auth_code(
         expires_at=datetime.now(UTC) + AUTH_CODE_TTL,
     )
     db.add(record)
+    copy_code(db, record)
     db.commit()
     return raw_code
 
@@ -393,6 +405,7 @@ def _issue_token_pair(
     client_id: str,
     scopes: str,
     resource: str,
+    grant_id: str | None,
 ) -> dict:
     access_raw = f"{ACCESS_TOKEN_PREFIX}{token_urlsafe(32)}"
     refresh_raw = f"{REFRESH_TOKEN_PREFIX}{token_urlsafe(32)}"
@@ -408,6 +421,7 @@ def _issue_token_pair(
         refresh_expires_at=now + REFRESH_TOKEN_TTL,
     )
     db.add(record)
+    copy_token(db, record, grant_id)
     db.commit()
     return {
         "access_token": access_raw,
@@ -468,6 +482,7 @@ def exchange_authorization_code(
 
     record.used_at = datetime.now(UTC)
     db.add(record)
+    grant_id = mark_code_used(db, record)
     db.commit()
 
     return _issue_token_pair(
@@ -476,6 +491,7 @@ def exchange_authorization_code(
         client_id=client.client_id,
         scopes=record.scopes,
         resource=expected_resource,
+        grant_id=grant_id,
     )
 
 
@@ -513,6 +529,7 @@ def refresh_access_token(
     # Rotate: revoke old pair, issue new.
     record.revoked_at = datetime.now(UTC)
     db.add(record)
+    grant_id = mark_token_revoked(db, record)
     db.commit()
 
     return _issue_token_pair(
@@ -521,6 +538,7 @@ def refresh_access_token(
         client_id=record.client_id,
         scopes=record.scopes,
         resource=expected,
+        grant_id=grant_id,
     )
 
 
@@ -545,6 +563,7 @@ def revoke_token(*, db: Session, token: str, client_id: str | None = None) -> No
     if record.revoked_at is None:
         record.revoked_at = now
         db.add(record)
+        mark_token_revoked(db, record)
         db.commit()
 
 
@@ -572,6 +591,7 @@ def authenticate_mcp_bearer(raw_token: str, db: Session) -> McpAuthContext | Non
         return None
     record.last_used_at = datetime.now(UTC)
     db.add(record)
+    mark_token_used(db, record)
     db.commit()
     return McpAuthContext(
         user=user,
@@ -602,6 +622,7 @@ def revoke_grant(*, db: Session, user: UserModel, token_id: int) -> None:
     if record.revoked_at is None:
         record.revoked_at = datetime.now(UTC)
         db.add(record)
+        mark_token_revoked(db, record)
         db.commit()
 
 
