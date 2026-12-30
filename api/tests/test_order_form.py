@@ -156,7 +156,7 @@ def test_a_draft_or_canceled_order_does_not_count_as_the_same(
     draft = auth_client.post("/gift-orders", json=form["gift"]).json()["id"]
     first = _place(auth_client, form)["order_id"]
     assert first != draft
-    canceled = admin_client.patch(f"/admin/gift-orders/{first}", json={"status": "canceled"})
+    canceled = admin_client.post(f"/admin/gift-orders/{first}/cancel")
     assert canceled.status_code == 200, canceled.text
     assert _place(auth_client, form)["order_id"] != first
 

@@ -109,6 +109,10 @@ def charge_gift(gift: GiftOrderModel, db: Session) -> None:
         return
     if gift.status != "ready":
         raise HTTPException(status_code=409, detail="This gift isn't ready to be charged.")
+    # An earlier charge that failed must not go through as well as this one.
+    _close_last_payment(gift, db)
+    if gift.payment_status == "paid":
+        return
 
     # Say we're charging before we call Stripe. The card can't change until we're done.
     claimed = _move(
@@ -260,6 +264,7 @@ class PaymentDetails:
     paid_at: datetime | None = None
     # declined | approval | removed, while the seller has to fix their card.
     problem: str | None = None
+    refunded: bool = False
 
 
 def payment_details(gift: GiftOrderModel, db: Session) -> PaymentDetails:
@@ -291,6 +296,7 @@ def _charge_details(gift: GiftOrderModel) -> PaymentDetails:
     return PaymentDetails(
         card_label=card_label(card) if card else None,
         paid_at=datetime.fromtimestamp(_field(charge, "created"), UTC),
+        refunded=bool(_field(charge, "refunded")),
     )
 
 
@@ -449,7 +455,12 @@ def change_card(
 
 def _close_failed_payment(gift: GiftOrderModel, db: Session) -> None:
     """Make sure a charge that failed can't go through later, unless it just did."""
-    if gift.status != "needs_card" or not gift.stripe_payment_intent_id:
+    if gift.status == "needs_card":
+        _close_last_payment(gift, db)
+
+
+def _close_last_payment(gift: GiftOrderModel, db: Session) -> None:
+    if gift.payment_status != "pending" or not gift.stripe_payment_intent_id:
         return
     ensure_stripe_configured()
     try:
@@ -501,7 +512,7 @@ def check_approval(gift: GiftOrderModel, db: Session) -> None:
 
 def cancel_unpaid_gift(gift: GiftOrderModel, db: Session) -> None:
     """Cancel a gift, making sure it can't be charged afterwards."""
-    _close_failed_payment(gift, db)
+    _close_last_payment(gift, db)
     canceled = _move(
         gift,
         db,

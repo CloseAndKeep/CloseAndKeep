@@ -122,7 +122,10 @@ See `.env.example` for the full list. Important knobs:
 
 **Admin**
 
-- `GET /admin/gift-orders`, `GET|PATCH /admin/gift-orders/{id}`
+- `GET /admin/gift-orders` (`status`, one or several separated by commas; `search`), `GET /admin/gift-orders/counts`
+- `GET|PATCH /admin/gift-orders/{id}` — edit an order. Setting `status` only changes the label: it never charges, refunds, emails or cancels.
+- `POST /admin/gift-orders/{id}/cancel` — cancel an order so it can't be charged. Doesn't refund.
+- `POST /admin/gift-orders/{id}/tell-seller` — mark a gift `shipped` or `delivered` and email its seller.
 - `POST /admin/gift-orders/{id}/charge` — charge the card for one gift, right before ordering it. The only place a charge starts.
 - `GET|POST /admin/promo-codes`, `PATCH /admin/promo-codes/{id}` — list and make promo codes, and change when one ends
 

@@ -1,4 +1,4 @@
-/** What we call each order status. Statuses are documented on `GiftOrderModel.status` in the API. */
+/** What sellers see for each order status. Documented on `GiftOrderModel.status` in the API. */
 const SELLER_LABELS: Record<string, string> = {
   draft: "Not placed yet",
   no_address: "Waiting for address",
@@ -11,17 +11,6 @@ const SELLER_LABELS: Record<string, string> = {
   canceled: "Canceled",
 };
 
-const TEAM_LABELS: Record<string, string> = {
-  ...SELLER_LABELS,
-  ready: "Ready to fulfill",
-  needs_card: "Declined, don't order",
-  queued: "Paid, OK to order",
-};
-
 export function orderStatusLabel(status: string): string {
   return SELLER_LABELS[status] ?? status;
-}
-
-export function teamStatusLabel(status: string): string {
-  return TEAM_LABELS[status] ?? status;
 }
