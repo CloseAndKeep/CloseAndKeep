@@ -309,10 +309,13 @@ See `api/tests/test_pending_signup.py`.
 
 - [ ] (E) Admin sees queued orders with recipient name, address, note on gift
 - [x] (I) Status update persists; optional tracking number saved
+- [x] (I) Setting any offered status, paid or not, changes only the label: no charge, email or cancel
+- [x] (I) A canceled order can be edited and reopened; a declined one can be edited
+- [x] (I) Search and filter by several statuses
 
 ### 8.2 Notifications
 
-- [ ] (I) Email job triggered on ship/deliver with template data
+- [x] (I) Telling the seller a gift shipped or arrived sets the status and sends one email
 - [ ] (E) User receives expected emails in staging (or assert mock calls)
 
 ---

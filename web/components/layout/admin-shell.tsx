@@ -8,7 +8,7 @@ import { apiFetch } from "@/lib/api";
 import { BrandLogo } from "@/components/brand-logo";
 
 const nav = [
-  { href: "/admin", label: "Order queue", icon: PackageCheck },
+  { href: "/admin", label: "Orders", icon: PackageCheck },
   { href: "/admin/promo-codes", label: "Promo codes", icon: TicketPercent },
   { href: "/dashboard", label: "Back to app", icon: ArrowLeft },
 ];

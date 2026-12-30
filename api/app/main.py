@@ -40,7 +40,6 @@ from .charges import (
     APPROVAL,
     PaymentDetails,
     approval_details,
-    cancel_unpaid_gift,
     change_card,
     charge_gift,
     check_approval,
@@ -51,6 +50,15 @@ from .charges import (
     tell_team_orders_placed,
 )
 from .config import GIFT_ID, settings
+from .admin_orders import (
+    cancel_order,
+    cancel_reason,
+    count_by_status,
+    find_orders,
+    set_status,
+    status_options,
+    tell_seller,
+)
 from .analytics import record_address_open, record_address_outcome, summarize_analytics
 from .dashboard import list_needs_attention, summarize_dashboard
 from .csv_import import (
@@ -97,7 +105,6 @@ from .models import (
     ProspectModel,
     UserModel,
 )
-from .fulfillment import notify_seller_status_change
 from .jobs.address_request_followups import send_due_address_request_followups
 from .jobs.notify_dead_letters import retry_notify_dead_letters
 from .notify_dead_letter import list_ops_notify_dead_letters
@@ -581,10 +588,6 @@ class NoteTemplateResponse(BaseModel):
     created_at: datetime
 
 
-# Statuses an admin can set while fulfilling a paid order.
-ADMIN_ORDER_STATUSES = ("queued", "ordered", "shipped", "delivered", "canceled")
-
-
 _ADMIN_SHIPPING_FIELDS = frozenset(
     {
         "shipping_company",
@@ -600,10 +603,15 @@ _ADMIN_SHIPPING_FIELDS = frozenset(
 
 
 class AdminOrderUpdateRequest(BaseModel):
+    """Only the fields that are sent change."""
+
     status: str | None = Field(
         default=None,
-        pattern="^(draft|no_address|ready|queued|ordered|shipped|delivered|canceled)$",
+        pattern="^(draft|no_address|ready|needs_card|queued|ordered|shipped|delivered|canceled)$",
     )
+    recipient_name: str | None = Field(default=None, max_length=255)
+    recipient_email: EmailStr | None = None
+    note: str | None = Field(default=None, max_length=GIFT_NOTE_MAX_LENGTH)
     tracking_number: str | None = Field(default=None, max_length=255)
     admin_notes: str | None = Field(default=None, max_length=2000)
     shipping_company: str | None = Field(default=None, max_length=255)
@@ -631,6 +639,14 @@ class AdminOrderUpdateRequest(BaseModel):
     def _strip_optional_admin_text(cls, value: str | None) -> str | None:
         return _strip_optional_text(value)
 
+    @field_validator("recipient_name", "note")
+    @classmethod
+    def _keep_required_text(cls, value: str | None) -> str:
+        text = _strip_optional_text(value)
+        if text is None:
+            raise ValueError("This can't be empty.")
+        return text
+
     @model_validator(mode="after")
     def _shipping_complete_when_provided(self) -> "AdminOrderUpdateRequest":
         if not (self.model_fields_set & _ADMIN_SHIPPING_FIELDS):
@@ -656,6 +672,16 @@ class AdminGiftOrderResponse(GiftOrderResponse):
     # The code this order used. Its discount is already in price_cents.
     promo_code: str | None = None
     discount_percentage: int | None = None
+    placed_at: datetime | None = None
+    # The statuses an admin can set on this order.
+    status_options: list[str]
+    # declined | link_expired, when it wasn't our team that canceled it.
+    cancel_reason: str | None = None
+    refunded: bool = False
+
+
+class AdminTellSellerRequest(BaseModel):
+    news: Literal["shipped", "delivered"]
 
 
 class PromoCodeCreateRequest(BaseModel):
@@ -1020,6 +1046,10 @@ def _admin_gift_order_response(
         prospect_email=prospect.email if prospect else "",
         promo_code=promo.code if promo else None,
         discount_percentage=promo.discount_percentage if promo else None,
+        placed_at=order.placed_at,
+        status_options=status_options(order),
+        cancel_reason=cancel_reason(order),
+        refunded=payment.refunded,
     )
 
 
@@ -2726,27 +2756,46 @@ def admin_update_promo_code(
 @app.get("/admin/gift-orders", response_model=list[AdminGiftOrderResponse])
 def admin_list_gift_orders(
     status: str | None = None,
+    search: str | None = None,
     _admin: UserModel = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ) -> list[AdminGiftOrderResponse]:
-    query = select(GiftOrderModel).order_by(GiftOrderModel.requested_at.desc())
-    if status and status != "all":
-        query = query.where(GiftOrderModel.status == status)
-    records = db.scalars(query).all()
-
-    responses: list[AdminGiftOrderResponse] = []
-    for order in records:
-        owner = db.get(UserModel, order.owner_user_id)
-        prospect = db.get(ProspectModel, order.prospect_id)
-        responses.append(
-            _admin_gift_order_response(
-                order,
-                owner,
-                prospect,
-                include_analytics=order.owner_user_id == _admin.id,
-            )
+    """``status`` can be several, separated by commas."""
+    return [
+        _admin_gift_order_response(
+            order, owner, prospect, include_analytics=order.owner_user_id == _admin.id
         )
-    return responses
+        for order, owner, prospect in db.execute(find_orders(status, search))
+    ]
+
+
+@app.get("/admin/gift-orders/counts", response_model=dict[str, int])
+def admin_count_gift_orders(
+    _admin: UserModel = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, int]:
+    """How many orders have each status."""
+    return count_by_status(db)
+
+
+def _admin_find_order(order_id: int, db: Session) -> GiftOrderModel:
+    order = db.get(GiftOrderModel, order_id)
+    if not order:
+        raise HTTPException(status_code=404, detail="Gift order not found.")
+    return order
+
+
+def _admin_order_detail(
+    order: GiftOrderModel, admin: UserModel, db: Session
+) -> AdminGiftOrderResponse:
+    return _admin_gift_order_response(
+        order,
+        db.get(UserModel, order.owner_user_id),
+        db.get(ProspectModel, order.prospect_id),
+        include_analytics=order.owner_user_id == admin.id,
+        payment=payment_details(order, db),
+        promo=db.get(PromoCodeModel, order.promo_code_id) if order.promo_code_id else None,
+    )
 
 
 @app.get("/admin/gift-orders/{order_id}", response_model=AdminGiftOrderResponse)
@@ -2755,19 +2804,7 @@ def admin_get_gift_order(
     _admin: UserModel = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ) -> AdminGiftOrderResponse:
-    order = db.get(GiftOrderModel, order_id)
-    if not order:
-        raise HTTPException(status_code=404, detail="Gift order not found.")
-    owner = db.get(UserModel, order.owner_user_id)
-    prospect = db.get(ProspectModel, order.prospect_id)
-    return _admin_gift_order_response(
-        order,
-        owner,
-        prospect,
-        include_analytics=order.owner_user_id == _admin.id,
-        payment=payment_details(order, db),
-        promo=db.get(PromoCodeModel, order.promo_code_id) if order.promo_code_id else None,
-    )
+    return _admin_order_detail(_admin_find_order(order_id, db), _admin, db)
 
 
 def _admin_shipping_provided(payload: AdminOrderUpdateRequest) -> bool:
@@ -2780,12 +2817,6 @@ def _admin_apply_shipping_address(
     db: Session,
 ) -> GiftOrderModel:
     """Set or correct ship-to. An order waiting on its address moves on."""
-    if order.status == "canceled":
-        raise HTTPException(
-            status_code=400,
-            detail="Cannot set shipping address on a canceled order.",
-        )
-
     values = shipping_address_values(
         parts=parts_from_shipping_payload(payload),
         blob=payload.shipping_address,
@@ -2816,11 +2847,34 @@ def admin_charge_gift_order(
 
     This is the only place a charge starts. Pressing it again never charges twice.
     """
-    order = db.get(GiftOrderModel, order_id)
-    if not order:
-        raise HTTPException(status_code=404, detail="Gift order not found.")
+    order = _admin_find_order(order_id, db)
     charge_gift(order, db)
-    return admin_get_gift_order(order_id, _admin, db)
+    return _admin_order_detail(order, _admin, db)
+
+
+@app.post("/admin/gift-orders/{order_id}/cancel", response_model=AdminGiftOrderResponse)
+def admin_cancel_gift_order(
+    order_id: int,
+    _admin: UserModel = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> AdminGiftOrderResponse:
+    """Cancel an order so it can't be charged. Doesn't refund one that already was."""
+    order = _admin_find_order(order_id, db)
+    cancel_order(order, db)
+    return _admin_order_detail(order, _admin, db)
+
+
+@app.post("/admin/gift-orders/{order_id}/tell-seller", response_model=AdminGiftOrderResponse)
+def admin_tell_seller(
+    order_id: int,
+    payload: AdminTellSellerRequest,
+    _admin: UserModel = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> AdminGiftOrderResponse:
+    """Mark a gift shipped or delivered and email its seller."""
+    order = _admin_find_order(order_id, db)
+    tell_seller(order, payload.news, db)
+    return _admin_order_detail(order, _admin, db)
 
 
 @app.patch("/admin/gift-orders/{order_id}", response_model=AdminGiftOrderResponse)
@@ -2830,67 +2884,23 @@ def admin_update_gift_order(
     _admin: UserModel = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ) -> AdminGiftOrderResponse:
-    order = db.get(GiftOrderModel, order_id)
-    if not order:
-        raise HTTPException(status_code=404, detail="Gift order not found.")
-
+    """Edit an order. Setting a status only changes the label; actions have their own routes."""
+    order = _admin_find_order(order_id, db)
     previous_status = order.status
 
     # Address first so admin can add ship-to and advance status in one save.
     if _admin_shipping_provided(payload):
         order = _admin_apply_shipping_address(order, payload, db)
-
-    # The admin form always sends a status, so one that wasn't changed isn't a request.
+    # A status that wasn't changed isn't a request, even if the address just moved the order on.
     if payload.status is not None and payload.status != previous_status:
-        # Unpaid orders move on by themselves; an admin can only cancel them.
-        is_paid = order.payment_status == "paid"
-        if not is_paid and payload.status != "canceled":
-            raise HTTPException(
-                status_code=400,
-                detail="Order must be paid before it can move through fulfillment.",
-            )
-        if is_paid and payload.status in {"draft", "no_address", "ready", "needs_card"}:
-            raise HTTPException(
-                status_code=400,
-                detail="Paid orders cannot return to a pre-payment status.",
-            )
-        if is_paid:
-            if payload.status == "canceled":
-                _clear_address_request_token(order)
-            order.status = payload.status
-        else:
-            cancel_unpaid_gift(order, db)
+        set_status(order, payload.status, db)
     # Use fields_set so blank strings (stripped to None) still clear the column.
-    if "tracking_number" in payload.model_fields_set:
-        order.tracking_number = payload.tracking_number
-    if "admin_notes" in payload.model_fields_set:
-        order.admin_notes = payload.admin_notes
-
-    db.add(order)
+    for field in ("recipient_name", "recipient_email", "note", "tracking_number", "admin_notes"):
+        if field in payload.model_fields_set:
+            setattr(order, field, getattr(payload, field))
     db.commit()
     db.refresh(order)
-
-    owner = db.get(UserModel, order.owner_user_id)
-    prospect = db.get(ProspectModel, order.prospect_id)
-    if owner is not None:
-        notify_seller_status_change(
-            previous_status=previous_status,
-            new_status=order.status,
-            order_id=order.id,
-            seller_email=owner.email,
-            recipient_name=order.recipient_name,
-            gift_label=_gift_label(order.gift_id),
-            tracking_number=order.tracking_number,
-            order_url=_order_detail_url(order.id),
-        )
-    return _admin_gift_order_response(
-        order,
-        owner,
-        prospect,
-        include_analytics=order.owner_user_id == _admin.id,
-        payment=payment_details(order, db),
-        promo=db.get(PromoCodeModel, order.promo_code_id) if order.promo_code_id else None,
-    )
+    return _admin_order_detail(order, _admin, db)
 
 
 def _integration_response(row: IntegrationConnectionModel) -> IntegrationConnectionResponse:

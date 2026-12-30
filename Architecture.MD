@@ -527,7 +527,10 @@ POST   /billing/webhook
 
 GET    /admin/gift-orders
 GET|PATCH /admin/gift-orders/:id
+GET    /admin/gift-orders/counts
 POST   /admin/gift-orders/:id/charge
+POST   /admin/gift-orders/:id/cancel
+POST   /admin/gift-orders/:id/tell-seller
 GET|POST /admin/promo-codes
 PATCH  /admin/promo-codes/:id
 ```
