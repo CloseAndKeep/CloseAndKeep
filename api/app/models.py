@@ -469,25 +469,3 @@ class McpOAuthTokenModel(Base):
         default=lambda: datetime.now(UTC),
         server_default=func.now(),
     )
-
-
-class McpOrderDraftModel(Base):
-    """Short-lived gift-order drafts for MCP draft → confirm gate."""
-
-    __tablename__ = "mcp_order_drafts"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    draft_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
-    user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
-    )
-    payload: Mapped[dict] = mapped_column(JSON, nullable=False)
-    summary: Mapped[str] = mapped_column(String(2000), nullable=False)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
-    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        default=lambda: datetime.now(UTC),
-        server_default=func.now(),
-    )

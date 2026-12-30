@@ -36,7 +36,6 @@ REFRESH_TOKEN_PREFIX = "mcr_"
 AUTH_CODE_TTL = timedelta(minutes=10)
 ACCESS_TOKEN_TTL = timedelta(hours=1)
 REFRESH_TOKEN_TTL = timedelta(days=30)
-DRAFT_TTL = timedelta(minutes=10)
 
 SCOPES_SUPPORTED = ("orders:read", "orders:write")
 DEFAULT_SCOPES = "orders:read orders:write"
