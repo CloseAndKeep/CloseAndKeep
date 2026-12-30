@@ -49,14 +49,16 @@ function loadInstructionsText(): string {
 
 const EXAMPLE_PROMPTS = [
   {
-    prompt: "What cookie packs can I send, and what do they cost?",
-    result: "Lists the packs with current prices.",
+    prompt:
+      "Send 4 cookies to Dana Lee at dana@acme.com to say thanks for the demo.",
+    result:
+      "Shows you the gift, the total and your card. After you say yes, it places the order with your saved card, and Dana gets an email asking where to send it. Your card is charged when we send the gift.",
   },
   {
     prompt:
-      "Send 4 cookies to Dana Lee at dana@acme.com. Say thanks for the demo, and ask for the address by email.",
+      "Send cookies to everyone from today’s demo at Acme: Dana Lee, dana@acme.com, and Sam Park, sam@acme.com. Ship to 500 Main St, Austin, TX 78701.",
     result:
-      "Finds or adds Dana as a prospect and drafts the gift. After you say yes, it places the order with your saved card, and Dana gets the email. Your card is charged when we send the gift.",
+      "Shows both gifts with one total. One yes places both orders. Each gift is charged when we send it.",
   },
   {
     prompt: "Which of my gifts are still waiting for an address?",
@@ -86,8 +88,8 @@ const TROUBLESHOOTING = [
     fix: "You may have connected a different CloseAndKeep account. Disconnect, log in to the right account on our website, then connect again.",
   },
   {
-    problem: "“Draft expired” or “Draft already used”",
-    fix: "Drafts last 10 minutes and work once. Ask the AI to draft the gift again.",
+    problem: "An order you didn’t place shows as “This order isn’t placed yet”",
+    fix: "The AI set it up but you didn’t say yes. It won’t be sent unless you place it. Ask the AI to cancel it.",
   },
   {
     problem: "The AI gives you a link instead of placing the order",
@@ -174,9 +176,8 @@ export default function DevelopersAiPage() {
         <div className="text-sm text-stone-700">
           <p>Once connected, your AI can:</p>
           <ul className="mt-2 list-disc space-y-1 pl-5">
-            <li>Show the cookie packs and current prices</li>
-            <li>Find your prospects, or add a new one</li>
-            <li>Draft a gift for you to check, then place the order when you say yes</li>
+            <li>Add the people you send gifts to as prospects</li>
+            <li>Set up one gift or several for you to check, then place them when you say yes</li>
             <li>Look up your orders and check whether one is paid or sent</li>
           </ul>
           <p className="mt-2">
