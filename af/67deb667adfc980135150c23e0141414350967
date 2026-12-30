@@ -1,0 +1,31 @@
+api/app/mcp_tools.py
+  s_122df0b569971e::t_23302f9a868679 25,120-122,201,205-206,243-268,365,479,515-522,540-545,561,569,574
+api/tests/test_mcp_order_messages.py
+  s_122df0b569971e::t_573f445c8f5a6f 132,260,339-342,394,419-425
+api/tests/test_mcp_search.py
+  s_122df0b569971e::t_4d34bff15de2c7 166
+docs/mcp-orders.md
+  s_122df0b569971e::t_a1d2d7cea1f6cb 15,29-33,36-39,45-46,92-93,95,107-109,111,113,117,122,126,202,205,247,265,275
+USER_GUIDE.md
+  s_122df0b569971e::t_e827aa3a4eef78 258
+web/app/(marketing)/developers/ai/page.tsx
+  s_122df0b569971e::t_e01a5d33539585 52-55,59,61,91-92,186-187
+DECISIONS.md
+  s_122df0b569971e::t_d95ef7273b3edd 123
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "af67deb667adfc980135150c23e0141414350967",
+  "prompts": {},
+  "sessions": {
+    "s_122df0b569971e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c3b2fcfc-ff13-415e-b3e8-e2a10a4e32b9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
