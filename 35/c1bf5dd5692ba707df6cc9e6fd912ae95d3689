@@ -1,0 +1,29 @@
+api/app/order_email.py
+  s_a8dfc8313bdfbc::t_163fe2c3b6e5ca 285-286,306-308
+api/app/stripe_payments.py
+  s_a8dfc8313bdfbc::t_4781c8a7584ea3 14,555-559,561-563,566-567,572-576,588-592,605,614-619,627-630
+api/tests/test_legacy_checkout.py
+  s_a8dfc8313bdfbc::t_5451be12cbda27 10,18-22,80-123,186-187,214-215
+api/tests/test_payment_emails.py
+  s_a8dfc8313bdfbc::t_a730b5e3a83fda 84-89
+DECISIONS.md
+  s_a8dfc8313bdfbc::t_7ccd243f6e91d9 122
+api/README.md
+  s_a8dfc8313bdfbc::t_e687bf0366d711 120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "35c1bf5dd5692ba707df6cc9e6fd912ae95d3689",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

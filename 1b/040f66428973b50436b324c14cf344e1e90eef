@@ -1,0 +1,21 @@
+api/alembic/versions/0042_copy_oauth_data.py
+  s_77a2b553336a11::t_d5814429ac4e0c 1-238
+api/tests/test_oauth_migrations.py
+  s_77a2b553336a11::t_3409a99c00c1f7 5,60-238
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1b040f66428973b50436b324c14cf344e1e90eef",
+  "prompts": {},
+  "sessions": {
+    "s_77a2b553336a11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "84bcc3fc-0559-4661-b059-0b5d5a48e7f2",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

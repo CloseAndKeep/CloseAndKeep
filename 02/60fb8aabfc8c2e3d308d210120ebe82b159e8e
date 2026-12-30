@@ -1,0 +1,27 @@
+DECISIONS.md
+  s_77a2b553336a11::t_67368326663014 49
+api/app/main.py
+  s_77a2b553336a11::t_1cf8c26b473ab9 95,2495,2863-2864
+api/app/stripe_payments.py
+  s_77a2b553336a11::t_9ba29b791d589a 552-626
+api/tests/conftest.py
+  s_77a2b553336a11::t_cfe3dcbee66e5f 91,168-180,251
+api/tests/test_cancel_unpaid_checkout.py
+  s_77a2b553336a11::t_76c4a6591f6849 1-311
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0260fb8aabfc8c2e3d308d210120ebe82b159e8e",
+  "prompts": {},
+  "sessions": {
+    "s_77a2b553336a11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "84bcc3fc-0559-4661-b059-0b5d5a48e7f2",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

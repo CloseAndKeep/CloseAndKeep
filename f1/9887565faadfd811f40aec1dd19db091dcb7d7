@@ -1,0 +1,46 @@
+web/package-lock.json
+  s_a8dfc8313bdfbc::t_c738f334675fee 11,20,141-149,547-552
+web/lib/google-places.ts
+  s_a8dfc8313bdfbc::t_d04f10c162fc2e 1,6,9,11-14,16,20-21,23-24,28,30-36
+  s_a8dfc8313bdfbc::t_df1b0243eff4ce 4
+  s_a8dfc8313bdfbc::t_c6183d8f8adee2 2-3,5,7-8,10,15,17-19,22,25-27,29,37-38
+web/components/orders/shipping-address-search.tsx
+  s_a8dfc8313bdfbc::t_f0455caee8c052 1-2,5,7,9-11,13,27-33,37-38,69-71,85,185,201-203,252-253,259-264
+  s_a8dfc8313bdfbc::t_61b80d4d75939e 49-50,56,60-65,72-74,117,138-140,187-200
+  s_a8dfc8313bdfbc::t_679c4630056f5c 8,14-26,39,41,43,93-94,118,132-136,254-257
+  s_a8dfc8313bdfbc::t_96c9bd3df0a063 3,247,249
+  s_a8dfc8313bdfbc::t_5dc1519ec0b940 239-240,246,248
+  s_a8dfc8313bdfbc::t_7f684da921fe26 4,34-36,44-48,52-53,58-59,66-68,77-80,82-84,86-92,95-108,111-115,120-126,129-131,137,141-145,147-158,162-169,171-172,177-184,205-216,218-238,241-245,250-251
+  s_a8dfc8313bdfbc::t_0f7c920b37a83a 42
+  s_a8dfc8313bdfbc::t_df1b0243eff4ce 109-110
+  s_a8dfc8313bdfbc::t_73f46733475d11 6,12,40,51,54-55,57,75-76,81,186,204,258
+  s_a8dfc8313bdfbc::t_9179693a73759d 217
+  s_a8dfc8313bdfbc::t_0082af2199270b 116,119,127-128,146,159-161,170,173-176
+web/components/orders/gift-order-form.tsx
+  s_a8dfc8313bdfbc::t_0f7c920b37a83a 292
+  s_a8dfc8313bdfbc::t_cf21b8da24efe6 18
+  s_a8dfc8313bdfbc::t_4ded13f90a97a1 117
+  s_a8dfc8313bdfbc::t_81ca32fce1e1ad 14,115-116,118-119
+web/public/google/GoogleMaps_Logo_Gray.svg
+  s_a8dfc8313bdfbc::t_96c9bd3df0a063 1-50
+web/package.json
+  s_a8dfc8313bdfbc::t_143fca64ef5e11 12,21
+web/.env.example
+  s_a8dfc8313bdfbc::t_b446d77f16d8e3 10-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f19887565faadfd811f40aec1dd19db091dcb7d7",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

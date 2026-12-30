@@ -1,0 +1,63 @@
+.cursor/rules/api.mdc
+  s_47a5a650069fc8::t_eb69bce46dc540 15-16
+.cursor/rules/web.mdc
+  s_47a5a650069fc8::t_ab9064912abba2 16
+USER_GUIDE.md
+  s_47a5a650069fc8::t_da65a0e2565fbe 37-42
+api/.env.example
+  s_47a5a650069fc8::t_3e819d2bbfe872 37-39,59-61
+api/alembic/versions/0031_clear_monthly_cards.py
+  s_47a5a650069fc8::t_393ecefe948bbb 1-26
+api/app/cards.py
+  s_47a5a650069fc8::t_42179e70923ba8 1-162
+api/app/config.py
+  s_47a5a650069fc8::t_df4fcd42bd8eee 37-38,74-79
+api/app/main.py
+  s_47a5a650069fc8::t_df6f97bef15e6c 57-63,409-421,1107-1131,1514-1562,1682,1696-1698
+api/app/models.py
+  s_47a5a650069fc8::t_61a6893da8cafb 22
+api/app/stripe_payments.py
+  s_47a5a650069fc8::t_de931022c6f0fc 11,182-192
+api/tests/conftest.py
+  s_47a5a650069fc8::t_6a0c4a2398bfe0 36,104-126,128-164,172-173,197-200,299-321
+api/tests/test_saved_cards.py
+  s_47a5a650069fc8::t_3461c6bf05b947 1-153
+render.yaml
+  s_47a5a650069fc8::t_04d84b2261e28d 66-67
+web/app/(dashboard)/profile/card/page.tsx
+  s_47a5a650069fc8::t_de13ca5ac0a68b 1-8
+web/app/(dashboard)/profile/card/profile-card-form.tsx
+  s_47a5a650069fc8::t_f67946e81caf7d 1-84
+web/app/(dashboard)/profile/page.tsx
+  s_47a5a650069fc8::t_3e281dcb0f6350 5,322-323
+web/components/orders/gift-order-form.tsx
+  s_47a5a650069fc8::t_2e32fa697e8ffa 7,48-52
+web/components/payment/card-form.tsx
+  s_47a5a650069fc8::t_0034684738cb5d 1-130
+web/components/payment/saved-card.tsx
+  s_47a5a650069fc8::t_3697501328c215 1-87
+web/lib/card-pages.ts
+  s_47a5a650069fc8::t_02edaa1f3a5263 1-42
+web/middleware.ts
+  s_47a5a650069fc8::t_bc1fb016b6d779 3,14,18-19,22-25,27-44
+web/package-lock.json
+  s_47a5a650069fc8::t_61def478e30baf 12-13,522-544
+web/package.json
+  s_47a5a650069fc8::t_eac195e1186acb 13-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "421fbaabf79cd5e13e9b31edb067a946683ba102",
+  "prompts": {},
+  "sessions": {
+    "s_47a5a650069fc8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "83e99829-56ee-4258-a383-03e12a2f4d3e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

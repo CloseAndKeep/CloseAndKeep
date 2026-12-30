@@ -1,0 +1,78 @@
+api/app/google_auth.py
+  s_393795defe41ad::t_b77d0c0ec5007d 274
+docs/google-sign-in.md
+  s_393795defe41ad::t_1eeb803d6f906c 77,80
+render.yaml
+  s_393795defe41ad::t_b77d0c0ec5007d 38
+web/app/(dashboard)/profile/page.tsx
+  s_393795defe41ad::t_e65e15d0b566fb 3
+api/alembic/versions/0034_drop_password_hash.py
+  s_393795defe41ad::t_b77d0c0ec5007d 1-28
+web/app/signup/page.tsx
+  s_393795defe41ad::t_a31695c5ac29b1 3,31,34
+api/app/main.py
+  s_393795defe41ad::t_b77d0c0ec5007d 1533-1534
+web/app/login/page.tsx
+  s_393795defe41ad::t_a31695c5ac29b1 3,5,36,39
+api/README.md
+  s_393795defe41ad::t_1eeb803d6f906c 53
+Test.MD
+  s_393795defe41ad::t_1eeb803d6f906c 90-91,96,112,114,126
+  s_393795defe41ad::t_dc5289367b7e87 72,78
+web/components/auth/magic-link-form.tsx
+  s_393795defe41ad::t_e65e15d0b566fb 105
+api/tests/test_address_analytics.py
+  s_393795defe41ad::t_e65e15d0b566fb 178
+web/lib/google-sign-in.ts
+  s_393795defe41ad::t_a31695c5ac29b1 18
+api/tests/test_auth.py
+  s_393795defe41ad::t_e65e15d0b566fb 1,3,8,10,13-18,21,24-26,28-29,32-33,35-43,46-49,52-56,59-62,127,130-131,133,136-138,141-146,148-149,152-153,155-156,158-165,175-178,182,192-193,195
+DECISIONS.md
+  s_393795defe41ad::t_1eeb803d6f906c 53,80
+api/tests/conftest.py
+  s_393795defe41ad::t_e65e15d0b566fb 301-303,306,308-310,312-313,316,320-329,368
+web/components/auth/google-sign-in-button.tsx
+  s_393795defe41ad::t_e65e15d0b566fb 34,38
+TaskList.MD
+  s_393795defe41ad::t_1eeb803d6f906c 24,40,320
+api/tests/test_magic_link.py
+  s_393795defe41ad::t_e65e15d0b566fb 9,83,184-186,190-192
+SoftwareRequirements.MD
+  s_393795defe41ad::t_1eeb803d6f906c 28,40,88,91,99-100,412,472,496,506,551,560
+Architecture.MD
+  s_393795defe41ad::t_1eeb803d6f906c 14,19,175,270,504-505,543
+docs/custom-crm-setup.md
+  s_393795defe41ad::t_1eeb803d6f906c 39
+web/app/verify-email/page.tsx
+  s_393795defe41ad::t_a31695c5ac29b1 3,6,23,32-43,45-46
+USER_GUIDE.md
+  s_393795defe41ad::t_1eeb803d6f906c 5,22
+api/tests/test_api_security.py
+  s_393795defe41ad::t_e65e15d0b566fb 10
+web/app/(marketing)/privacy/page.tsx
+  s_393795defe41ad::t_a31695c5ac29b1 50,256
+.cursor/rules/user-guide.mdc
+  s_393795defe41ad::t_1eeb803d6f906c 18
+README.md
+  s_393795defe41ad::t_1eeb803d6f906c 43,84
+api/tests/test_google_sign_in.py
+  s_393795defe41ad::t_e65e15d0b566fb 19,401,421,426-428,431,433,475
+.cursor/rules/api.mdc
+  s_393795defe41ad::t_d29d58e50f46bb 38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "65e3e1de2a13940ea7075fd1523c6fee8f5dc72f",
+  "prompts": {},
+  "sessions": {
+    "s_393795defe41ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e36b360-80ae-4a62-9aac-5e1fbcda339e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

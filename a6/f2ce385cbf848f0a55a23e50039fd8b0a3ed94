@@ -1,0 +1,84 @@
+api/tests/test_saved_cards.py
+  s_47a5a650069fc8::t_f36bc376da4215 211-221,223-225,227-228,232-235,237
+  s_47a5a650069fc8::t_18410c2262378e 222
+  s_47a5a650069fc8::t_ba6a2cf44aa4dd 226,229-231,236
+api/app/address_requests.py
+  s_47a5a650069fc8::t_82207e7767d02d 1,90-97,111,114-116,119
+api/app/mcp_tools.py
+  s_47a5a650069fc8::t_82207e7767d02d 362-364,381,406,428-429,436,540
+render.yaml
+  s_47a5a650069fc8::t_82207e7767d02d 137-138
+USER_GUIDE.md
+  s_47a5a650069fc8::t_82207e7767d02d 59
+web/components/admin/charge-card.tsx
+  s_47a5a650069fc8::t_82207e7767d02d 18,88-90
+web/components/dashboard/expired-address-requests.tsx
+  s_47a5a650069fc8::t_82207e7767d02d 52,59,74,82-83,117
+api/tests/test_api_keys.py
+  s_47a5a650069fc8::t_b8b220d3818aca 69
+api/tests/test_mcp_order_messages.py
+  s_47a5a650069fc8::t_b8b220d3818aca 179-187,275-286
+  s_47a5a650069fc8::t_fc15204719715d 287-288
+web/app/(dashboard)/review/[token]/review-order.tsx
+  s_47a5a650069fc8::t_82207e7767d02d 46,145-153,353,388-392
+api/app/cards.py
+  s_47a5a650069fc8::t_f36bc376da4215 302-303,308,310
+api/app/order_email.py
+  s_47a5a650069fc8::t_f36bc376da4215 199,211
+  s_47a5a650069fc8::t_82207e7767d02d 220-241
+api/app/jobs/payments.py
+  s_47a5a650069fc8::t_f36bc376da4215 19,32
+api/app/stripe_payments.py
+  s_47a5a650069fc8::t_82207e7767d02d 141,149-150,153-184
+  s_47a5a650069fc8::t_f36bc376da4215 11,225-235,259
+api/tests/conftest.py
+  s_47a5a650069fc8::t_b52d26d8e31bb9 390-399,405-407
+  s_47a5a650069fc8::t_18410c2262378e 429-431,441
+api/tests/test_address_request_resend.py
+  s_47a5a650069fc8::t_b8b220d3818aca 1,7,10,93,96,100-114,116-117,119-131,133-166
+api/tests/test_review.py
+  s_47a5a650069fc8::t_b8b220d3818aca 160,168-191,206,212-226,230-231,234,279,418-427
+  s_47a5a650069fc8::t_27692de74f4f3e 18
+api/app/models.py
+  s_47a5a650069fc8::t_f36bc376da4215 323-325
+api/alembic/versions/0034_gift_charges.py
+  s_47a5a650069fc8::t_f36bc376da4215 28-30,45
+web/app/(admin)/admin/orders/[id]/page.tsx
+  s_47a5a650069fc8::t_f36bc376da4215 41
+api/app/charges.py
+  s_47a5a650069fc8::t_b52d26d8e31bb9 35-41
+  s_47a5a650069fc8::t_82207e7767d02d 85-96,524,536,544
+  s_47a5a650069fc8::t_f36bc376da4215 27,48-49,167-171,243-245,247,284,286,366-368,374,387-390,442,447-453,458,460,464-471,473,476,483-497,510-516,530,532-533,620,627,655-656,659
+  s_47a5a650069fc8::t_e311c8ef7643f3 517-518
+api/app/main.py
+  s_47a5a650069fc8::t_82207e7767d02d 519-520,532,722-723,2166-2169,2270,2295,3375,3385
+  s_47a5a650069fc8::t_b52d26d8e31bb9 32,1164,2723
+api/app/placements.py
+  s_47a5a650069fc8::t_82207e7767d02d 195-196,216-224,231,256
+api/tests/test_charges.py
+  s_47a5a650069fc8::t_f36bc376da4215 295-326,384-444,608-623
+  s_47a5a650069fc8::t_b8b220d3818aca 95-102,699
+  s_47a5a650069fc8::t_7db71732ffe27c 624-625
+api/tests/test_promo_codes.py
+  s_47a5a650069fc8::t_b8b220d3818aca 67,72-73
+api/README.md
+  s_47a5a650069fc8::t_82207e7767d02d 71
+web/components/payment/card-form.tsx
+  s_47a5a650069fc8::t_82207e7767d02d 19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a6f2ce385cbf848f0a55a23e50039fd8b0a3ed94",
+  "prompts": {},
+  "sessions": {
+    "s_47a5a650069fc8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "83e99829-56ee-4258-a383-03e12a2f4d3e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

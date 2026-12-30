@@ -1,0 +1,31 @@
+api/app/dev_seed.py
+  s_a8dfc8313bdfbc::t_3db931f4a6c6c8 1-46
+api/portless.json
+  s_a8dfc8313bdfbc::t_df3df87f53064d 1-4
+scripts/dev.sh
+  s_a8dfc8313bdfbc::t_ac485a47d1854b 1-38
+scripts/setup.sh
+  s_a8dfc8313bdfbc::t_3e97af1a296ab8 1-67
+scripts/use-node.sh
+  s_a8dfc8313bdfbc::t_b8d85b5dff05e4 1-17
+web/portless.json
+  s_a8dfc8313bdfbc::t_a46a0846792d82 1-4
+README.md
+  s_a8dfc8313bdfbc::t_bb0720dcfe7135 14-26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "97c1139c303a717599e738ff3d669b3607de78eb",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

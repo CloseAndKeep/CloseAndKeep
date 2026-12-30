@@ -1,0 +1,27 @@
+ai-helper-order-cookies/INSTRUCTIONS.md
+  s_77a2b553336a11::t_ce46e787615ac6 40,44
+docs/ai-helper-order-cookies.md
+  s_77a2b553336a11::t_6e6fcb3329ec7a 28
+docs/mcp-orders.md
+  s_77a2b553336a11::t_9a3757bb9ce8b1 241
+web/app/(marketing)/developers/ai/page.tsx
+  s_77a2b553336a11::t_581d1377749b1e 26
+web/public/ai-helper-order-cookies/INSTRUCTIONS.txt
+  s_77a2b553336a11::t_26f3f0d73b3781 41,45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2105ba37054f37c797730194c672ba8059ea229b",
+  "prompts": {},
+  "sessions": {
+    "s_77a2b553336a11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "84bcc3fc-0559-4661-b059-0b5d5a48e7f2",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

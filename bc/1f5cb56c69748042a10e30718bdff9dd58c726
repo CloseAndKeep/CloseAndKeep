@@ -1,0 +1,82 @@
+api/tests/test_auth.py
+  s_393795defe41ad::t_7ae1bcee246706 519-527,530,536-551
+  s_393795defe41ad::t_e4d72f411b014e 552-553
+api/.env.example
+  s_393795defe41ad::t_132810d1b6b19b 31,33
+web/components/auth/magic-link-form.tsx
+  s_393795defe41ad::t_132810d1b6b19b 7,48,62
+api/app/auth_email.py
+  s_393795defe41ad::t_7ae1bcee246706 41-43,45-51
+  s_393795defe41ad::t_132810d1b6b19b 37-40,44,52
+  s_393795defe41ad::t_2b5d3e56878d0d 53-55
+web/next.config.mjs
+  s_393795defe41ad::t_132810d1b6b19b 63-67
+api/app/google_auth.py
+  s_393795defe41ad::t_7ae1bcee246706 13,29-30,55,89-96,103,124,157-159,166-171,180-181,195
+api/app/models.py
+  s_393795defe41ad::t_7ae1bcee246706 65-66
+api/app/config.py
+  s_393795defe41ad::t_132810d1b6b19b 81,83-85
+api/tests/test_magic_link.py
+  s_393795defe41ad::t_132810d1b6b19b 34-35,38-41,75-76,114,142,158-173,216,218-220,223-229,238-239,243
+api/app/session_store.py
+  s_393795defe41ad::t_7ae1bcee246706 17-18,38-42,51,55-60,80-82,98-99
+DECISIONS.md
+  s_393795defe41ad::t_132810d1b6b19b 55
+web/components/auth/google-account-card.tsx
+  s_393795defe41ad::t_7ae1bcee246706 4,8,11-18,31,35-36,39,51,82-86,94-99
+  s_393795defe41ad::t_132810d1b6b19b 7,20-26,56-69,102-107,109-110
+  s_393795defe41ad::t_ae8f767137c5ff 52-55
+docs/google-sign-in.md
+  s_393795defe41ad::t_7ae1bcee246706 45-56,58,81
+  s_393795defe41ad::t_132810d1b6b19b 57,59-68,76,82-83
+api/tests/test_google_sign_in.py
+  s_393795defe41ad::t_7ae1bcee246706 13,24,29,79,93,184-222,295,464-490,518-519,521,524-527,571-596,598-604,641-647
+  s_393795defe41ad::t_132810d1b6b19b 520,522-523,597,605-640
+  s_393795defe41ad::t_11b88d584e64e1 648-649
+web/app/(dashboard)/profile/page.tsx
+  s_393795defe41ad::t_132810d1b6b19b 636-639
+USER_GUIDE.md
+  s_393795defe41ad::t_132810d1b6b19b 12,274
+docs/custom-crm-setup.md
+  s_393795defe41ad::t_132810d1b6b19b 47
+web/app/login/link/page.tsx
+  s_393795defe41ad::t_132810d1b6b19b 3,5,10,19,21-23,27,31-41,50,54,62,68-72,93-97,100,109-124
+api/README.md
+  s_393795defe41ad::t_132810d1b6b19b 40,57
+web/lib/magic-link.ts
+  s_393795defe41ad::t_132810d1b6b19b 1-30
+api/app/accounts.py
+  s_393795defe41ad::t_7ae1bcee246706 13-14
+web/app/verify-email/page.tsx
+  s_393795defe41ad::t_7ae1bcee246706 3,6,8-11,26,29-48,57-61,63-70,73,75,77-80,94-129
+  s_393795defe41ad::t_ebdce46f2381af 130-131
+web/lib/utils.ts
+  s_393795defe41ad::t_7ae1bcee246706 24-27
+api/app/main.py
+  s_393795defe41ad::t_132810d1b6b19b 28-32,212,1418-1426,1457,1464-1467,1561-1576,1627,1629-1630,1645,1670
+  s_393795defe41ad::t_7ae1bcee246706 17,27,253-255,1175,1181-1196,1489-1490,1500,1543,1588,1618-1623,1628,1631-1632,1641,1644,1701-1717,1724
+  s_393795defe41ad::t_3317a704cd43fc 1577-1578
+api/app/magic_link.py
+  s_393795defe41ad::t_132810d1b6b19b 16-17,25-28,61-62,66,68-72,81-83
+Test.MD
+  s_393795defe41ad::t_132810d1b6b19b 115-116,128
+api/alembic/versions/0031_google_sign_in.py
+  s_393795defe41ad::t_7ae1bcee246706 1,21-23,37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bc1f5cb56c69748042a10e30718bdff9dd58c726",
+  "prompts": {},
+  "sessions": {
+    "s_393795defe41ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e36b360-80ae-4a62-9aac-5e1fbcda339e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

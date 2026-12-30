@@ -1,0 +1,29 @@
+api/app/mcp_client_metadata.py
+  s_77a2b553336a11::t_bd510b053d1b08 75
+api/app/mcp_oauth.py
+  s_77a2b553336a11::t_1a313f0062fe3c 10,14-21,127-128,140-144,146-149,151-157,167,252-253,255-257,261-285,301,304,310-317,323-329
+api/app/mcp_routes.py
+  s_77a2b553336a11::t_33471a1ba1b565 26,191-193,208-213
+api/requirements.txt
+  s_77a2b553336a11::t_2859e6a221fefb 2
+api/tests/test_mcp_oauth_client_trust.py
+  s_77a2b553336a11::t_f34fae93c5dae9 16-18,125-155,158-163,166-169,172-190,192-201,205,207,213-214,216-217,221,226-231,264-275,293-294
+web/app/oauth/mcp/authorize/page.tsx
+  s_77a2b553336a11::t_681cce58bc296f 24-26,193-204
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ff68a32507f874ca46bcd8cb6d397f3b020c4bbc",
+  "prompts": {},
+  "sessions": {
+    "s_77a2b553336a11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "84bcc3fc-0559-4661-b059-0b5d5a48e7f2",
+        "model": "unknown"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

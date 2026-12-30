@@ -1,0 +1,27 @@
+web/app/(dashboard)/profile/page.tsx
+  s_a8dfc8313bdfbc::t_11f227c3779f07 322,324,326
+web/app/(marketing)/developers/ai/page.tsx
+  s_a8dfc8313bdfbc::t_0a189f37a5f7ee 174
+web/app/(marketing)/developers/page.tsx
+  s_a8dfc8313bdfbc::t_a1c884e4cf0f3c 131,140
+web/app/(marketing)/privacy/page.tsx
+  s_a8dfc8313bdfbc::t_3c22e9729eabba 25,294
+web/app/(marketing)/terms/page.tsx
+  s_a8dfc8313bdfbc::t_a6bd08b0680d3e 25,88-89,93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f599a2ad22b1bf409ff9b516ef60b083b1360af6",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

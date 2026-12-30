@@ -1,0 +1,19 @@
+web/app/login/page.tsx
+  s_a8dfc8313bdfbc::t_57aa267fa92cec 12-18,35,38-41,43,49,59,64,68-72,93,160-170
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a7a2614dd695e31f5513340fe570a9b7d77867af",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

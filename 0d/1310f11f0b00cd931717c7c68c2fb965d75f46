@@ -1,0 +1,49 @@
+api/tests/test_health_gifts.py
+  s_a8dfc8313bdfbc::t_c53b3380a8268f 36,38
+api/tests/test_monthly_billing.py
+  s_a8dfc8313bdfbc::t_4881b57967cb94 286,331
+api/tests/test_csv_parse.py
+  s_a8dfc8313bdfbc::t_672700c40e5adc 41,57,159,168,176,188,199,203,210,243,273
+api/app/csv_import.py
+  s_a8dfc8313bdfbc::t_e24481803e829f 44-45,55,57,318
+api/app/stripe_payments.py
+  s_a8dfc8313bdfbc::t_68256dd3ec9a44 15,30,144-147
+api/tests/test_stage_recipes.py
+  s_a8dfc8313bdfbc::t_7b5cd58ae45606 73,75,90,130,141,146,170,177,203,212,241,292,311,321,354,406,425
+api/app/models.py
+  s_a8dfc8313bdfbc::t_57fc17e66ffefa 22
+api/tests/test_mcp_tool_errors.py
+  s_a8dfc8313bdfbc::t_a2378c9dd22db8 152
+api/tests/test_csv_import.py
+  s_a8dfc8313bdfbc::t_bf63c15536671b 53,78,106,166,244,332,376-377
+api/app/config.py
+  s_a8dfc8313bdfbc::t_c9a0b197297a33 183,196-201
+  s_a8dfc8313bdfbc::t_184a8f444f21eb 202
+api/tests/test_hold_resend.py
+  s_a8dfc8313bdfbc::t_3222cf4832de37 263
+api/app/mcp_tools.py
+  s_a8dfc8313bdfbc::t_8cf0c4d0640ebe 18,117,253-254,326
+api/app/main.py
+  s_a8dfc8313bdfbc::t_f6eaa7499847a7 26,426-429,454,685
+  s_a8dfc8313bdfbc::t_fbd3d9eee76e85 1615,2252
+api/app/integrations/reminders.py
+  s_a8dfc8313bdfbc::t_473c8be2386b92 159
+api/tests/test_single_pack.py
+  s_a8dfc8313bdfbc::t_76a62c7c79cb0d 1-37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0d1310f11f0b00cd931717c7c68c2fb965d75f46",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

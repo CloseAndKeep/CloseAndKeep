@@ -1,0 +1,41 @@
+USER_GUIDE.md
+  s_47a5a650069fc8::t_0e610e985965b0 255
+api/app/cards.py
+  s_47a5a650069fc8::t_3f33f74dd6c41b 45-46,50-56
+api/app/main.py
+  s_47a5a650069fc8::t_1ba763a07fe267 3283,3293
+api/app/mcp_tools.py
+  s_47a5a650069fc8::t_0f414d8c18663f 1-6,17,22-23,28-30,117-120,152-155,158-165,167,212-214,218-219,262,342-347,363-366,368-376,386-394,399,408-409,453-464,466-467,471-472,477-484,488-496,498-500,502-503,508-531
+api/tests/conftest.py
+  s_47a5a650069fc8::t_dace6ccf16e138 277-279
+api/tests/test_mcp_connect.py
+  s_47a5a650069fc8::t_3d0a384ebc7478 217,227,241,260
+api/tests/test_mcp_email_validation.py
+  s_47a5a650069fc8::t_d139cc8ac29a1a 10,187-193,196
+api/tests/test_mcp_order_messages.py
+  s_47a5a650069fc8::t_db85e08164d458 1,5-7,9-45,49,52,55,64,66,70-74,77-78,88-89,92-128,130-158,160-161,164-234,238-281
+api/tests/test_mcp_search.py
+  s_47a5a650069fc8::t_474b1b5c3b0cc6 179
+api/tests/test_mcp_tool_errors.py
+  s_47a5a650069fc8::t_2e2d3067dd9496 103-107,230,267
+docs/mcp-orders.md
+  s_47a5a650069fc8::t_a5db780432c02c 15,31-33,35-37,43-44,109-110,117-120,173,253,259,281
+web/app/oauth/mcp/authorize/page.tsx
+  s_47a5a650069fc8::t_1bdd3500a9d556 183-184
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1d34b2b4d543e8693b072c0ed7b41308a1646429",
+  "prompts": {},
+  "sessions": {
+    "s_47a5a650069fc8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "83e99829-56ee-4258-a383-03e12a2f4d3e",
+        "model": "unknown"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,71 @@
+Architecture.MD
+  s_393795defe41ad::t_23459addbe711a 14,265,506
+DECISIONS.md
+  s_393795defe41ad::t_667cf80cd3420e 53,55,57
+README.md
+  s_393795defe41ad::t_7d12cff0c890a0 59,84
+SoftwareRequirements.MD
+  s_393795defe41ad::t_2903b52b0d97cd 88,98,100,412
+Test.MD
+  s_393795defe41ad::t_f2cf5fb50b9040 118,128-130
+USER_GUIDE.md
+  s_393795defe41ad::t_6f162d7810d5f6 12,22
+api/.env.example
+  s_393795defe41ad::t_0faf384bef0050 12-14,35-36
+api/README.md
+  s_393795defe41ad::t_61369723184e56 37-38,43,57
+api/alembic/versions/0034_login_codes.py
+  s_393795defe41ad::t_a74d6adb11767c 1-37
+api/alembic/versions/0035_drop_password_hash.py
+  s_393795defe41ad::t_37ac6903bd090b 6-7,17-18
+api/app/auth_email.py
+  s_393795defe41ad::t_e7644191bd8424 14,16,18,22,24-31,36-38,42
+api/app/config.py
+  s_393795defe41ad::t_27a8e6e5e444f1 29-32,91-92
+api/app/magic_link.py
+  s_393795defe41ad::t_13a6a9fc849257 1-4,8,10-11,13-14,18,20,26-38,42,50-58,65-75,85-86,89-90,95-96,108-112,133-187,197
+api/app/main.py
+  s_393795defe41ad::t_744080976d636f 174-180,788,1246,1262,1273-1274,1281,1319-1356
+api/app/models.py
+  s_393795defe41ad::t_52c2c00d9f4161 68,74-81
+api/app/session_store.py
+  s_393795defe41ad::t_1f21e27cabac77 1,5,22,39-40,42-43,45-48,80,85-98
+api/tests/conftest.py
+  s_393795defe41ad::t_9663bce3c095b2 62-72,319,324
+api/tests/test_google_sign_in.py
+  s_393795defe41ad::t_b5b56641ca9e02 563-565
+api/tests/test_magic_link.py
+  s_393795defe41ad::t_2231576786b2a2 1,12,196-320,329-331,370,380,387-388
+api/tests/test_session.py
+  s_393795defe41ad::t_deddea9a1d5583 1,26,30-37,40,44-80
+docs/custom-crm-setup.md
+  s_393795defe41ad::t_deaa78dbd84b37 44,47
+docs/google-sign-in.md
+  s_393795defe41ad::t_f4098ab0411d9a 58,64-67
+web/app/(marketing)/developers/ai/page.tsx
+  s_393795defe41ad::t_afa6de44f3733e 70
+web/app/login/link/page.tsx
+  s_393795defe41ad::t_65ce3956f88ad2 10,58
+web/components/auth/login-code-form.tsx
+  s_393795defe41ad::t_264f38b5dfdb21 1-129
+web/components/auth/magic-link-form.tsx
+  s_393795defe41ad::t_5fb722306abd29 3,5,8-14,16,25,34,37-44,50,62-64,72,74-83
+web/lib/magic-link.ts
+  s_393795defe41ad::t_d8abca736a4326 31-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5114dab323710f1fc766a7f932e675dea2b72233",
+  "prompts": {},
+  "sessions": {
+    "s_393795defe41ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e36b360-80ae-4a62-9aac-5e1fbcda339e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

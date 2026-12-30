@@ -1,0 +1,37 @@
+web/components/orders/recipient-search.tsx
+  s_a8dfc8313bdfbc::t_e45b9582006fd0 1-229
+web/lib/use-list-combobox.ts
+  s_a8dfc8313bdfbc::t_5c50858354251a 1-80
+USER_GUIDE.md
+  s_a8dfc8313bdfbc::t_9495de6a9bbea4 25,222
+api/README.md
+  s_a8dfc8313bdfbc::t_78ffbab700b016 61
+api/app/main.py
+  s_a8dfc8313bdfbc::t_e6bf8789b70d3e 1799,1818-1821,1833-1869,1872,1876-1878,1882,1884-1888,2277
+api/tests/test_prospects.py
+  s_a8dfc8313bdfbc::t_d6eb79514e2d8f 197-241
+docs/ai-helper-order-cookies.md
+  s_a8dfc8313bdfbc::t_5c2b9430e45870 50
+docs/headless-ai-orders.md
+  s_a8dfc8313bdfbc::t_5dc02c0521089d 59
+web/components/orders/gift-order-form.tsx
+  s_a8dfc8313bdfbc::t_5d0a975f217e08 19,27-34,53,56-57,61-64,70,72-75,81-85,94,96-107,191-196
+web/components/orders/shipping-address-search.tsx
+  s_a8dfc8313bdfbc::t_d99a92082abd32 4,13,50-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8837bb09d12eba432856c77381224b7c4f3c92d9",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "unknown"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+api/alembic/versions/0041_drop_mcp_order_drafts.py
+  s_122df0b569971e::t_53a9b33427451f 1-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "98acdb64b1cf9a69fe9b054e34ea128dd5793c50",
+  "prompts": {},
+  "sessions": {
+    "s_122df0b569971e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c3b2fcfc-ff13-415e-b3e8-e2a10a4e32b9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

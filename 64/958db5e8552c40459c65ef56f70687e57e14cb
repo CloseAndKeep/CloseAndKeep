@@ -1,0 +1,21 @@
+web/app/(dashboard)/profile/page.tsx
+  s_a8dfc8313bdfbc::t_07da8668dff8fa 11,90
+web/lib/page-restore.ts
+  s_a8dfc8313bdfbc::t_61c10fdeb4614c 1-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "64958db5e8552c40459c65ef56f70687e57e14cb",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

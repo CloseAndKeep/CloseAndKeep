@@ -1,0 +1,45 @@
+api/app/main.py
+  s_393795defe41ad::t_2da35a53b08295 1569-1571,1581,1597
+api/app/order_email.py
+  s_393795defe41ad::t_08586f4541b625 392,394,404-406,408-409,412,426-438,447,449,456,462,464-465,484,489,504-518,521-551,571,578
+web/app/(dashboard)/ai-connections/page.tsx
+  s_393795defe41ad::t_f4c5102ebcce01 53,79
+web/app/(dashboard)/orders/[id]/page.tsx
+  s_393795defe41ad::t_b709d3cbd770a0 6-9,138,167-168,175,177,179-180,189,199-201,209-216,252
+web/app/(dashboard)/orders/import/page.tsx
+  s_393795defe41ad::t_629deae001304c 339-341
+web/app/(dashboard)/orders/page.tsx
+  s_393795defe41ad::t_0c6aaa51410cf9 7,103,106
+web/app/(marketing)/developers/ai/page.tsx
+  s_393795defe41ad::t_2aad8dc58ef246 116-117
+web/app/(marketing)/redeem/redeem-client.tsx
+  s_393795defe41ad::t_214c59b974c1ba 3,6,13,15-17,19,21-22,29,40,43-44,48-54
+web/app/(marketing)/ship/[token]/page.tsx
+  s_393795defe41ad::t_bf14702c532709 4,7,13,15-19
+web/app/check-email/page.tsx
+  s_393795defe41ad::t_3e7c317a870b91 25
+web/app/oauth/mcp/authorize/page.tsx
+  s_393795defe41ad::t_843ac40955275b 159,171,183
+web/app/verify-email/page.tsx
+  s_393795defe41ad::t_556ace23442817 52,139
+web/components/orders/checkout-notices.tsx
+  s_393795defe41ad::t_4b66d05e985832 1-12
+web/components/orders/recipient-gift.tsx
+  s_393795defe41ad::t_4438952312a7d9 1-209
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fcaaffab2e409ec57b82357e2278362cad8fbb89",
+  "prompts": {},
+  "sessions": {
+    "s_393795defe41ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e36b360-80ae-4a62-9aac-5e1fbcda339e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

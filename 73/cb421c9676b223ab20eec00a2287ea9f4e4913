@@ -1,0 +1,21 @@
+docs/mcp-orders.md
+  s_77a2b553336a11::t_f72e77fc178bf6 238-251
+web/app/(marketing)/developers/ai/page.tsx
+  s_77a2b553336a11::t_1ca4fc97252846 3,50-101,177-179,195-197,203-239
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "73cb421c9676b223ab20eec00a2287ea9f4e4913",
+  "prompts": {},
+  "sessions": {
+    "s_77a2b553336a11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "84bcc3fc-0559-4661-b059-0b5d5a48e7f2",
+        "model": "unknown"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

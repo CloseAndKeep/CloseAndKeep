@@ -1,0 +1,25 @@
+DECISIONS.md
+  s_122df0b569971e::t_237826e0f4451b 123
+USER_GUIDE.md
+  s_122df0b569971e::t_62bfbdf0b77dc4 258
+docs/mcp-orders.md
+  s_122df0b569971e::t_d0a39be427a366 15,29-33,36-39,45-46,92-93,107-110,112,114,118,123,127,203,206,248,266,276
+web/app/(marketing)/developers/ai/page.tsx
+  s_122df0b569971e::t_6acf254d42912a 52-55,59,61,91-92,186-187
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0806c9b0af9430387a6234cc958318e9bbef85a9",
+  "prompts": {},
+  "sessions": {
+    "s_122df0b569971e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c3b2fcfc-ff13-415e-b3e8-e2a10a4e32b9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

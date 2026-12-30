@@ -1,0 +1,88 @@
+web/app/(dashboard)/profile/page.tsx
+  s_393795defe41ad::t_3adbaf4043ea0e 5,8,18,581,583-592
+api/tests/conftest.py
+  s_393795defe41ad::t_b83ad665affc20 40-43
+web/app/login/page.tsx
+  s_393795defe41ad::t_3adbaf4043ea0e 7,11,30,59
+web/components/auth/provider-account-card.tsx
+  s_393795defe41ad::t_3adbaf4043ea0e 1-119
+api/app/auth_email.py
+  s_393795defe41ad::t_096be4c8e06b5e 13-19,43,60-84,88,96
+web/components/auth/provider-sign-in-buttons.tsx
+  s_393795defe41ad::t_3adbaf4043ea0e 1-96
+api/app/google_auth.py
+  s_393795defe41ad::t_096be4c8e06b5e 9,23-33,69,72,80,94,101,103,120,122,126,170,174
+api/alembic/versions/0036_microsoft_sign_in.py
+  s_393795defe41ad::t_096be4c8e06b5e 1-31
+web/lib/provider-sign-in.ts
+  s_393795defe41ad::t_3adbaf4043ea0e 1-48
+web/app/signup/page.tsx
+  s_393795defe41ad::t_3adbaf4043ea0e 6,29
+api/app/oidc.py
+  s_393795defe41ad::t_096be4c8e06b5e 1-121
+web/components/auth/login-code-form.tsx
+  s_393795defe41ad::t_3adbaf4043ea0e 28,81-84,127
+api/app/magic_link.py
+  s_393795defe41ad::t_096be4c8e06b5e 58-62,89,91-95,106,136,163-164,172,181,188,194-198
+api/app/microsoft_auth.py
+  s_393795defe41ad::t_096be4c8e06b5e 1-165
+api/requirements.txt
+  s_393795defe41ad::t_096be4c8e06b5e 14
+api/tests/test_google_sign_in.py
+  s_393795defe41ad::t_b83ad665affc20 26,201,213,263,277,281,353,498,611-612
+api/app/main.py
+  s_393795defe41ad::t_b83ad665affc20 6,27,31-32,47-48,184-188,1249,1259-1268,1347-1349,1359-1364,1372-1373,1405,1412,1414,1416,1418-1421,1424,1426-1428,1435-1437,1442-1444,1446-1447,1449-1455,1458,1462-1465,1470-1471,1473-1475,1477-1479,1481,1485-1487,1489,1491,1495-1497,1502-1503,1505-1507,1509,1511-1512,1515-1517,1524-1526,1529-1530,1532-1533,1535,1537,1539-1541,1544,1546,1548,1550,1558,1566-1573,1578,1588,1593-1594,1599-1641,1647,1650-1651,1653-1654,1778
+api/app/config.py
+  s_393795defe41ad::t_096be4c8e06b5e 121-123
+web/lib/magic-link.ts
+  s_393795defe41ad::t_3adbaf4043ea0e 33-39,53-70
+  s_393795defe41ad::t_3be23ef5e80c56 72-73
+api/app/models.py
+  s_393795defe41ad::t_096be4c8e06b5e 18-21,86-87
+api/tests/test_microsoft_sign_in.py
+  s_393795defe41ad::t_471614ef702182 1-460
+api/app/accounts.py
+  s_393795defe41ad::t_096be4c8e06b5e 7-9,11,21,27-37
+Architecture.MD
+  s_393795defe41ad::t_d6dff2772f1b8a 14,266
+DECISIONS.md
+  s_393795defe41ad::t_26edc8061635f6 53,57
+README.md
+  s_393795defe41ad::t_e49b8913a27cb5 83,107
+SoftwareRequirements.MD
+  s_393795defe41ad::t_3e01d243c0b038 88,98,496,551
+Test.MD
+  s_393795defe41ad::t_e7d4ba1c37812c 118-129
+USER_GUIDE.md
+  s_393795defe41ad::t_5fcda46ac86632 11,22,268,270,291
+api/.env.example
+  s_393795defe41ad::t_a10de05eddc82a 91-93
+api/README.md
+  s_393795defe41ad::t_dea123ed9416f6 49,59-61
+docs/google-sign-in.md
+  s_393795defe41ad::t_34f9d49c3149e8 3
+docs/microsoft-sign-in.md
+  s_393795defe41ad::t_a513ec5a5570c8 1-67
+render.yaml
+  s_393795defe41ad::t_083180acb7e3c8 70-74
+web/.env.example
+  s_393795defe41ad::t_d77c0693c9fe55 14-15
+web/app/(marketing)/privacy/page.tsx
+  s_393795defe41ad::t_a7a98303cafe40 59-64,122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "050b082fe6cf194bf6f804406fcda080fce5ae7b",
+  "prompts": {},
+  "sessions": {
+    "s_393795defe41ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e36b360-80ae-4a62-9aac-5e1fbcda339e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

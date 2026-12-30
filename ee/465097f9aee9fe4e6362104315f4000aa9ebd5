@@ -1,0 +1,25 @@
+Architecture.MD
+  s_47a5a650069fc8::t_4d9467df57f82e 13
+DECISIONS.md
+  s_47a5a650069fc8::t_990b77f6d51c86 98
+api/README.md
+  s_47a5a650069fc8::t_2a7783166f99c4 135
+api/alembic/versions/0034_drop_monthly_billing.py
+  s_47a5a650069fc8::t_efd8a81ecd4824 1-61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ee465097f9aee9fe4e6362104315f4000aa9ebd5",
+  "prompts": {},
+  "sessions": {
+    "s_47a5a650069fc8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "83e99829-56ee-4258-a383-03e12a2f4d3e",
+        "model": "unknown"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

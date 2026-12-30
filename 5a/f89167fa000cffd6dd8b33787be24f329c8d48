@@ -1,0 +1,23 @@
+api/app/stripe_payments.py
+  s_a8dfc8313bdfbc::t_0c5b1f8289684c 434,438,442-474
+api/app/main.py
+  s_a8dfc8313bdfbc::t_326667e59ed2b5 99,395-396,419-423,990-993,1688-1702
+api/tests/test_saved_card.py
+  s_a8dfc8313bdfbc::t_5f6f82675e341c 136,282-341,373
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5af89167fa000cffd6dd8b33787be24f329c8d48",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

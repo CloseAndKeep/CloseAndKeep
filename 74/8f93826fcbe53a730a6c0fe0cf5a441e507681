@@ -1,0 +1,47 @@
+web/lib/utils.ts
+  s_393795defe41ad::t_7472297064374c 24-27
+api/app/session_store.py
+  s_393795defe41ad::t_7472297064374c 17-18,38-42,51,55-60,80-82,98-99
+docs/google-sign-in.md
+  s_393795defe41ad::t_28f5b88a1cdf3a 45-58,66,71-72
+api/alembic/versions/0031_google_sign_in.py
+  s_393795defe41ad::t_7472297064374c 1,21-23,37
+api/app/google_auth.py
+  s_393795defe41ad::t_7472297064374c 13,24,29-30,55,89-96,103,124,157-159,166-171,180-181,195,277
+api/app/models.py
+  s_393795defe41ad::t_7472297064374c 65-66
+web/components/auth/google-account-card.tsx
+  s_393795defe41ad::t_28f5b88a1cdf3a 4,7,10-17,24,28-29,32,44,57-61,69-74
+api/app/auth_email.py
+  s_393795defe41ad::t_7472297064374c 13-30
+api/tests/test_auth.py
+  s_393795defe41ad::t_7472297064374c 519-527,530,536-551
+  s_393795defe41ad::t_15c87577a081b8 552-553
+api/app/accounts.py
+  s_393795defe41ad::t_7472297064374c 1-22
+api/app/main.py
+  s_393795defe41ad::t_7472297064374c 17,27-28,234-236,1156,1162-1177,1402-1403,1413,1456,1483,1513-1518,1522-1527,1536,1539-1540,1565,1596-1612,1619
+api/tests/test_google_sign_in.py
+  s_393795defe41ad::t_7472297064374c 13,24,29,79,93,184-222,464-490,518-526,570-611
+  s_393795defe41ad::t_28f5b88a1cdf3a 295
+  s_393795defe41ad::t_7397ed09ac4d40 612-613
+web/app/verify-email/page.tsx
+  s_393795defe41ad::t_28f5b88a1cdf3a 3,6,8-11,26,29-48,57-61,63-70,73,75,77-80,94-129
+  s_393795defe41ad::t_a1ff8aed3d5e50 130-131
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "748f93826fcbe53a730a6c0fe0cf5a441e507681",
+  "prompts": {},
+  "sessions": {
+    "s_393795defe41ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e36b360-80ae-4a62-9aac-5e1fbcda339e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

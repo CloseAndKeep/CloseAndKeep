@@ -1,0 +1,27 @@
+web/app/(dashboard)/orders/[id]/page.tsx
+  s_a8dfc8313bdfbc::t_2cb848251d3904 21,69,237,256
+web/app/(dashboard)/orders/import/page.tsx
+  s_a8dfc8313bdfbc::t_283097cd166cd4 99-103
+web/components/orders/checkout-notices.tsx
+  s_a8dfc8313bdfbc::t_0ef58f3e9cb6f0 47,49-52
+web/components/orders/gift-order-wizard.tsx
+  s_a8dfc8313bdfbc::t_5bed56101b0846 12,67-77,282,284
+web/lib/checkout-return.ts
+  s_a8dfc8313bdfbc::t_c23d3741a96fc9 3-4,22-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "74f04bb06d9d0937a1bfad59bd6a1cbdb8743466",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

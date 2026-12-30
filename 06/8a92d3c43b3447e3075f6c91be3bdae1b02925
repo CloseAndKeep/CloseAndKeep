@@ -1,0 +1,27 @@
+api/app/main.py
+  s_a8dfc8313bdfbc::t_213d17a9a9fac1 1838-1842,1865-1866,2301
+api/tests/test_prospects.py
+  s_a8dfc8313bdfbc::t_7d2e442ae1e064 225-241
+docs/headless-ai-orders.md
+  s_a8dfc8313bdfbc::t_88b117781483f8 81,166,168
+web/components/orders/gift-order-form.tsx
+  s_a8dfc8313bdfbc::t_e200aac7734167 19-24,65
+web/components/orders/recipient-search.tsx
+  s_a8dfc8313bdfbc::t_ebb286c1eaee99 21-29,102-108,162-164
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "068a92d3c43b3447e3075f6c91be3bdae1b02925",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}

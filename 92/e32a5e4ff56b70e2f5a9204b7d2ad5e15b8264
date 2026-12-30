@@ -1,0 +1,21 @@
+api/alembic/versions/0031_drop_monthly_billing.py
+  s_a8dfc8313bdfbc::t_c620517a529b67 1-61
+api/app/models.py
+  s_a8dfc8313bdfbc::t_883749f59d1a2e 210
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "92e32a5e4ff56b70e2f5a9204b7d2ad5e15b8264",
+  "prompts": {},
+  "sessions": {
+    "s_a8dfc8313bdfbc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2ac96fc-8430-49c6-aa82-513ae33914e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Brandon Jacobs <brandon.jacobs345@gmail.com>"
+    }
+  }
+}
