@@ -21,7 +21,7 @@ Last updated: 2026-12-24
 
 1. The seller places an order from the website, a CSV file or Claude. The price and card are locked. Nothing is charged.
 2. A gift with an address is `ready`. The team gets the "New cookie order" email when the order is placed, and again if the address arrives later. It doesn't mean *paid*.
-3. An admin presses **Charge card**. Paid: `queued`, "Paid, OK to order", and the seller gets a receipt. Declined: `needs_card`, "Declined, don't order", until the seller adds another card.
+3. An admin presses **Charge card**. Paid: `queued`, and the seller gets a receipt. Declined: `needs_card`, until the seller adds another card.
 
 - No subscription tiers, no weekly order caps, no billing portal are in scope for the MVP.
 - The unused `users.subscription_status` / `users.subscription_plan` scaffolding columns were
@@ -125,6 +125,8 @@ Locked behaviors after medium-severity review:
 - **Why not charge when the order is placed:** the address can take days or never arrive, and each gift is its own bakery order. Charging per gift means no partial refunds.
 - **What we store:** three columns on `gift_orders`: `placed_at`, `price_cents` and `stripe_payment_method_id` (the card to charge). The latest charge's id is in `stripe_payment_intent_id`. There are no tables for cards, charges or groups of orders. The card's brand and last 4 digits, the date it was charged and why it was declined are read from Stripe's API when a page needs them.
 - **Card problems:** a declined gift isn't sent until the seller adds a card that works. The new card also replaces the old one on their other unpaid gifts. Fixing the card doesn't charge it; an admin still presses **Charge card**. The exception is a bank that asks the seller to approve a charge the team already started: approving completes that charge.
+- **Statuses are labels; actions do things:** an admin can set any delivery status, paid or not, and it only changes the label. It never charges, refunds, emails or cancels. Charging, canceling and emailing the seller are buttons with their own endpoints, and those may change the status. A gift can be sent without charging it, such as a replacement; it shows as "Not charged".
+- **Charging again:** the earlier failed charge is closed at Stripe first, so the seller can't approve it later and pay twice.
 - **Double clicks:** an identical order (same gift, prospect, address and note) sent again within 2 minutes returns the first one instead of making another.
 - **Lost answers:** the gift stays `charging`. Pressing **Charge card** again looks the charge up, or sends the same request with the same idempotency key, so it can't charge twice. There is no background job for this.
 - **Promo codes:** ours, in `promo_codes`, made on an admin page. Stripe could store them, but it doesn't take codes off a payment intent, [so we'd do the math anyway](https://docs.stripe.com/payments/advanced/discounts), and it wouldn't know which orders used one. The lower price is saved in `price_cents` when the order is placed, and the code in `gift_orders.promo_code_id`.

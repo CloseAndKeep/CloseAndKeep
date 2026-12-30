@@ -1,364 +1,165 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { ChargeCard } from "@/components/admin/charge-card";
+import { Badge } from "@/components/admin/badge";
+import { EditOrderForm } from "@/components/admin/edit-order-form";
+import { NextStep } from "@/components/admin/next-step";
+import { OrderStatusForm } from "@/components/admin/order-status-form";
 import { PageHeader } from "@/components/ui/page-header";
-import { Button } from "@/components/ui/button";
-import {
-  EMPTY_SHIPPING_ADDRESS,
-  ShippingAddressFields,
-  ShippingAddressValue,
-  isCompleteShippingAddress,
-  shippingAddressPayload,
-} from "@/components/orders/shipping-address-fields";
+import { deliveryBadge, paymentBadge, type AdminOrder } from "@/lib/admin-orders";
 import { apiFetch } from "@/lib/api";
 import { labelForGiftId } from "@/lib/gift-catalog";
-import { teamStatusLabel } from "@/lib/order-status";
+import { formatMoney } from "@/lib/gifts";
 
-type AdminGiftOrder = {
-  id: number;
-  prospect_id: number;
-  gift_id: string;
-  recipient_name: string;
-  shipping_company: string | null;
-  shipping_street: string | null;
-  shipping_street2: string | null;
-  shipping_city: string | null;
-  shipping_state: string | null;
-  shipping_postal_code: string | null;
-  shipping_address: string | null;
-  recipient_email?: string | null;
-  note: string;
-  status: string;
-  payment_status: string;
-  price_cents: number | null;
-  paid_at: string | null;
-  card_label: string | null;
-  card_problem: string | null;
-  promo_code: string | null;
-  discount_percentage: number | null;
-  tracking_number: string | null;
-  admin_notes: string | null;
-  requested_at: string;
-  owner_email: string;
-  owner_name?: string | null;
-  owner_company?: string | null;
-  prospect_name: string;
-  prospect_email: string;
-  address_requested?: boolean;
-  address_link_open_count?: number;
-  address_link_first_opened_at?: string | null;
-  address_link_last_opened_at?: string | null;
-  address_submitted_at?: string | null;
-  address_declined_at?: string | null;
-};
+const CARD = "rounded-2xl border border-stone-200/90 bg-white/90 p-6 shadow-sm";
+const HEADING = "text-sm font-semibold uppercase tracking-wide text-stone-500";
 
-/** Unpaid orders move on by themselves, so the team can only cancel them. */
-function statusOptions(order: AdminGiftOrder): string[] {
-  return order.payment_status === "paid"
-    ? ["queued", "ordered", "shipped", "delivered", "canceled"]
-    : Array.from(new Set([order.status, "canceled"]));
+function when(date: string): string {
+  return new Date(date).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 }
 
-function addressFromOrder(order: AdminGiftOrder): ShippingAddressValue {
-  return {
-    company: order.shipping_company ?? "",
-    street: order.shipping_street ?? "",
-    street2: order.shipping_street2 ?? "",
-    city: order.shipping_city ?? "",
-    state: order.shipping_state ?? "",
-    postalCode: order.shipping_postal_code ?? "",
-  };
-}
-
-export default function AdminOrderDetailPage() {
-  const params = useParams<{ id: string }>();
-  const [order, setOrder] = useState<AdminGiftOrder | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+export default function AdminOrderPage() {
+  const { id } = useParams<{ id: string }>();
+  const [order, setOrder] = useState<AdminOrder | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [savedNotice, setSavedNotice] = useState(false);
-
-  const [status, setStatus] = useState("queued");
-  const [trackingNumber, setTrackingNumber] = useState("");
-  const [adminNotes, setAdminNotes] = useState("");
-  const [address, setAddress] = useState<ShippingAddressValue>(EMPTY_SHIPPING_ADDRESS);
-
-  const applyOrder = useCallback((data: AdminGiftOrder) => {
-    setOrder(data);
-    setStatus(data.status);
-    setTrackingNumber(data.tracking_number ?? "");
-    setAdminNotes(data.admin_notes ?? "");
-    setAddress(addressFromOrder(data));
-  }, []);
-
-  const loadOrder = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await apiFetch<AdminGiftOrder>(`/admin/gift-orders/${params.id}`, {
-        errorMessage: "Unable to load order.",
-      });
-      applyOrder(data);
-    } catch (loadError) {
-      const message =
-        loadError instanceof Error ? loadError.message : "Unable to load order.";
-      setError(message);
-    } finally {
-      setLoading(false);
-    }
-  }, [params.id, applyOrder]);
 
   useEffect(() => {
-    if (params.id) {
-      void loadOrder();
-    }
-  }, [params.id, loadOrder]);
+    apiFetch<AdminOrder>(`/admin/gift-orders/${id}`, { errorMessage: "Unable to load order." })
+      .then(setOrder)
+      .catch((loadError: Error) => setError(loadError.message));
+  }, [id]);
 
-  async function onSave(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!order) return;
-    setSaving(true);
-    setError(null);
-    setSavedNotice(false);
-    try {
-      const body: Record<string, unknown> = {
-        status,
-        tracking_number: trackingNumber,
-        admin_notes: adminNotes,
-      };
-      const addressTouched =
-        Boolean(address.company.trim()) ||
-        Boolean(address.street.trim()) ||
-        Boolean(address.street2.trim()) ||
-        Boolean(address.city.trim()) ||
-        Boolean(address.state.trim()) ||
-        Boolean(address.postalCode.trim());
-      if (isCompleteShippingAddress(address) || addressTouched) {
-        Object.assign(body, shippingAddressPayload(address));
-      }
-
-      const data = await apiFetch<AdminGiftOrder>(`/admin/gift-orders/${order.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        errorMessage: "Unable to update order.",
-      });
-      applyOrder(data);
-      setSavedNotice(true);
-    } catch (saveError) {
-      const message =
-        saveError instanceof Error ? saveError.message : "Unable to update order.";
-      setError(message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  if (loading) {
-    return <p className="text-sm text-stone-500">Loading order...</p>;
-  }
-
-  if (!order) {
+  if (error) {
     return (
       <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-        {error ?? "Order not found."}
+        {error}
       </div>
     );
   }
-
-  const legacyOnlyAddress =
-    Boolean(order.shipping_address) &&
-    !order.shipping_street &&
-    !order.shipping_city &&
-    !order.shipping_state &&
-    !order.shipping_postal_code;
+  if (!order) return <p className="text-sm text-stone-500">Loading order...</p>;
 
   return (
     <>
-      <PageHeader
-        title={`Order #${order.id}`}
-        description={`${new Date(order.requested_at).toLocaleString()}`}
-      />
-
-      {savedNotice ? (
-        <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          Order updated.
-        </p>
-      ) : null}
-      {error ? (
-        <p className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          {error}
-        </p>
-      ) : null}
-
-      <ChargeCard gift={order} onCharged={applyOrder} />
-
-      {order.address_requested ? (
-        <section className="mb-6 rounded-2xl border border-stone-200/90 bg-white/90 p-6 shadow-sm">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">
-            Address link
-          </h2>
-          <p className="mt-2 text-sm text-stone-700">
-            Opened {order.address_link_open_count ?? 0} time
-            {(order.address_link_open_count ?? 0) === 1 ? "" : "s"}.
-          </p>
-          {order.address_link_first_opened_at ? (
-            <p className="mt-1 text-sm text-stone-600">
-              First opened {new Date(order.address_link_first_opened_at).toLocaleString()}
-            </p>
-          ) : (
-            <p className="mt-1 text-sm text-stone-500">The address page has not been opened yet.</p>
-          )}
-          {order.address_link_last_opened_at &&
-          order.address_link_last_opened_at !== order.address_link_first_opened_at ? (
-            <p className="mt-1 text-sm text-stone-600">
-              Last opened {new Date(order.address_link_last_opened_at).toLocaleString()}
-            </p>
-          ) : null}
-          {order.address_submitted_at ? (
-            <p className="mt-1 text-sm text-stone-600">
-              Address submitted {new Date(order.address_submitted_at).toLocaleString()}
-            </p>
-          ) : null}
-          {order.address_declined_at ? (
-            <p className="mt-1 text-sm text-stone-600">
-              Gift declined {new Date(order.address_declined_at).toLocaleString()}
-            </p>
-          ) : null}
-        </section>
-      ) : null}
-
-      <section className="mb-6 rounded-2xl border border-stone-200/90 bg-white/90 p-6 shadow-sm">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">
-          Ordered by
-        </h2>
-        <p className="mt-2 font-medium text-espresso">
-          {order.owner_name?.trim() || order.owner_email}
-        </p>
-        {order.owner_name?.trim() ? (
-          <p className="mt-1 text-sm text-stone-500">{order.owner_email}</p>
-        ) : null}
-        {order.owner_company?.trim() ? (
-          <p className="mt-1 text-sm text-stone-500">{order.owner_company}</p>
-        ) : null}
-      </section>
-
-      <div className="grid gap-6 md:grid-cols-2">
-        <section className="rounded-2xl border border-stone-200/90 bg-white/90 p-6 shadow-sm">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">
-            Recipient
-          </h2>
-          <p className="mt-2 font-medium text-espresso">{order.recipient_name}</p>
-          {order.shipping_company?.trim() ? (
-            <p className="mt-1 text-sm text-stone-500">{order.shipping_company}</p>
-          ) : null}
-          {order.recipient_email ? (
-            <p className="mt-1 text-sm text-stone-500">{order.recipient_email}</p>
-          ) : null}
-          <p className="mt-4 text-sm text-stone-600">
-            Status:{" "}
-            <span className="rounded-full bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-700">
-              {teamStatusLabel(order.status)}
-            </span>
-          </p>
-          <p className="mt-4 text-sm text-stone-600">Cookies: {labelForGiftId(order.gift_id)}</p>
-        </section>
-
-        <section className="rounded-2xl border border-stone-200/90 bg-white/90 p-6 shadow-sm">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">
-            Prospect
-          </h2>
-          <p className="mt-2 font-medium text-espresso">{order.prospect_name}</p>
-          <p className="text-sm text-stone-500">{order.prospect_email}</p>
-
-          <h3 className="mt-5 text-sm font-semibold uppercase tracking-wide text-stone-500">
-            Note on gift
-          </h3>
-          <p className="mt-2 whitespace-pre-line text-sm text-stone-700">{order.note}</p>
-        </section>
-      </div>
-
-      <form
-        onSubmit={onSave}
-        className="mt-6 rounded-2xl border border-stone-200/90 bg-white/90 p-6 shadow-sm"
-      >
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">
-          Fulfillment
-        </h2>
-
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <label className="block text-sm">
-            <span className="font-medium text-espresso">Status</span>
-            <select
-              className="mt-1 w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-espresso outline-none focus:border-wood"
-              value={status}
-              onChange={(event) => setStatus(event.target.value)}
-            >
-              {statusOptions(order).map((option) => (
-                <option key={option} value={option}>
-                  {teamStatusLabel(option)}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="block text-sm">
-            <span className="font-medium text-espresso">Tracking number</span>
-            <input
-              className="mt-1 w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-espresso outline-none focus:border-wood"
-              placeholder="e.g. 1Z999AA10123456784"
-              value={trackingNumber}
-              onChange={(event) => setTrackingNumber(event.target.value)}
-            />
-          </label>
-        </div>
-
-        <div className="mt-6">
-          <h3 className="text-sm font-medium text-espresso">Shipping address</h3>
-          <p className="mt-1 text-xs text-stone-500">
-            Add or correct the ship-to.
-          </p>
-          {legacyOnlyAddress ? (
-            <p className="mt-2 whitespace-pre-line rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-              Current saved address (enter structured fields below to replace it):
-              {"\n"}
-              {order.shipping_address}
-            </p>
-          ) : null}
-          <div className="mt-3">
-            <ShippingAddressFields
-              idPrefix="admin-shipping"
-              value={address}
-              onChange={setAddress}
-              required={false}
-            />
-          </div>
-        </div>
-
-        <label className="mt-4 block text-sm">
-          <span className="font-medium text-espresso">Internal notes</span>
-          <textarea
-            className="mt-1 w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-espresso outline-none focus:border-wood"
-            rows={3}
-            placeholder="Vendor order ID, exceptions, etc. (not shown to the customer)"
-            value={adminNotes}
-            onChange={(event) => setAdminNotes(event.target.value)}
-          />
-        </label>
-
-        <Button type="submit" variant="primary" className="mt-4" disabled={saving}>
-          {saving ? "Saving..." : "Save changes"}
-        </Button>
-      </form>
-
-      <p className="mt-8 text-sm text-stone-500">
+      <p className="mb-4 text-sm">
         <Link href="/admin" className="text-wood-dark hover:underline">
-          ← Back to queue
+          ← Back to orders
         </Link>
       </p>
+      <PageHeader
+        title={`Order #${order.id}`}
+        description={
+          order.placed_at ? `Placed ${when(order.placed_at)}` : `Created ${when(order.requested_at)}`
+        }
+        action={
+          <div className="flex gap-2">
+            <Badge {...paymentBadge(order)} />
+            <Badge {...deliveryBadge(order.status)} />
+          </div>
+        }
+      />
+
+      <NextStep order={order} onChange={setOrder} />
+
+      <div className="grid gap-6 md:grid-cols-2">
+        <SendTo order={order} />
+        <div className="space-y-6">
+          <section className={CARD}>
+            <h2 className={HEADING}>Ordered by</h2>
+            <p className="mt-2 font-medium text-espresso">
+              {order.owner_name?.trim() || order.owner_email}
+            </p>
+            {order.owner_name?.trim() ? (
+              <p className="text-sm text-stone-600">{order.owner_email}</p>
+            ) : null}
+            <p className="text-sm text-stone-600">{order.owner_company}</p>
+          </section>
+          <Payment order={order} />
+          {order.address_requested ? <AddressLink order={order} /> : null}
+        </div>
+      </div>
+
+      <OrderStatusForm order={order} onChange={setOrder} />
+      <EditOrderForm order={order} onChange={setOrder} />
     </>
+  );
+}
+
+/** What to type into the bakery order. */
+function SendTo({ order }: { order: AdminOrder }) {
+  const isSamePerson =
+    order.prospect_name === order.recipient_name &&
+    (!order.recipient_email || order.prospect_email === order.recipient_email);
+  return (
+    <section className={CARD}>
+      <h2 className={HEADING}>Send to</h2>
+      <p className="mt-2 font-medium text-espresso">{order.recipient_name}</p>
+      <p className="whitespace-pre-line text-sm text-stone-700">
+        {order.shipping_address ?? "No address yet"}
+      </p>
+      <p className="mt-2 text-sm text-stone-600">{order.recipient_email}</p>
+      {isSamePerson ? null : (
+        <p className="mt-2 text-sm text-stone-600">
+          Prospect: {order.prospect_name} ({order.prospect_email})
+        </p>
+      )}
+      <h3 className={`${HEADING} mt-5`}>Gift</h3>
+      <p className="mt-2 text-sm text-stone-700">{labelForGiftId(order.gift_id)}</p>
+      <h3 className={`${HEADING} mt-5`}>Note on gift</h3>
+      <p className="mt-2 whitespace-pre-line text-sm text-stone-700">{order.note}</p>
+      {order.tracking_number ? (
+        <>
+          <h3 className={`${HEADING} mt-5`}>Tracking number</h3>
+          <p className="mt-2 text-sm text-stone-700">{order.tracking_number}</p>
+        </>
+      ) : null}
+    </section>
+  );
+}
+
+function Payment({ order }: { order: AdminOrder }) {
+  return (
+    <section className={CARD}>
+      <h2 className={HEADING}>Payment</h2>
+      <p className="mt-2 font-medium text-espresso">
+        {order.price_cents != null ? formatMoney(order.price_cents) : "No price yet"}
+      </p>
+      {order.promo_code ? (
+        <p className="text-sm text-stone-600">
+          {order.discount_percentage}% off with promo code {order.promo_code}
+        </p>
+      ) : null}
+      <p className="text-sm text-stone-600">
+        {paymentBadge(order).label}
+        {order.paid_at ? ` ${when(order.paid_at)}` : ""}
+        {order.refunded ? ", then refunded" : ""}
+      </p>
+      <p className="text-sm text-stone-600">{order.card_label}</p>
+    </section>
+  );
+}
+
+function AddressLink({ order }: { order: AdminOrder }) {
+  const facts = [
+    ["First opened", order.address_link_first_opened_at],
+    ["Last opened", order.address_link_last_opened_at],
+    ["Address sent", order.address_submitted_at],
+    ["Gift declined", order.address_declined_at],
+  ];
+  return (
+    <section className={CARD}>
+      <h2 className={HEADING}>Address link</h2>
+      <p className="mt-2 text-sm text-stone-700">
+        Opened {order.address_link_open_count} time{order.address_link_open_count === 1 ? "" : "s"}
+      </p>
+      {facts.map(([label, date]) =>
+        date ? (
+          <p key={label} className="text-sm text-stone-600">
+            {label} {when(date)}
+          </p>
+        ) : null,
+      )}
+    </section>
   );
 }

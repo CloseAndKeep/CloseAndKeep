@@ -60,6 +60,10 @@ def _set_status(admin, gift_id: int, status: str) -> int:
     return admin.patch(f"/admin/gift-orders/{gift_id}", json={"status": status}).status_code
 
 
+def _cancel(admin, gift_id: int) -> int:
+    return admin.post(f"/admin/gift-orders/{gift_id}/cancel").status_code
+
+
 def _state(admin, gift_id: int) -> tuple[str, str]:
     gift = admin.get(f"/admin/gift-orders/{gift_id}").json()
     return gift["status"], gift["payment_status"]
@@ -174,11 +178,22 @@ def test_charge_card_takes_the_locked_price_and_makes_it_ok_to_order(
     assert _set_status(admin_client, gift["id"], "ordered") == 200
 
 
-def test_an_unpaid_gift_cannot_be_marked_ordered(
-    auth_client, admin_client, prospect_id, stripe_stub
+def test_marking_an_unpaid_gift_sent_charges_nothing(
+    auth_client, admin_client, prospect_id, stripe_stub, outbox
 ):
     gift = _ready_gift(auth_client, stripe_stub, prospect_id)
-    assert _set_status(admin_client, gift["id"], "ordered") == 400
+    outbox.clear()
+    for status in ("ordered", "shipped", "delivered"):
+        assert _set_status(admin_client, gift["id"], status) == 200
+        assert _state(admin_client, gift["id"]) == (status, "pending")
+        _charge(admin_client, gift["id"], expect=409)
+    assert stripe_stub.payments == {}
+    assert outbox == []
+
+    # Setting it back lets the team charge it after all.
+    assert _set_status(admin_client, gift["id"], "ready") == 200
+    _charge(admin_client, gift["id"])
+    assert stripe_stub.charged == [100]
 
 
 def test_only_the_team_can_charge(auth_client, client, prospect_id, stripe_stub):
@@ -224,8 +239,8 @@ def test_a_teammate_pressing_while_it_is_charging_does_not_charge_again(
         # The teammate presses while Stripe is still working on the first press.
         meanwhile = _charge(admin_client, gift["id"])
         assert meanwhile["payment_status"] == "charging"
-        assert _set_status(admin_client, gift["id"], "canceled") == 409
-        assert _set_status(admin_client, gift["id"], "ordered") == 400
+        assert _cancel(admin_client, gift["id"]) == 409
+        assert _set_status(admin_client, gift["id"], "ordered") == 409
         return create(**params)
 
     monkeypatch.setattr(stripe.PaymentIntent, "create", staticmethod(slow_create))
@@ -267,8 +282,8 @@ def test_a_lost_answer_blocks_everything_until_we_find_the_charge(
     stripe_stub.next_charge = "lost"
 
     assert _charge(admin_client, gift["id"])["payment_status"] == "charging"
-    assert _set_status(admin_client, gift["id"], "ordered") == 400
-    assert _set_status(admin_client, gift["id"], "canceled") == 409
+    assert _set_status(admin_client, gift["id"], "ordered") == 409
+    assert _cancel(admin_client, gift["id"]) == 409
 
     assert _charge(admin_client, gift["id"])["payment_status"] == "paid"
     assert stripe_stub.charged == [100]
@@ -360,7 +375,6 @@ def test_a_decline_stops_that_gift_only(
     _charge(admin_client, gifts[2])
 
     assert (declined["status"], declined["card_problem"]) == ("needs_card", "declined")
-    assert _set_status(admin_client, gifts[0], "ordered") == 400
     _charge(admin_client, gifts[0], expect=409)
     assert stripe_stub.charged == [100]
     assert _to(outbox, "seller@example.com") == [f"Receipt — order #{gifts[2]}"]
@@ -547,9 +561,34 @@ def test_approving_just_before_using_another_card_charges_once(
 def test_canceling_closes_the_unapproved_charge(
     admin_client, stripe_stub, waiting_for_approval
 ):
-    assert _set_status(admin_client, waiting_for_approval["id"], "canceled") == 200
+    assert _cancel(admin_client, waiting_for_approval["id"]) == 200
     [payment] = stripe_stub.payments.values()
     assert payment["status"] == "canceled"
+
+
+def test_charging_again_closes_the_charge_that_failed(
+    admin_client, stripe_stub, waiting_for_approval
+):
+    """The seller could still approve the first charge from a page they left open."""
+    gift_id = waiting_for_approval["id"]
+    assert _set_status(admin_client, gift_id, "ordered") == 200
+    assert _set_status(admin_client, gift_id, "ready") == 200
+    stripe_stub.next_charge = "succeeded"
+    _charge(admin_client, gift_id)
+    assert [p["status"] for p in stripe_stub.payments.values()] == ["canceled", "succeeded"]
+
+
+def test_charging_again_finds_the_approval_that_just_went_through(
+    admin_client, stripe_stub, waiting_for_approval
+):
+    gift_id = waiting_for_approval["id"]
+    _set_status(admin_client, gift_id, "ordered")
+    _set_status(admin_client, gift_id, "ready")
+    [payment] = stripe_stub.payments.values()
+    payment["status"] = "succeeded"
+    _charge(admin_client, gift_id)
+    assert _state(admin_client, gift_id) == ("queued", "paid")
+    assert stripe_stub.charged == [100]
 
 
 # --- Canceled gifts and missing cards --------------------------------------
