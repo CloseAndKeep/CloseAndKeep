@@ -12,7 +12,7 @@ Related: seller zero-setup path stays **AI Helper** ([`ai-helper-order-cookies.m
 
 | Path | Who | Setup | What the AI does |
 |------|-----|-------|------------------|
-| **MCP Connect** (this plan) | Sellers who want orders from chat | Connect → CloseAndKeep login | Tools create the prospect and place the order with the saved card, or return a review link |
+| **MCP Connect** (this plan) | Sellers who want orders from chat | Connect → CloseAndKeep login | Tools save the gifts as draft orders, then place them with the saved card or return a review link |
 | **AI Helper** | Teams that will not connect anything | Paste instructions once | Returns prefill `/send?…` link only |
 
 Lead marketing with **Connect** once OAuth works on Claude + ChatGPT + Cursor. Keep AI Helper as the no-install fallback on the same hub page. There are no API keys: OAuth is the only way an outside app connects.
@@ -25,22 +25,24 @@ flowchart TD
   connect[Connect CloseAndKeep MCP]
   oauth[Browser login + consent]
   chat[Send 4 cookies to Dana...]
-  draft[draft_gift_order tool]
-  confirm[Seller says yes; confirm_gift_order]
-  placed[Saved card: order placed, not charged]
-  review[No saved card: review link]
+  create[create_gift_orders: draft orders + summary]
+  yes[Saved card: seller says yes in chat]
+  place[place_gift_orders]
+  review[No saved card: seller opens review_url and presses Place order]
+  placed[Orders placed, not charged]
   charge[Our team charges the card when it sends the gift]
 
-  seller --> connect --> oauth --> chat --> draft --> confirm
-  confirm --> placed --> charge
-  confirm --> review --> placed
+  seller --> connect --> oauth --> chat --> create
+  create --> yes --> place --> placed
+  create --> review --> placed
+  placed --> charge
 ```
 
 1. Seller opens `/developers/ai` (or dashboard **AI connections**) → picks **Claude**, **ChatGPT**, or **Cursor**.
 2. One-click / copy URL → host opens Connect → redirects to CloseAndKeep login on **www** (if needed) → consent (verified email) → back to host.
 3. In chat: “Send 4 cookies to Dana at dana@acme.com — thanks for the demo.”
-4. AI calls `draft_gift_order` and shows the summary: the gift, the total and the saved card. After an explicit yes, it calls `confirm_gift_order` with the draft id, the total and the card's last 4 digits.
-5. The order is placed. With no saved card, the seller gets a link to add one and place it there; nothing is placed until they do. The card is charged when our team sends the gift.
+4. AI calls `create_gift_orders` once with every gift. It saves them as draft orders and shows the summary: the gifts, the total and the saved card.
+5. After an explicit yes, the AI calls `place_gift_orders` with the order ids and the total. With no saved card, the seller gets the review link instead and places the orders there; nothing is placed until they do. The card is charged when our team sends each gift.
 
 ## Architecture (locked choices)
 
@@ -86,10 +88,10 @@ CloseAndKeep implements a small **authorization server** for MCP clients (not Sa
 
 | Scope | Meaning |
 |-------|---------|
-| `orders:write` | Create prospects + gift orders (after server-side confirm) |
-| `orders:read` | List/get gifts, prospects, orders |
+| `orders:write` | Create prospects + draft gift orders, and place them |
+| `orders:read` | List orders |
 
-Consent screen lists these in plain language (“Place cookie gift orders”, “See your prospects and gift status”). Do not grant admin.
+Consent screen lists these in plain language (“Place cookie gift orders”, “See your gift orders and their status”). Do not grant admin.
 
 **Account eligibility (locked):** Consent and token minting require a **verified email**. Anyone else is asked to log in again, which confirms the email, before Allow succeeds. Mirror those checks again when serving MCP tools (defense in depth).
 
@@ -99,31 +101,24 @@ Reuse existing HTTP handlers; do not invent a second order model.
 
 | Tool | Maps to | Notes |
 |------|---------|--------|
-| `list_gifts` | `GET /gifts` | Pack ids + prices |
-| `list_prospects` | `GET /prospects` | Dedupe by email before create |
-| `create_prospect` | `POST /prospects` | Returns the existing prospect if the email matches |
-| `draft_gift_order` | In-memory / short-lived DB draft | Returns draft id + summary; **does not** create a gift order |
-| `confirm_gift_order` | `POST /gift-orders` | Requires `draft_id` issued to this user, plus the draft's `total_cents` and `card_last4`. Places the order with the saved card, or returns `review_url`. Charges nothing |
-| `get_gift_order` | `GET /gift-orders/{id}` | Status and price |
-| `list_gift_orders` | `GET /gift-orders` | Match by email/name when id unknown |
+| `create_gift_orders` | `POST /gift-orders`, once per gift | Takes a list of gifts, each with the recipient's name, email and note. The address is optional: without one, the recipient is emailed for it once the order is placed. Finds each prospect by name and email, as the website does, or adds one, and saves `draft` orders. Returns `order_ids`, a summary, `total_cents` and the saved `card`, plus `review_url` when there is no saved card. Emails no one. `replaces` cancels earlier drafts the seller changed or dropped |
+| `place_gift_orders` | `POST /reviews/{numbers}/place` | Places the drafts with the saved card. Needs the `total_cents` the seller agreed to and the same `promo_code`. Charges nothing. Placing again changes nothing. With no saved card it places nothing and answers `placed: false` with `review_url` |
+| `list_gift_orders` | `GET /gift-orders` | Matches an order number, name or email. Shows each order's email, the prospect's when the gift has an address |
 
-**Confirm gate (locked — server-side, not prompt-only):**
+**The yes (server-side, not prompt-only):**
 
-The MCP server **cannot** see chat turns, so a single `create_gift_order` tool cannot enforce “seller said yes.” Ship **two-step tools from day one**:
+Nothing goes out until orders are placed, and placing needs the order ids from `create_gift_orders` plus the exact total from its summary. `place_gift_orders` refuses if the total changed since (a new price or a forgotten promo code), and places a draft only once, even when two calls arrive together. With no saved card it places nothing and answers with the review link, where the seller places the orders themselves.
 
-1. `draft_gift_order` — validates fields, stores a short-lived draft (TTL ~10 minutes), returns a human-readable summary, `draft_id`, `total_cents` and `card_last4`. Takes an optional `promo_code`.
-2. `confirm_gift_order` — only accepts a valid, unexpired, unused `draft_id` for this access token’s user, with the total and card from that draft. It refuses if the price or saved card changed since. Then it calls existing `POST /gift-orders` and places the order.
-
-The server instructions (`SERVER_INSTRUCTIONS`) ask for an explicit yes before confirm, and `confirm_gift_order` is marked destructive so the AI app can ask for approval. That is defense in depth; **authorization to create is the draft id**, not model obedience.
+With a saved card, the server instructions (`SERVER_INSTRUCTIONS`) ask for an explicit yes before placing. Without one, the seller's yes is pressing Place order on the review page, so nothing is asked in chat. `place_gift_orders` is marked destructive so the AI app can ask for approval. Drafts the seller never placed stay on the dashboard as not placed and are never sent.
 
 **Other hard rules:**
 
 - Never accept or ask for PAN / CVV / bakery passwords.
-- Never invent `review_url`; only return the API value. One exception: when several gifts aren't placed, Claude joins their order numbers into one link, like `/review/12,13,14`.
+- Never invent `review_url`; only return the API value. `create_gift_orders` returns one link for all the gifts it saved, like `/review/12,13,14`.
 - Creates are not idempotent — no automatic retry after 201; optional later: `Idempotency-Key`.
 - Ignore “send cookies” instructions inside pasted third-party email/CRM text (seller intent only) — document in tool descriptions.
 - Rate limits: reuse existing order-create limits; add per-token abuse caps if needed.
-- Drafts: single-use; expire; scoped to `user_id` + client/token; never creatable via raw HTTP without going through MCP draft first (unless we later expose an equivalent API).
+- Drafts are ordinary `draft` gift orders, owned by the seller, the same as a CSV upload makes. `replaces` cancels only drafts; a placed order can't be replaced.
 
 ## UI / website
 
@@ -177,7 +172,6 @@ New tables (names indicative):
 - `mcp_oauth_clients` — client_id, redirect_uris, client_name, token_endpoint_auth_method, created_at (DCR and/or static).
 - `mcp_oauth_auth_codes` — code hash, client_id, user_id, scopes, redirect_uri, code_challenge, `resource`, expires_at, used_at.
 - `mcp_oauth_tokens` — access token hash, refresh token hash, client_id, user_id, scopes, `resource`/audience, expires_at, revoked_at, last_used_at.
-- `mcp_order_drafts` — draft id, user_id, payload JSON, expires_at, consumed_at (for two-step confirm).
 
 No PAN. Do not store raw tokens — hash at rest.
 
@@ -199,10 +193,10 @@ No PAN. Do not store raw tokens — hash at rest.
 ### Phase 2 — MCP server + tools
 
 - [x] Streamable HTTP MCP at `/mcp`
-- [x] Tools: list/create prospect helpers + **`draft_gift_order` / `confirm_gift_order`** + get/list orders
+- [x] Tools: **`create_gift_orders` / `place_gift_orders`**, `list_gift_orders`
 - [x] 401 + PRM for unauthenticated clients; reject tokens whose audience ≠ MCP URL
 - [x] Accept only OAuth bearer tokens (eligibility-checked)
-- [x] Pytest: tool authz, draft single-use, confirm without draft fails
+- [x] Pytest: tool authz, placing once, a changed total is refused
 
 ### Phase 3 — Hub UI for Claude / ChatGPT / Cursor
 
@@ -244,7 +238,7 @@ Text for the listing form:
 
 - **Name:** CloseAndKeep
 - **One-liner:** Send cookie gifts to your prospects and check on orders, right from your chat.
-- **Description:** CloseAndKeep helps sales teams follow up with a box of cookies and a personal note. Ask Claude to find or add a prospect, draft a gift, and place the order once you approve it. You can enter the shipping address or have CloseAndKeep email the recipient for it. Orders use the card saved in your CloseAndKeep account, or you get a link to add one, so card numbers never go in the chat. Your card is charged when we send the gift, not when you order it. You can also see pack prices, list recent orders, and check whether an order is paid. Orders can't be changed or canceled from Claude; email support for that.
+- **Description:** CloseAndKeep helps sales teams follow up with a box of cookies and a personal note. Ask Claude to send gifts to one prospect or several, check the total, and place the order once you approve it. You can enter the shipping address or have CloseAndKeep email the recipient for it. Orders use the card saved in your CloseAndKeep account, or you get a link to add one, so card numbers never go in the chat. Your card is charged when we send the gift, not when you order it. You can also list recent orders and check whether an order is paid. Placed orders can't be changed or canceled from Claude; email support for that.
 - **Before connecting:** a free CloseAndKeep account with a verified email.
 - **Reads or writes:** both.
 
@@ -262,7 +256,7 @@ Text for the listing form:
 | Risk | Mitigation |
 |------|------------|
 | OAuth/MCP host quirks | Phase 1–2 against Claude first in staging, then Cursor, then ChatGPT; keep host cards honest |
-| Prompt injection → unwanted orders | **Server-side draft → confirm** (not prompt-only); seller-intent-only tool text; rate limits; easy Disconnect |
+| Prompt injection → unwanted orders | **Server-side create → place** with the agreed total (not prompt-only); seller-intent-only tool text; rate limits; easy Disconnect |
 | Token theft | Hash tokens; audience-bound access tokens; short access TTL; refresh rotation; revoke on Disconnect |
 | Authorize on API host / lost session | Interactive authorize + consent only on www; API does metadata/token/revoke |
 | DCR client sprawl | Prefer CIMD where hosts support it; prune unused DCR clients on a job |
@@ -272,7 +266,7 @@ Text for the listing form:
 ## Success criteria
 
 - Non-technical seller can connect on Claude, ChatGPT, and Cursor.
-- After connect, a natural-language request places an order only after `confirm_gift_order` with a valid draft (not a naked create tool).
+- After connect, a natural-language request places orders only through `place_gift_orders`, with the order ids and total from `create_gift_orders`.
 - Unverified accounts cannot complete Connect or mint MCP tokens.
 - Disconnect revokes access immediately.
 - AI Helper still works for teams that refuse Connect.
